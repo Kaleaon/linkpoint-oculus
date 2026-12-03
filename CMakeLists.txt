@@ -1,0 +1,84 @@
+# Linkpoint Viewer for Oculus Rift
+cmake_minimum_required(VERSION 3.21)
+project(linkpoint-oculus VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# --- OpenXR -------------------------------------------------------------
+# Optional at configure time: without the SDK the app still builds
+# with the honest no-runtime probe stub (LINKPOINT_OCULUS_HAVE_OPENXR
+# undefined) — the mirror window opens and says no runtime was found.
+# Install the OpenXR SDK on a Windows dev machine and pass
+# -DOPENXR_SDK_DIR=<path> (or have openxr_loader on the CMake path).
+set(OPENXR_SDK_DIR "" CACHE PATH "OpenXR SDK root (include/ + loader lib)")
+find_package(OpenXR QUIET)
+if(OpenXR_FOUND)
+    set(LPOCULUS_HAVE_OPENXR ON)
+elseif(OPENXR_SDK_DIR)
+    set(LPOCULUS_HAVE_OPENXR ON)
+else()
+    set(LPOCULUS_HAVE_OPENXR OFF)
+    message(STATUS "linkpoint-oculus: OpenXR SDK not found — building with "
+                   "the no-runtime probe stub (honest Absent, no fake session)")
+endif()
+
+# --- linkpoint-base -------------------------------------------------------
+# The shared core compiles to a native Windows DLL (mingwX64) with a
+# C ABI; the shell loads it at runtime through src/base_bridge.cpp,
+# so no link-time dependency exists. LINKPOINT_BASE_DIR only tells
+# the packaging step where to copy linkpoint_base.dll from.
+set(LINKPOINT_BASE_DIR "" CACHE PATH
+    "Directory holding linkpoint_base.dll (from linkpoint-base mingwX64)")
+
+add_library(lpoculus_core STATIC
+    src/xr_probe.cpp
+    src/xr_session.cpp
+    src/base_bridge.cpp)
+target_include_directories(lpoculus_core PUBLIC include)
+if(LPOCULUS_HAVE_OPENXR)
+    target_compile_definitions(lpoculus_core PUBLIC LINKPOINT_OCULUS_HAVE_OPENXR)
+    if(OpenXR_FOUND)
+        target_link_libraries(lpoculus_core PUBLIC OpenXR::openxr_loader)
+    else()
+        target_include_directories(lpoculus_core PUBLIC ${OPENXR_SDK_DIR}/include)
+        target_link_libraries(lpoculus_core PUBLIC
+            ${OPENXR_SDK_DIR}/lib/openxr_loader.lib)
+    endif()
+endif()
+if(UNIX)
+    target_link_libraries(lpoculus_core PUBLIC dl)
+endif()
+
+# --- The viewer ------------------------------------------------------------
+if(WIN32)
+    add_executable(linkpoint-oculus WIN32
+        src/main.cpp
+        src/mirror_window.cpp)
+    target_link_libraries(linkpoint-oculus PRIVATE lpoculus_core)
+    if(LINKPOINT_BASE_DIR)
+        add_custom_command(TARGET linkpoint-oculus POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${LINKPOINT_BASE_DIR}/linkpoint_base.dll
+                $<TARGET_FILE_DIR:linkpoint-oculus>)
+    endif()
+else()
+    # Non-Windows: a console entry that prints the probe + base
+    # status. This exists so the shell logic is exercisable on the
+    # Linux development VM; it is NOT the Windows viewer.
+    add_executable(linkpoint-oculus src/main.cpp)
+    target_link_libraries(linkpoint-oculus PRIVATE lpoculus_core)
+    message(STATUS "linkpoint-oculus: non-Windows build is the console "
+                   "status entry only — the mirror window is Win32")
+endif()
+
+# --- M1 probe harness -------------------------------------------------------
+# Platform-independent logic/link check: XR math vs the base seam's
+# test vectors, the session graph, probe honesty, bridge honesty.
+# No headset, no SDK, no network, no sockets.
+add_executable(probe_harness
+    tools/probe_harness.cpp)
+target_link_libraries(probe_harness PRIVATE lpoculus_core)
+
+enable_testing()
+add_test(NAME probe_harness COMMAND probe_harness)
