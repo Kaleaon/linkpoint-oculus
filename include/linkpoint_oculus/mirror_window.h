@@ -1,0 +1,26 @@
+// mirror_window.h — the desktop mirror window (Windows only).
+//
+// The mirror window is where login happens: credentials are typed
+// on the desktop (never with a VR laser pointer), the XR probe
+// result and session state are shown as plain text, and a mono copy
+// of the left-eye view will be presented here in M2. It is a plain
+// Win32 window on purpose for M1 — no WinUI dependency until the
+// design question in docs/SCOPE.md is decided by Joe.
+#pragma once
+
+#if defined(_WIN32)
+
+#include <string>
+
+namespace lpoculus {
+
+// Runs the mirror window message loop. `probe_summary` and
+// `base_summary` are shown in the status area at startup (e.g.
+// "No XR runtime found on this device", "linkpoint-base: not
+// linked"). Returns the process exit code.
+int run_mirror_window(const std::string& probe_summary,
+                      const std::string& base_summary);
+
+}  // namespace lpoculus
+
+#endif  // _WIN32
