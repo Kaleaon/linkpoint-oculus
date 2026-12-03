@@ -1,0 +1,25 @@
+# linkpoint-oculus — Scope and first work queue (Dec 3, 2026)
+
+## In scope for M1 (scaffold + login)
+
+- [x] Repo founded: `Kaleaon/linkpoint-oculus` (public), founding README + these docs.
+- [x] Localhost port assigned for this work in the family port registry (18779, Dec 3, 2026) — no ephemeral ports, ever.
+- [ ] Shell skeleton: Win32 mirror window + OpenXR session-init probe (detect runtime, headset name, Touch presence), flat fallback when absent.
+- [ ] Base bridge: link against the `linkpoint-base` mingwX64 DLL C ABI; call the shared login flow from the mirror window (same surface `linkpoint-pc` uses — do not fork the login protocol).
+- [ ] Diagnostics wiring per the family spec (log buffer + redacted queued reports).
+
+## Explicitly NOT in M1
+
+- Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
+
+## Open questions for Joe (do not decide unilaterally)
+
+1. Does the 30-minute cross-platform mirror rotation gain a sixth subagent for Oculus, or does Oculus get its own bounded loop / manual sessions?
+2. Test hardware path: who runs the first Windows + Rift build — Joe's PC with a Rift attached, or is the first proof the OpenXR probe on any Windows box?
+3. Should the mirror window reuse `linkpoint-pc`'s WinUI login screen design (linkpoint-design), or stay a minimal Win32 window until M2?
+
+## Risks / unknowns
+
+- Filament rendering into OpenXR Vulkan swapchain images is the least-proven seam (external swapchain images vs Filament's own swapchain). M2 starts with a spike: one coloured scene, both eyes, before any grid content.
+- Legacy Oculus SDK samples are NOT a reference — OpenXR only. Vendor sample code that targets the deprecated SDK must not be ported in.
+- Disk floor on the dev VM is 55 GB and it is currently below it (~53 GB free at founding) — no SDK downloads or toolchain installs until that is resolved with Joe.
