@@ -2,7 +2,7 @@
 
 **Linkpoint Viewer for Oculus Rift** — a PC VR shell for Second Life / OpenSim, built over the shared `linkpoint-base` core.
 
-Current release: **none yet** — scaffold / scoping phase (Dec 3, 2026). This page will show the current release up top once one is published.
+Current release: **none yet** — M1 shell skeleton landed Dec 3, 2026 (see `docs/M1-SKELETON.md`); no Windows build has run yet. This page will show the current release up top once one is published.
 
 ## What this is
 
