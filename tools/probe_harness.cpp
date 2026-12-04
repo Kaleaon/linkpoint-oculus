@@ -123,6 +123,7 @@
 #include "linkpoint_oculus/xr_logout.h"
 #include "linkpoint_oculus/xr_onboarding.h"
 #include "linkpoint_oculus/xr_radar.h"
+#include "linkpoint_oculus/xr_context_menu.h"
 #include "linkpoint_oculus/xr_friends_panel.h"
 #include "linkpoint_oculus/xr_region_panel.h"
 #include "linkpoint_oculus/xr_session_clock.h"
@@ -11396,6 +11397,510 @@ int main(int argc, char** argv) {
         }
 
         std::filesystem::remove_all(clock_tmp);
+    }
+
+    // --- M8.7 object context menu -----------------------------------------
+    {
+        // The menu is four fixed rows on the M7.1 panel pattern:
+        // Touch / Sit here / Pay / Close. A picker's kContext
+        // event opens it for one object; choosing an action
+        // emits kAction and closes the menu (kClosed follows);
+        // Close emits kClosed alone. Executing the action
+        // waits on the lp_* object-action surface — the menu
+        // only names the choice.
+        auto row_v = [](int row) {
+            // v at the middle of `row` (row 0 is the top row).
+            return 1.0 - (static_cast<double>(row) + 0.5) / 4.0;
+        };
+        const std::string kChair =
+            "00000000-0000-0000-0000-000000000001";
+        const std::string kLamp =
+            "00000000-0000-0000-0000-000000000002";
+
+        // Default geometry + names.
+        check(near(default_context_menu_panel().width_m, 0.9),
+              "context: default panel 0.9 m wide");
+        check(near(default_context_menu_panel().height_m, 0.4),
+              "context: default panel 0.4 m high");
+        check(near3(default_context_menu_panel().center, 1.5, 0.0, 1.6),
+              "context: default panel centre 1.5 m out, 1.6 m up");
+        check(default_context_menu_panel().id == 0,
+              "context: default panel id 0");
+        check(std::string(ObjectContextMenu::event_name(
+                  ContextMenuEventKind::kOpened)) == "opened",
+              "context: event name opened");
+        check(std::string(ObjectContextMenu::event_name(
+                  ContextMenuEventKind::kAction)) == "action",
+              "context: event name action");
+        check(std::string(ObjectContextMenu::event_name(
+                  ContextMenuEventKind::kClosed)) == "closed",
+              "context: event name closed");
+        check(std::string(ObjectContextMenu::event_name(
+                  static_cast<ContextMenuEventKind>(99))) == "unknown",
+              "context: event name unknown");
+        check(std::string(ObjectContextMenu::row_kind_name(
+                  ContextMenuRowKind::kTouch)) == "touch",
+              "context: row kind name touch");
+        check(std::string(ObjectContextMenu::row_kind_name(
+                  ContextMenuRowKind::kSit)) == "sit",
+              "context: row kind name sit");
+        check(std::string(ObjectContextMenu::row_kind_name(
+                  ContextMenuRowKind::kPay)) == "pay",
+              "context: row kind name pay");
+        check(std::string(ObjectContextMenu::row_kind_name(
+                  ContextMenuRowKind::kClose)) == "close",
+              "context: row kind name close");
+        check(std::string(ObjectContextMenu::row_kind_name(
+                  ContextMenuRowKind::kInvalid)) == "invalid",
+              "context: row kind name invalid");
+        check(std::string(ObjectContextMenu::action_name(
+                  ContextAction::kTouch)) == "touch",
+              "context: action name touch");
+        check(std::string(ObjectContextMenu::action_name(
+                  ContextAction::kSit)) == "sit",
+              "context: action name sit");
+        check(std::string(ObjectContextMenu::action_name(
+                  ContextAction::kPay)) == "pay",
+              "context: action name pay");
+        check(std::string(ObjectContextMenu::action_name(
+                  ContextAction::kInvalid)) == "invalid",
+              "context: action name invalid");
+
+        // Invalid construction refuses every call.
+        {
+            UiPanel bad = default_context_menu_panel();
+            bad.width_m = 0.0;
+            ObjectContextMenu menu(bad);
+            check(!menu.is_valid(), "context: bad panel invalid");
+            check(menu.row_count() == 0, "context: bad panel 0 rows");
+            check(menu.row_label(0).empty(),
+                  "context: bad panel empty label");
+            check(!menu.open(kChair), "context: bad panel open refused");
+            check(!menu.close(), "context: bad panel close refused");
+            check(!menu.set_available(ContextAction::kPay, false),
+                  "context: bad panel set_available refused");
+            check(!menu.is_available(ContextAction::kPay),
+                  "context: bad panel is_available false");
+            check(menu.summary_line() == "menu: closed",
+                  "context: bad panel summary closed");
+            check(!menu.handle_click(0.5, row_v(0)),
+                  "context: bad panel click refused");
+            PickEvent context;
+            context.kind = PickEventKind::kContext;
+            context.object_id = kChair;
+            check(!menu.handle_pick_event(context),
+                  "context: bad panel pick event refused");
+        }
+
+        // A fresh menu is closed: four fixed rows, all actions
+        // available, no object, summary "closed".
+        {
+            ObjectContextMenu menu;
+            check(menu.is_valid(), "context: fresh valid");
+            check(!menu.is_open(), "context: fresh closed");
+            check(!menu.visible(), "context: fresh not visible");
+            check(menu.object_id().empty(), "context: fresh no object");
+            check(menu.row_count() == 4, "context: fresh 4 rows");
+            check(menu.row_kind(0) == ContextMenuRowKind::kTouch,
+                  "context: row 0 touch");
+            check(menu.row_kind(1) == ContextMenuRowKind::kSit,
+                  "context: row 1 sit");
+            check(menu.row_kind(2) == ContextMenuRowKind::kPay,
+                  "context: row 2 pay");
+            check(menu.row_kind(3) == ContextMenuRowKind::kClose,
+                  "context: row 3 close");
+            check(menu.row_kind(-1) == ContextMenuRowKind::kInvalid,
+                  "context: row -1 invalid");
+            check(menu.row_kind(4) == ContextMenuRowKind::kInvalid,
+                  "context: row 4 invalid");
+            check(menu.action_for_row(0) == ContextAction::kTouch,
+                  "context: action row 0 touch");
+            check(menu.action_for_row(1) == ContextAction::kSit,
+                  "context: action row 1 sit");
+            check(menu.action_for_row(2) == ContextAction::kPay,
+                  "context: action row 2 pay");
+            check(menu.action_for_row(3) == ContextAction::kInvalid,
+                  "context: close row has no action");
+            check(menu.action_for_row(4) == ContextAction::kInvalid,
+                  "context: row 4 no action");
+            check(menu.row_label(0) == "Touch",
+                  "context: touch label");
+            check(menu.row_label(1) == "Sit here",
+                  "context: sit label");
+            check(menu.row_label(2) == "Pay", "context: pay label");
+            check(menu.row_label(3) == "Close",
+                  "context: close label");
+            check(menu.row_label(-1).empty(),
+                  "context: label -1 empty");
+            check(menu.row_label(4).empty(), "context: label 4 empty");
+            check(menu.is_available(ContextAction::kTouch),
+                  "context: touch available by default");
+            check(menu.is_available(ContextAction::kSit),
+                  "context: sit available by default");
+            check(menu.is_available(ContextAction::kPay),
+                  "context: pay available by default");
+            check(!menu.is_available(ContextAction::kInvalid),
+                  "context: invalid action never available");
+            check(!menu.set_available(ContextAction::kInvalid, false),
+                  "context: set invalid action refused");
+            check(menu.summary_line() == "menu: closed",
+                  "context: closed summary");
+            check(!menu.close(), "context: close when closed refused");
+            check(!menu.open(""), "context: empty id open refused");
+            check(!menu.is_open(), "context: refused open stays closed");
+            check(!menu.handle_click(0.5, row_v(0)),
+                  "context: click when closed refused");
+        }
+
+        // row_at: boundaries belong to the row below, and the
+        // out-of-range / NaN cases map to no row.
+        {
+            ObjectContextMenu menu;
+            check(menu.row_at(1.0) == 0, "context: v 1.0 row 0");
+            check(menu.row_at(0.0) == 3, "context: v 0.0 row 3");
+            check(menu.row_at(0.75) == 1,
+                  "context: v 0.75 boundary row 1");
+            check(menu.row_at(0.5) == 2, "context: v 0.5 boundary row 2");
+            check(menu.row_at(0.25) == 3,
+                  "context: v 0.25 boundary row 3");
+            check(menu.row_at(0.875) == 0,
+                  "context: v 0.875 row 0");
+            check(menu.row_at(-0.1) == -1, "context: v -0.1 no row");
+            check(menu.row_at(1.1) == -1, "context: v 1.1 no row");
+            check(menu.row_at(std::numeric_limits<double>::quiet_NaN()) == -1,
+                  "context: v NaN no row");
+        }
+
+        // Open / close: opening emits kOpened, closing emits
+        // kClosed, and retargeting replaces the object.
+        {
+            ObjectContextMenu menu;
+            check(menu.open(kChair), "context: open runs");
+            check(menu.is_open(), "context: open is open");
+            check(menu.visible(), "context: open is visible");
+            check(menu.object_id() == kChair,
+                  "context: open object id");
+            check(menu.events().size() == 1,
+                  "context: open one event");
+            check(menu.events()[0].kind == ContextMenuEventKind::kOpened,
+                  "context: open event kind");
+            check(menu.events()[0].object_id == kChair,
+                  "context: open event object");
+            check(menu.summary_line() ==
+                      "menu: " + kChair + " (touch, sit, pay)",
+                  "context: open summary lists actions");
+            check(menu.close(), "context: close runs");
+            check(!menu.is_open(), "context: close is closed");
+            check(menu.object_id().empty(),
+                  "context: close clears object");
+            check(menu.events().size() == 1,
+                  "context: close one event");
+            check(menu.events()[0].kind == ContextMenuEventKind::kClosed,
+                  "context: close event kind");
+            check(menu.events()[0].object_id == kChair,
+                  "context: close event object");
+            check(menu.summary_line() == "menu: closed",
+                  "context: closed summary again");
+            // Retarget: opening while open replaces the object
+            // and emits kOpened again.
+            check(menu.open(kChair), "context: retarget open runs");
+            check(menu.open(kLamp), "context: retarget second runs");
+            check(menu.object_id() == kLamp,
+                  "context: retarget object replaced");
+            check(menu.events().size() == 1,
+                  "context: retarget one event");
+            check(menu.events()[0].kind == ContextMenuEventKind::kOpened,
+                  "context: retarget event kind");
+            check(menu.events()[0].object_id == kLamp,
+                  "context: retarget event object");
+            check(menu.close(), "context: retarget close runs");
+        }
+
+        // Availability: the app narrows what the object offers;
+        // an unavailable row is labelled and its click is
+        // refused, and opening resets availability so a stale
+        // refusal never leaks to the next object.
+        {
+            ObjectContextMenu menu;
+            check(menu.open(kChair), "context: avail open runs");
+            check(menu.set_available(ContextAction::kPay, false),
+                  "context: avail pay off runs");
+            check(!menu.is_available(ContextAction::kPay),
+                  "context: avail pay off");
+            check(menu.row_label(2) == "Pay (unavailable)",
+                  "context: avail pay label");
+            check(menu.row_label(0) == "Touch",
+                  "context: avail touch label unchanged");
+            check(menu.summary_line() ==
+                      "menu: " + kChair + " (touch, sit)",
+                  "context: avail summary omits pay");
+            check(!menu.handle_click(0.5, row_v(2)),
+                  "context: avail pay click refused");
+            check(menu.is_open(),
+                  "context: avail refused click stays open");
+            check(menu.events().empty(),
+                  "context: avail refused click no event");
+            check(menu.set_available(ContextAction::kPay, true),
+                  "context: avail pay on runs");
+            check(menu.is_available(ContextAction::kPay),
+                  "context: avail pay on again");
+            check(menu.row_label(2) == "Pay",
+                  "context: avail pay label restored");
+            // All three off: the summary says so, and only
+            // Close still works.
+            check(menu.set_available(ContextAction::kTouch, false),
+                  "context: avail touch off runs");
+            check(menu.set_available(ContextAction::kSit, false),
+                  "context: avail sit off runs");
+            check(menu.set_available(ContextAction::kPay, false),
+                  "context: avail pay off again runs");
+            check(menu.summary_line() ==
+                      "menu: " + kChair + " (no actions)",
+                  "context: avail none summary");
+            check(!menu.handle_click(0.5, row_v(0)),
+                  "context: avail touch off click refused");
+            check(menu.handle_click(0.5, row_v(3)),
+                  "context: avail Close still runs");
+            check(!menu.is_open(),
+                  "context: avail Close hides menu");
+            // A fresh open resets availability: the next
+            // object offers everything again until the app
+            // narrows it.
+            check(menu.open(kLamp), "context: avail reopen runs");
+            check(menu.is_available(ContextAction::kTouch),
+                  "context: avail reopen touch available");
+            check(menu.is_available(ContextAction::kSit),
+                  "context: avail reopen sit available");
+            check(menu.is_available(ContextAction::kPay),
+                  "context: avail reopen pay available");
+            check(menu.row_label(2) == "Pay",
+                  "context: avail reopen pay label");
+            check(menu.close(), "context: avail reopen close runs");
+        }
+
+        // Clicks: an action row emits kAction then kClosed
+        // and closes the menu; Close emits kClosed alone.
+        {
+            ObjectContextMenu menu;
+            check(menu.open(kChair), "context: click open runs");
+            check(menu.handle_click(0.5, row_v(0)),
+                  "context: click Touch runs");
+            check(!menu.is_open(),
+                  "context: click Touch closes menu");
+            check(menu.events().size() == 2,
+                  "context: click Touch two events");
+            check(menu.events()[0].kind == ContextMenuEventKind::kAction,
+                  "context: click Touch first event action");
+            check(menu.events()[0].action == ContextAction::kTouch,
+                  "context: click Touch action kind");
+            check(menu.events()[0].object_id == kChair,
+                  "context: click Touch action object");
+            check(menu.events()[1].kind == ContextMenuEventKind::kClosed,
+                  "context: click Touch second event closed");
+            check(menu.events()[1].object_id == kChair,
+                  "context: click Touch closed object");
+            check(menu.open(kChair), "context: click reopen runs");
+            check(menu.handle_click(0.5, row_v(1)),
+                  "context: click Sit runs");
+            check(menu.events().size() == 2,
+                  "context: click Sit two events");
+            check(menu.events()[0].action == ContextAction::kSit,
+                  "context: click Sit action kind");
+            check(menu.open(kChair), "context: click reopen again runs");
+            check(menu.handle_click(0.5, row_v(2)),
+                  "context: click Pay runs");
+            check(menu.events()[0].action == ContextAction::kPay,
+                  "context: click Pay action kind");
+            check(menu.open(kChair), "context: click Close open runs");
+            check(menu.handle_click(0.5, row_v(3)),
+                  "context: click Close runs");
+            check(!menu.is_open(), "context: click Close hides menu");
+            check(menu.events().size() == 1,
+                  "context: click Close one event");
+            check(menu.events()[0].kind == ContextMenuEventKind::kClosed,
+                  "context: click Close event kind");
+        }
+
+        // Refused clicks leave the menu open and alone.
+        {
+            ObjectContextMenu menu;
+            check(menu.open(kChair), "context: refused open runs");
+            check(!menu.handle_click(
+                      std::numeric_limits<double>::quiet_NaN(), 0.5),
+                  "context: refused NaN u");
+            check(!menu.handle_click(
+                      0.5, std::numeric_limits<double>::quiet_NaN()),
+                  "context: refused NaN v");
+            check(!menu.handle_click(0.5, 1.5),
+                  "context: refused v outside");
+            check(menu.is_open(), "context: refused clicks stay open");
+            check(menu.object_id() == kChair,
+                  "context: refused clicks keep object");
+            // A refused click clears the event list (the
+            // family pattern: events() is this click's
+            // events, and a refused click has none) — the
+            // kOpened event from open() is gone with it.
+            check(menu.events().empty(),
+                  "context: refused clicks leave no events");
+            check(menu.close(), "context: refused close runs");
+        }
+
+        // handle_ui_event wiring: only a click on this
+        // panel's id, with finite coordinates inside [0, 1].
+        {
+            ObjectContextMenu menu(default_context_menu_panel(7));
+            check(menu.open(kChair), "context: ui open runs");
+            UiEvent press;
+            press.kind = UiEventKind::kPress;
+            press.panel_id = 7;
+            press.u = 0.5;
+            press.v = row_v(0);
+            check(!menu.handle_ui_event(press),
+                  "context: ui press ignored");
+            check(menu.is_open(), "context: ui press stays open");
+            UiEvent other;
+            other.kind = UiEventKind::kClick;
+            other.panel_id = 8;
+            other.u = 0.5;
+            other.v = row_v(0);
+            check(!menu.handle_ui_event(other),
+                  "context: ui other panel ignored");
+            check(menu.is_open(), "context: ui other stays open");
+            UiEvent click;
+            click.kind = UiEventKind::kClick;
+            click.panel_id = 7;
+            click.u = 0.5;
+            click.v = row_v(1);
+            check(menu.handle_ui_event(click), "context: ui click runs");
+            check(menu.events().size() == 2,
+                  "context: ui click two events");
+            check(menu.events()[0].action == ContextAction::kSit,
+                  "context: ui click action sit");
+            UiEvent bad_v = click;
+            bad_v.v = 1.5;
+            check(menu.open(kChair), "context: ui reopen runs");
+            check(!menu.handle_ui_event(bad_v),
+                  "context: ui v outside refused");
+            UiEvent nan_u = click;
+            nan_u.u = std::numeric_limits<double>::quiet_NaN();
+            check(!menu.handle_ui_event(nan_u),
+                  "context: ui NaN u refused");
+            check(menu.close(), "context: ui close runs");
+        }
+
+        // handle_pick_event wiring: only a kContext event
+        // opens the menu, for the event's object.
+        {
+            ObjectContextMenu menu;
+            PickEvent click;
+            click.kind = PickEventKind::kClick;
+            click.object_id = kChair;
+            check(!menu.handle_pick_event(click),
+                  "context: pick click ignored");
+            check(!menu.is_open(),
+                  "context: pick click stays closed");
+            PickEvent context;
+            context.kind = PickEventKind::kContext;
+            context.object_id = "";
+            check(!menu.handle_pick_event(context),
+                  "context: pick empty id refused");
+            context.object_id = kChair;
+            check(menu.handle_pick_event(context),
+                  "context: pick context opens");
+            check(menu.is_open(), "context: pick context is open");
+            check(menu.object_id() == kChair,
+                  "context: pick context object");
+            check(menu.events().size() == 1,
+                  "context: pick context one event");
+            check(menu.events()[0].kind == ContextMenuEventKind::kOpened,
+                  "context: pick context event kind");
+            check(menu.close(), "context: pick close runs");
+        }
+
+        // End to end: the picker emits kContext for a
+        // squeeze-click on an object, the menu opens for it,
+        // and a laser-pointer click on the Touch row chooses
+        // the action and closes the menu.
+        {
+            ObjectPicker picker;
+            PickableObject chair;
+            chair.id = kChair;
+            chair.center[0] = 2.0;
+            chair.center[1] = 0.0;
+            chair.center[2] = 1.6;
+            chair.radius_m = 0.5;
+            check(picker.add_object(chair), "context: e2e add runs");
+            const double origin[3] = {0.0, 0.0, 1.6};
+            const double aim[3] = {1.0, 0.0, 0.0};
+            check(picker.update(origin, aim, false, false),
+                  "context: e2e aim runs");
+            check(picker.update(origin, aim, true, true),
+                  "context: e2e squeeze press runs");
+            check(picker.update(origin, aim, false, true),
+                  "context: e2e squeeze release runs");
+            bool saw_context = false;
+            std::string context_id;
+            for (const PickEvent& event : picker.events()) {
+                if (event.kind == PickEventKind::kContext) {
+                    saw_context = true;
+                    context_id = event.object_id;
+                }
+            }
+            check(saw_context, "context: e2e picker emits context");
+            check(context_id == kChair,
+                  "context: e2e context object is the chair");
+            ObjectContextMenu menu(default_context_menu_panel(11));
+            PickEvent context_event;
+            context_event.kind = PickEventKind::kContext;
+            context_event.object_id = context_id;
+            check(menu.handle_pick_event(context_event),
+                  "context: e2e menu opens from the picker");
+            check(menu.is_open(), "context: e2e menu is open");
+            // The pointer aims at the Touch row: the panel
+            // centre is (1.5, 0, 1.6), 0.9 m wide, 0.4 m
+            // high, so the middle of row 0 sits at
+            // (1.5, 0, 1.75) — v 0.875 — and the ray from the
+            // origin through it is (1.5, 0, 0.15).
+            UiPointer pointer;
+            check(pointer.add_panel(menu.panel()),
+                  "context: e2e pointer add panel runs");
+            const double ray_origin[3] = {0.0, 0.0, 1.6};
+            const double ray_dir[3] = {1.5, 0.0, 0.15};
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "context: e2e pointer aim runs");
+            check(pointer.hover().panel_id == 11,
+                  "context: e2e pointer hovers the menu");
+            check(near(pointer.hover().v, 0.875),
+                  "context: e2e pointer hover v is the Touch row");
+            check(pointer.update(ray_origin, ray_dir, true),
+                  "context: e2e pointer press runs");
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "context: e2e pointer release runs");
+            bool saw_click = false;
+            UiEvent click_event;
+            for (const UiEvent& event : pointer.events()) {
+                if (event.kind == UiEventKind::kClick) {
+                    saw_click = true;
+                    click_event = event;
+                }
+            }
+            check(saw_click, "context: e2e pointer emits click");
+            check(click_event.panel_id == 11,
+                  "context: e2e click is on the menu");
+            check(menu.handle_ui_event(click_event),
+                  "context: e2e menu takes the click");
+            check(!menu.is_open(), "context: e2e menu closed");
+            check(menu.events().size() == 2,
+                  "context: e2e two events");
+            check(menu.events()[0].kind == ContextMenuEventKind::kAction,
+                  "context: e2e first event action");
+            check(menu.events()[0].action == ContextAction::kTouch,
+                  "context: e2e action is touch");
+            check(menu.events()[0].object_id == kChair,
+                  "context: e2e action object is the chair");
+            check(menu.events()[1].kind == ContextMenuEventKind::kClosed,
+                  "context: e2e second event closed");
+        }
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

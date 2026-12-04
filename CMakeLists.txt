@@ -64,6 +64,7 @@ add_library(lpoculus_core STATIC
     src/xr_teleport_history.cpp
     src/xr_region_panel.cpp
     src/xr_session_clock.cpp
+    src/xr_context_menu.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -243,7 +244,13 @@ endif()
 # (elapsed in-world time this session and total play-time,
 # H:MM:SS formatting, a mirror-window line and in-VR readout
 # lines, the persisted total in play_time.txt — no OpenXR
-# calls, no rendering, no grid traffic).
+# calls, no rendering, no grid traffic), and the M8 object
+# context menu (the M5.1 picker's context action as a real
+# menu — touch / sit / pay on the M7.1 panel pattern,
+# per-object availability, choosing closes the menu — no
+# OpenXR calls, no rendering, no grid traffic; executing the
+# action waits on the lp_* object-action surface in
+# linkpoint-base).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

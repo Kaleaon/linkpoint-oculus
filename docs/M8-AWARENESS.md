@@ -61,11 +61,12 @@ linkpoint-base.
   wiring (store → clock at startup, session elapsed → store
   at stop) and the Filament leg drawing the readout are the
   next chunks.
-- [ ] **M8.7 object context menu** — the M5.1 picker's
-  context action as a real menu (touch / sit / pay / ...)
-  on the M7.1 panel pattern: the menu state machine is
-  pure shell logic; executing touch / sit / pay waits on
-  the `lp_*` object-action surface in linkpoint-base.
+- [x] **M8.7 object context menu** (Dec 4, 2026) — the M5.1
+  picker's context action as a real menu (touch / sit / pay /
+  ...) on the M7.1 panel pattern: the menu state machine is
+  pure shell logic; executing touch / sit / pay waits on the
+  `lp_*` object-action surface in linkpoint-base — see
+  docs/M8-CONTEXT-MENU.md. **The M8 queue is now complete.**
 
 ## Not in M8
 
