@@ -41,6 +41,7 @@ add_library(lpoculus_core STATIC
     src/xr_ui.cpp
     src/xr_pick.cpp
     src/xr_gizmo.cpp
+    src/xr_inventory.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -121,7 +122,9 @@ endif()
 # no sit / pay execution), and the M5 prim transform gizmo
 # (handle geometry, grab / drag / release, translate / rotate /
 # scale with snapping — no OpenXR calls, no grid traffic, no
-# object-update execution).
+# object-update execution), and the M5 inventory browser (tree
+# walk + navigation, wear / attach / rez state — no OpenXR
+# calls, no grid traffic, no inventory execution).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

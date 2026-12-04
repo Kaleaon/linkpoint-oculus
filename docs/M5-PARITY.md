@@ -19,10 +19,12 @@ waits on linkpoint-base.
   waits on the `lp_*` object-action surface in linkpoint-base
   (follow-up, not a blocker); the Filament leg drawing the
   highlight is Windows-gated.
-- [ ] **M5.2 inventory in VR**: browse folders / items from the
-  mirror-window list into a VR panel, wear / attach, rez an object.
-  Logic half: inventory tree walk + wear state machine. Base-gated:
-  no `lp_*` inventory surface exists in linkpoint-base yet.
+- [x] **M5.2 inventory in VR** (Dec 4, 2026): browse folders /
+  items from the mirror-window list into a VR panel, wear / attach,
+  rez an object. Logic half: `InventoryBrowser` — inventory tree
+  walk + navigation + wear state machine (harness 859 checks, 0
+  failures) — see docs/M5-INVENTORY.md. Base-gated: no `lp_*`
+  inventory surface exists in linkpoint-base yet.
 - [ ] **M5.3 avatar appearance / wearables**: baked appearance,
   attachments, outfit changes in VR. Logic half: wearable slots +
   outfit state. Base-gated: appearance surface does not exist in

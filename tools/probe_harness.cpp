@@ -26,7 +26,10 @@
 //   * the M5 prim transform gizmo follows the gizmo rules
 //     (handle geometry, grab / drag / release, translate /
 //     rotate / scale with snapping — no OpenXR calls, no grid
-//     traffic, no object-update execution).
+//     traffic, no object-update execution);
+//   * the M5 inventory browser follows the inventory rules
+//     (tree walk + navigation, wear / attach / rez state — no
+//     OpenXR calls, no grid traffic, no inventory execution).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -61,6 +64,7 @@
 #include "linkpoint_oculus/xr_rig.h"
 #include "linkpoint_oculus/xr_chat.h"
 #include "linkpoint_oculus/xr_gizmo.h"
+#include "linkpoint_oculus/xr_inventory.h"
 #include "linkpoint_oculus/xr_social.h"
 #include "linkpoint_oculus/xr_ui.h"
 #include "linkpoint_oculus/xr_scene.h"
@@ -3399,6 +3403,381 @@ int main(int argc, char** argv) {
                   std::string(TransformGizmo::axis_name(
                       static_cast<GizmoAxis>(99))) == "unknown",
               "gizmo: axis names");
+    }
+
+    // --- M5 inventory in VR: tree walk + wear state machine -------
+    {
+        auto inv_item = [](const char* id, const char* name,
+                           InventoryItemType type, const char* parent) {
+            InventoryItem item;
+            item.id = id;
+            item.name = name;
+            item.type = type;
+            item.parent_id = parent;
+            return item;
+        };
+
+        // Item + config validity.
+        check(valid_inventory_item(
+                  inv_item("a", "Shirt", InventoryItemType::kClothing, "")),
+              "inv: valid item accepted");
+        check(!valid_inventory_item(
+                  inv_item("", "Shirt", InventoryItemType::kClothing, "")),
+              "inv: empty id refused");
+        check(!valid_inventory_item(inv_item(
+                  std::string(129, 'x').c_str(), "Shirt",
+                  InventoryItemType::kClothing, "")),
+              "inv: overlong id refused");
+        check(!valid_inventory_item(
+                  inv_item("a", "", InventoryItemType::kClothing, "")),
+              "inv: empty name refused");
+        check(!valid_inventory_item(inv_item(
+                  "a", std::string(129, 'x').c_str(),
+                  InventoryItemType::kClothing, "")),
+              "inv: overlong name refused");
+        check(!valid_inventory_item(inv_item(
+                  "a", "Shirt", static_cast<InventoryItemType>(99), "")),
+              "inv: unknown type refused");
+        check(!valid_inventory_item(inv_item(
+                  "a", "Shirt", InventoryItemType::kClothing,
+                  std::string(129, 'x').c_str())),
+              "inv: overlong parent refused");
+        check(valid_inventory_config(InventoryConfig()),
+              "inv: default config valid");
+        check(!valid_inventory_config(InventoryConfig{0}),
+              "inv: max 0 refused");
+        check(!valid_inventory_config(InventoryConfig{65537}),
+              "inv: max 65537 refused");
+
+        // Cap: a 2-item browser refuses the third add.
+        {
+            InventoryBrowser capped(InventoryConfig{2});
+            check(capped.add_item(inv_item("c1", "One",
+                                           InventoryItemType::kFolder, "")) &&
+                      capped.add_item(inv_item("c2", "Two",
+                                               InventoryItemType::kFolder, "")),
+                  "inv: cap allows two adds");
+            check(!capped.add_item(inv_item("c3", "Three",
+                                            InventoryItemType::kFolder, "")) &&
+                      capped.count() == 2 &&
+                      !capped.last_error().empty(),
+                  "inv: third add refused at cap");
+        }
+
+        InventoryBrowser browser;
+        check(browser.add_item(inv_item("inv", "My Inventory",
+                                        InventoryItemType::kFolder, "")) &&
+                  browser.events().size() == 1 &&
+                  browser.events()[0].kind ==
+                      InventoryEventKind::kItemAdded &&
+                  browser.events()[0].item_id == "inv" &&
+                  browser.count() == 1,
+              "inv: root folder add + event");
+        check(browser.add_item(inv_item("obj", "Objects",
+                                        InventoryItemType::kFolder, "")) &&
+                  browser.add_item(inv_item(
+                      "shirt", "Shirt", InventoryItemType::kClothing,
+                      "inv")) &&
+                  browser.add_item(inv_item(
+                      "skin", "Skin", InventoryItemType::kBodyPart,
+                      "inv")) &&
+                  browser.add_item(inv_item(
+                      "chair", "Chair", InventoryItemType::kObject,
+                      "obj")) &&
+                  browser.add_item(inv_item(
+                      "box", "Box", InventoryItemType::kObject, "obj")) &&
+                  browser.add_item(inv_item(
+                      "tex", "Texture", InventoryItemType::kTexture,
+                      "obj")) &&
+                  browser.add_item(inv_item(
+                      "sub", "Sub", InventoryItemType::kFolder, "inv")) &&
+                  browser.add_item(inv_item(
+                      "hat", "Hat", InventoryItemType::kObject, "sub")),
+              "inv: tree built");
+        check(!browser.add_item(inv_item("shirt", "Shirt 2",
+                                         InventoryItemType::kClothing,
+                                         "inv")) &&
+                  browser.count() == 9,
+              "inv: duplicate id refused, count unchanged");
+        check(!browser.add_item(inv_item("ghost", "Ghost",
+                                         InventoryItemType::kFolder,
+                                         "nope")) &&
+                  browser.count() == 9,
+              "inv: unknown parent refused");
+        check(!browser.add_item(inv_item("under-shirt", "Under",
+                                         InventoryItemType::kClothing,
+                                         "shirt")) &&
+                  browser.count() == 9,
+              "inv: non-folder parent refused");
+
+        // children_of: folders first, then name order; root level.
+        std::vector<InventoryItem> kids;
+        check(browser.children_of("", &kids) && kids.size() == 2 &&
+                  kids[0].id == "inv" && kids[1].id == "obj",
+              "inv: root children folders first, name order");
+        check(browser.children_of("obj", &kids) && kids.size() == 3 &&
+                  kids[0].id == "box" && kids[1].id == "chair" &&
+                  kids[2].id == "tex",
+              "inv: folder children in name order");
+        check(browser.children_of("inv", &kids) && kids.size() == 3 &&
+                  kids[0].id == "sub" && kids[1].id == "shirt" &&
+                  kids[2].id == "skin",
+              "inv: folder child before items");
+        std::vector<InventoryItem> untouched;
+        untouched.push_back(
+            inv_item("keep", "Keep", InventoryItemType::kFolder, ""));
+        check(!browser.children_of("nope", &untouched) &&
+                  untouched.size() == 1 && untouched[0].id == "keep",
+              "inv: unknown parent leaves output alone");
+        check(!browser.children_of("shirt", &kids),
+              "inv: non-folder parent refused");
+        check(!browser.children_of("", nullptr),
+              "inv: NULL output refused");
+
+        // path_to: breadcrumb names, root to item.
+        std::vector<std::string> path;
+        check(browser.path_to("hat", &path) && path.size() == 3 &&
+                  path[0] == "My Inventory" && path[1] == "Sub" &&
+                  path[2] == "Hat",
+              "inv: nested path names");
+        check(browser.path_to("inv", &path) && path.size() == 1 &&
+                  path[0] == "My Inventory",
+              "inv: root item path is itself");
+        check(!browser.path_to("nope", &path),
+              "inv: unknown path refused");
+
+        // Reads.
+        InventoryItem read_back;
+        check(browser.has_item("shirt") && !browser.has_item("nope") &&
+                  browser.item("shirt", &read_back) &&
+                  read_back.name == "Shirt" &&
+                  read_back.type == InventoryItemType::kClothing,
+              "inv: has/item reads");
+        check(!browser.item("nope", &read_back) &&
+                  !browser.item("shirt", nullptr),
+              "inv: unknown / NULL item read refused");
+
+        // Navigation: open / up / root / visible list.
+        check(browser.open_folder("inv") &&
+                  browser.events().size() == 1 &&
+                  browser.events()[0].kind ==
+                      InventoryEventKind::kFolderOpened &&
+                  browser.current_folder() == "inv",
+              "inv: open folder + event");
+        check(!browser.open_folder("shirt") &&
+                  browser.current_folder() == "inv",
+              "inv: open non-folder refused, folder kept");
+        check(!browser.open_folder("nope") &&
+                  browser.current_folder() == "inv",
+              "inv: open unknown refused, folder kept");
+        check(browser.open_folder("sub") &&
+                  browser.current_folder() == "sub" &&
+                  browser.visible_items().size() == 1 &&
+                  browser.visible_items()[0].id == "hat",
+              "inv: open subfolder, panel list is its child");
+        check(browser.go_up() && browser.current_folder() == "inv" &&
+                  browser.events().size() == 1 &&
+                  browser.events()[0].kind ==
+                      InventoryEventKind::kFolderOpened &&
+                  browser.events()[0].item_id == "inv",
+              "inv: go up to parent + event");
+        check(browser.go_up() && browser.current_folder().empty() &&
+                  browser.events().size() == 1 &&
+                  browser.events()[0].item_id.empty(),
+              "inv: go up to root, empty event id");
+        check(browser.go_up() && browser.current_folder().empty() &&
+                  browser.events().empty(),
+              "inv: go up at root is a silent no-op");
+        check(browser.go_root() && browser.events().empty(),
+              "inv: go root at root is a silent no-op");
+        check(browser.open_folder("obj") && browser.go_root() &&
+                  browser.current_folder().empty() &&
+                  browser.events().size() == 1 &&
+                  browser.events()[0].item_id.empty(),
+              "inv: go root from a folder + event");
+
+        // move_item: ok, no-op, and every refusal.
+        check(browser.move_item("hat", "obj") &&
+                  browser.events().size() == 1 &&
+                  browser.events()[0].kind ==
+                      InventoryEventKind::kItemMoved &&
+                  browser.events()[0].item_id == "hat" &&
+                  browser.events()[0].previous_parent_id == "sub" &&
+                  browser.path_to("hat", &path) && path.size() == 2 &&
+                  path[0] == "Objects" && path[1] == "Hat",
+              "inv: move carries previous parent, path updates");
+        check(browser.move_item("hat", "obj") && browser.events().empty(),
+              "inv: move to same parent is a silent no-op");
+        check(!browser.move_item("inv", "inv") &&
+                  browser.item("inv", &read_back) &&
+                  read_back.parent_id.empty(),
+              "inv: move into itself refused");
+        check(!browser.move_item("inv", "sub") &&
+                  browser.item("sub", &read_back) &&
+                  read_back.parent_id == "inv",
+              "inv: move into a descendant refused");
+        check(!browser.move_item("hat", "shirt"),
+              "inv: move into a non-folder refused");
+        check(!browser.move_item("hat", "nope"),
+              "inv: move into unknown parent refused");
+        check(!browser.move_item("nope", "obj"),
+              "inv: move unknown id refused");
+
+        // Wear: types, duplicates, unknowns; order is wear order.
+        check(browser.wear("shirt") && browser.events().size() == 1 &&
+                  browser.events()[0].kind == InventoryEventKind::kWorn &&
+                  browser.is_worn("shirt"),
+              "inv: wear clothing + event");
+        check(browser.wear("skin") && browser.is_worn("skin") &&
+                  browser.worn_items().size() == 2 &&
+                  browser.worn_items()[0] == "shirt" &&
+                  browser.worn_items()[1] == "skin",
+              "inv: wear bodypart, wear order kept");
+        check(!browser.wear("chair") && browser.worn_items().size() == 2,
+              "inv: wear object refused");
+        check(!browser.wear("tex") && browser.worn_items().size() == 2,
+              "inv: wear texture refused");
+        check(!browser.wear("inv") && browser.worn_items().size() == 2,
+              "inv: wear folder refused");
+        check(!browser.wear("shirt") && browser.worn_items().size() == 2,
+              "inv: wear already-worn refused");
+        check(!browser.wear("nope"),
+              "inv: wear unknown refused");
+
+        // Attach: points, replacement, moves, refusals.
+        check(browser.attach("chair", 1) &&
+                  browser.events().size() == 1 &&
+                  browser.events()[0].kind ==
+                      InventoryEventKind::kAttached &&
+                  browser.events()[0].attach_point == 1 &&
+                  browser.attach_point_of("chair") == 1 &&
+                  browser.is_attached("chair"),
+              "inv: attach object + event with point");
+        check(!browser.attach("chair", 1) &&
+                  browser.attach_point_of("chair") == 1,
+              "inv: attach same point refused");
+        check(!browser.attach("box", 0) && !browser.attach("box", 41) &&
+                  browser.attach_point_of("box") == 0,
+              "inv: attach point out of range refused");
+        check(!browser.attach("shirt", 2),
+              "inv: attach clothing refused");
+        check(!browser.attach("nope", 2),
+              "inv: attach unknown refused");
+        check(browser.attach("box", 1) && browser.events().size() == 2 &&
+                  browser.events()[0].kind ==
+                      InventoryEventKind::kDetached &&
+                  browser.events()[0].item_id == "chair" &&
+                  browser.events()[1].kind ==
+                      InventoryEventKind::kAttached &&
+                  browser.events()[1].item_id == "box" &&
+                  browser.attach_point_of("box") == 1 &&
+                  !browser.is_attached("chair") &&
+                  browser.attached_items().size() == 1 &&
+                  browser.attached_items()[0] == "box",
+              "inv: occupied point detaches occupant first");
+        check(browser.attach("box", 2) && browser.events().size() == 2 &&
+                  browser.events()[0].kind ==
+                      InventoryEventKind::kDetached &&
+                  browser.events()[1].kind ==
+                      InventoryEventKind::kAttached &&
+                  browser.attach_point_of("box") == 2,
+              "inv: move to a new point detaches + attaches");
+
+        // Detach: worn, attached, refusals.
+        check(browser.detach("shirt") &&
+                  browser.events().size() == 1 &&
+                  browser.events()[0].kind ==
+                      InventoryEventKind::kDetached &&
+                  !browser.is_worn("shirt") && browser.is_worn("skin"),
+              "inv: detach worn + event");
+        check(browser.detach("box") && !browser.is_attached("box") &&
+                  browser.attach_point_of("box") == 0,
+              "inv: detach attached + event");
+        check(!browser.detach("shirt") && !browser.detach("nope"),
+              "inv: detach not-worn / unknown refused");
+
+        // Rez: objects only, no state change beyond the event.
+        check(browser.rez("chair") && browser.events().size() == 1 &&
+                  browser.events()[0].kind ==
+                      InventoryEventKind::kRezzed &&
+                  browser.has_item("chair") && browser.count() == 9,
+              "inv: rez object + event, item stays");
+        check(!browser.rez("shirt") && !browser.rez("inv") &&
+                  !browser.rez("nope"),
+              "inv: rez non-object / unknown refused");
+
+        // Remove: leaf, subtree unwear, current-folder fallback.
+        check(browser.wear("shirt") && browser.open_folder("sub"),
+              "inv: setup for removal tests");
+        check(browser.remove_item("tex") &&
+                  browser.events().size() == 1 &&
+                  browser.events()[0].kind ==
+                      InventoryEventKind::kItemRemoved &&
+                  browser.events()[0].item_id == "tex" &&
+                  !browser.has_item("tex") && browser.count() == 8,
+              "inv: remove leaf + event");
+        check(browser.remove_item("inv") && !browser.has_item("inv") &&
+                  !browser.has_item("sub") && !browser.has_item("shirt") &&
+                  !browser.has_item("skin") && !browser.is_worn("shirt") &&
+                  !browser.is_worn("skin") &&
+                  browser.current_folder().empty() &&
+                  browser.count() == 4,
+              "inv: remove folder drops subtree, unwears, resets nav");
+        check(!browser.remove_item("inv") && browser.count() == 4,
+              "inv: remove unknown refused, count unchanged");
+
+        // Names.
+        check(std::string(InventoryBrowser::event_name(
+                  InventoryEventKind::kItemAdded)) == "item_added" &&
+                  std::string(InventoryBrowser::event_name(
+                      InventoryEventKind::kItemRemoved)) ==
+                      "item_removed" &&
+                  std::string(InventoryBrowser::event_name(
+                      InventoryEventKind::kItemMoved)) == "item_moved" &&
+                  std::string(InventoryBrowser::event_name(
+                      InventoryEventKind::kFolderOpened)) ==
+                      "folder_opened" &&
+                  std::string(InventoryBrowser::event_name(
+                      InventoryEventKind::kWorn)) == "worn" &&
+                  std::string(InventoryBrowser::event_name(
+                      InventoryEventKind::kDetached)) == "detached" &&
+                  std::string(InventoryBrowser::event_name(
+                      InventoryEventKind::kAttached)) == "attached" &&
+                  std::string(InventoryBrowser::event_name(
+                      InventoryEventKind::kRezzed)) == "rezzed" &&
+                  std::string(InventoryBrowser::event_name(
+                      static_cast<InventoryEventKind>(99))) == "unknown",
+              "inv: event names");
+        check(std::string(InventoryBrowser::item_type_name(
+                  InventoryItemType::kFolder)) == "folder" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kObject)) == "object" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kClothing)) == "clothing" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kBodyPart)) == "bodypart" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kTexture)) == "texture" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kScript)) == "script" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kNotecard)) == "notecard" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kLandmark)) == "landmark" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kGesture)) == "gesture" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kSound)) == "sound" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kAnimation)) == "animation" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kCallingCard)) ==
+                      "callingcard" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      InventoryItemType::kOther)) == "other" &&
+                  std::string(InventoryBrowser::item_type_name(
+                      static_cast<InventoryItemType>(99))) == "unknown",
+              "inv: item type names");
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
