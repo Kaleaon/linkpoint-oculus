@@ -25,7 +25,19 @@
 
 - [x] Social presence, logic half (Dec 3, 2026): nearby-avatar roster (`AvatarPresence`: agent id + display name + world position + voice level), speaking hysteresis (on at 0.3, off after 5 consecutive updates below 0.1), staleness prune (10 s, boundary exclusive), name-tag anchor (feet + 0.35 m) + visibility from the head pose (32 m, 0.9 rad half-FOV), nearest-avatar ordering (distance, ties by id), local mute set (muted avatars never speak, mute survives leave/prune, pre-muting an absent id sticks) — `include/linkpoint_oculus/xr_social.h` + `src/xr_social.cpp`, harness 618 checks, 0 failures — see docs/M4-SOCIAL.md. The core presence / voice / mute feed does not exist in linkpoint-base yet (follow-up, not a blocker); the Filament leg drawing tags and indicators is Windows-gated.
 - [x] In-VR text chat / chat bubbles, logic half (Dec 3, 2026): chat history (`ChatMessage`: agent id + display name + text, `from_self` local echo), cap (100 default, oldest drops, read watermark slides so the unread count stays honest) + retention prune (300 s, boundary exclusive), unread badge (`unread_count` / `mark_read`), bubbles (`bubble_for`: the sender's latest live message, 8 s lifetime, boundary inclusive, anchor feet + 0.35 m, visible within 32 m and the 0.9 rad half-FOV from the head pose) — `include/linkpoint_oculus/xr_chat.h` + `src/xr_chat.cpp`, harness 658 checks, 0 failures — see docs/M4-CHAT.md. The core chat feed does not exist in linkpoint-base yet (follow-up, not a blocker); the Filament leg drawing bubbles and in-VR text entry are the Windows-gated / not-yet-designed next chunks.
-- [ ] Voice chat in VR (speaking indicators already have the shell side; transport is a base/core question).
+- [ ] Voice chat in VR (speaking indicators already have the shell side; transport is a base/core question — carried into the M5 queue as M5.6).
+
+## In scope for M5+ (parity — the viewer feature queue)
+
+M1–M4 landed the shell; M5 is parity: the viewer features a flat Linkpoint user expects, brought into VR one logic half at a time. Full queue in docs/M5-PARITY.md.
+
+- [x] M5.1 object picking — touch / sit / pay (Dec 3, 2026): `ObjectPicker` (ray/sphere hit, hover + press / release / click / context / deselect, `update_no_ray` never invents a click) — `include/linkpoint_oculus/xr_pick.h` + `src/xr_pick.cpp`, harness 710 checks, 0 failures — see docs/M5-PICK.md. Sit / pay execution waits on the `lp_*` object-action surface in linkpoint-base (follow-up, not a blocker); the Filament leg drawing the highlight is Windows-gated.
+- [ ] M5.2 inventory in VR (browse / wear / rez) — base-gated: no `lp_*` inventory surface exists yet.
+- [ ] M5.3 avatar appearance / wearables — base-gated: no appearance surface exists yet.
+- [ ] M5.4 build / edit prims in VR — base-gated: no `lp_*` object-update surface exists yet.
+- [ ] M5.5 search / directory + landmarks — base-gated: no `lp_*` search surface exists yet.
+- [ ] M5.6 voice chat transport — base/core question, carried from M4.
+- [ ] M5.7 media on a prim / MOAP — base-gated: no `lp_*` media surface exists yet.
 
 ## Explicitly NOT in M1
 

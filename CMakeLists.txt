@@ -39,6 +39,7 @@ add_library(lpoculus_core STATIC
     src/xr_input.cpp
     src/xr_rig.cpp
     src/xr_ui.cpp
+    src/xr_pick.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -113,7 +114,10 @@ endif()
 # calls, no grid traffic), and the M4 text chat / chat bubbles
 # (history cap + retention, local echo, unread badge, bubble
 # lifetime / anchor / visibility — no OpenXR calls, no grid
-# traffic, no text entry).
+# traffic, no text entry), and the M5 in-world object picking
+# (ray/sphere hit, hover + press / release / click / context /
+# deselect on the aim ray — no OpenXR calls, no grid traffic,
+# no sit / pay execution).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

@@ -18,7 +18,11 @@
 //   * the M4 text chat / chat bubbles follow the log rules
 //     (history cap + retention, local echo, unread badge, bubble
 //     lifetime / anchor / visibility — no grid traffic, no text
-//     entry).
+//     entry);
+//   * the M5 in-world object picking follows the picker rules
+//     (ray/sphere hit, hover + press / release / click / context /
+//     deselect on the aim ray — no OpenXR calls, no grid traffic,
+//     no sit / pay execution).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -48,6 +52,7 @@
 #include "linkpoint_oculus/tos_acceptance.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
+#include "linkpoint_oculus/xr_pick.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_rig.h"
 #include "linkpoint_oculus/xr_chat.h"
@@ -2676,6 +2681,269 @@ int main(int argc, char** argv) {
         check(!bubbles.bubble_for("a", kSender, kHead, kIdent, 3.5, &bubble) &&
                   !bubbles.last_error().empty(),
               "chat: bubble refuses backwards now");
+    }
+
+    // --- M5 object picking: ray/sphere hit + picker state machine ---
+    {
+        double d = 0.0;
+        double p[3] = {0.0, 0.0, 0.0};
+        const double kO[3] = {0.0, 0.0, 0.0};
+        const double kX[3] = {1.0, 0.0, 0.0};
+        const double kY[3] = {0.0, 1.0, 0.0};
+        const double kUp[3] = {0.0, 0.0, 1.0};
+        const double kZero[3] = {0.0, 0.0, 0.0};
+        const double kC[3] = {5.0, 0.0, 0.0};
+        check(ray_sphere_hit(kO, kX, kC, 1.0, 10.0, &d, p) && near(d, 4.0) &&
+                  near3(p, 4.0, 0.0, 0.0),
+              "pick: direct sphere hit at 4 m");
+        const double kX2[3] = {2.0, 0.0, 0.0};
+        check(ray_sphere_hit(kO, kX2, kC, 1.0, 10.0, &d, p) && near(d, 4.0),
+              "pick: non-unit direction still measures metres");
+        check(!ray_sphere_hit(kO, kY, kC, 1.0, 10.0, &d, p),
+              "pick: ray past the sphere misses");
+        const double kBehind[3] = {-5.0, 0.0, 0.0};
+        check(!ray_sphere_hit(kO, kX, kBehind, 1.0, 10.0, &d, p),
+              "pick: sphere behind the origin misses");
+        check(!ray_sphere_hit(kO, kX, kC, 1.0, 3.0, &d, p),
+              "pick: hit past max distance misses");
+        const double kTangent[3] = {5.0, 1.0, 0.0};
+        check(ray_sphere_hit(kO, kX, kTangent, 1.0, 10.0, &d, p) &&
+                  near(d, 5.0) && near3(p, 5.0, 0.0, 0.0),
+              "pick: grazing ray hits at the tangent");
+        check(ray_sphere_hit(kC, kX, kC, 1.0, 10.0, &d, p) && near(d, 0.0) &&
+                  near3(p, 5.0, 0.0, 0.0),
+              "pick: origin inside the sphere hits at 0");
+        check(!ray_sphere_hit(kO, kZero, kC, 1.0, 10.0, &d, p),
+              "pick: zero direction refused");
+        check(!ray_sphere_hit(nullptr, kX, kC, 1.0, 10.0, &d, p),
+              "pick: NULL origin refused");
+        check(!ray_sphere_hit(kO, kX, kC, 0.0, 10.0, &d, p),
+              "pick: zero radius refused");
+        check(!ray_sphere_hit(kO, kX, kC, 101.0, 10.0, &d, p),
+              "pick: radius over 100 refused");
+        check(!ray_sphere_hit(kO, kX, kC, 1.0, 0.0, &d, p),
+              "pick: max distance 0 refused");
+
+        PickableObject box;
+        box.id = "box";
+        box.center[0] = 5.0;
+        box.radius_m = 1.0;
+        check(valid_pickable_object(box), "pick: good object valid");
+        PickableObject bad = box;
+        bad.id.clear();
+        check(!valid_pickable_object(bad), "pick: empty id invalid");
+        bad = box;
+        bad.radius_m = 0.0;
+        check(!valid_pickable_object(bad), "pick: zero radius invalid");
+        bad = box;
+        bad.radius_m = 101.0;
+        check(!valid_pickable_object(bad), "pick: radius over 100 invalid");
+        bad = box;
+        bad.center[1] = std::nan("");
+        check(!valid_pickable_object(bad), "pick: non-finite centre invalid");
+        check(valid_pick_config(PickConfig{}), "pick: default config valid");
+        check(!valid_pick_config(PickConfig{0.0}),
+              "pick: config max 0 invalid");
+        check(!valid_pick_config(PickConfig{101.0}),
+              "pick: config max over 100 invalid");
+
+        PickableObject ball;
+        ball.id = "ball";
+        ball.center[0] = 5.0;
+        ball.center[1] = 2.0;
+        ball.radius_m = 0.5;
+        ObjectPicker picker;
+        check(picker.add_object(box) && picker.object_count() == 1 &&
+                  picker.has_object("box"),
+              "pick: add object lists it");
+        check(!picker.add_object(box) && !picker.last_error().empty() &&
+                  picker.object_count() == 1,
+              "pick: duplicate id refused");
+        check(!picker.add_object(bad) && picker.object_count() == 1,
+              "pick: invalid object refused");
+        check(!picker.remove_object("ghost") &&
+                  !picker.last_error().empty(),
+              "pick: remove missing refused");
+        check(picker.add_object(ball) && picker.object_count() == 2,
+              "pick: second object adds");
+
+        // First update establishes hover + trigger state silently.
+        check(picker.update(kO, kX, false, false) &&
+                  picker.events().empty() &&
+                  picker.hover().object_id == "box" &&
+                  near(picker.hover().distance_m, 4.0),
+              "pick: first update silent, hover established");
+        check(picker.update(kO, kX, false, false) &&
+                  picker.events().empty(),
+              "pick: steady hover emits nothing");
+        const double kToBall[3] = {5.0, 2.0, 0.0};
+        check(picker.update(kO, kToBall, false, false) &&
+                  picker.events().size() == 2 &&
+                  picker.events()[0].kind == PickEventKind::kHoverExit &&
+                  picker.events()[0].object_id == "box" &&
+                  picker.events()[1].kind == PickEventKind::kHoverEnter &&
+                  picker.events()[1].object_id == "ball" &&
+                  near(picker.hover().distance_m, std::sqrt(29.0) - 0.5),
+              "pick: hover moves box to ball");
+        check(picker.update(kO, kToBall, true, false) &&
+                  picker.events().size() == 1 &&
+                  picker.events()[0].kind == PickEventKind::kPress &&
+                  picker.events()[0].object_id == "ball",
+              "pick: press on ball");
+        check(picker.update(kO, kToBall, true, false) &&
+                  picker.events().empty(),
+              "pick: held trigger emits nothing");
+        check(picker.update(kO, kToBall, false, false) &&
+                  picker.events().size() == 2 &&
+                  picker.events()[0].kind == PickEventKind::kRelease &&
+                  picker.events()[1].kind == PickEventKind::kClick &&
+                  picker.events()[1].object_id == "ball" &&
+                  picker.selected_id() == "ball",
+              "pick: release on ball clicks and selects");
+        // Press on empty space deselects; the release still reports.
+        check(picker.update(kO, kUp, true, false) &&
+                  picker.events().size() == 2 &&
+                  picker.events()[0].kind == PickEventKind::kHoverExit &&
+                  picker.events()[0].object_id == "ball" &&
+                  picker.events()[1].kind == PickEventKind::kDeselect &&
+                  picker.events()[1].object_id == "ball" &&
+                  picker.selected_id().empty(),
+              "pick: press on empty space deselects");
+        check(picker.update(kO, kUp, false, false) &&
+                  picker.events().size() == 1 &&
+                  picker.events()[0].kind == PickEventKind::kRelease &&
+                  picker.events()[0].object_id.empty(),
+              "pick: release on empty space reports with no id");
+        check(picker.update(kO, kUp, true, false) &&
+                  picker.events().empty(),
+              "pick: press on empty with nothing selected is silent");
+        check(picker.update(kO, kUp, false, false) &&
+                  picker.events().size() == 1 &&
+                  picker.events()[0].kind == PickEventKind::kRelease,
+              "pick: release after empty press reports");
+        // Press on one object, release on another: no click.
+        check(picker.update(kO, kX, true, false) &&
+                  picker.events().size() == 2 &&
+                  picker.events()[0].kind == PickEventKind::kHoverEnter &&
+                  picker.events()[0].object_id == "box" &&
+                  picker.events()[1].kind == PickEventKind::kPress &&
+                  picker.events()[1].object_id == "box",
+              "pick: press on box after empty");
+        check(picker.update(kO, kToBall, false, false) &&
+                  picker.events().size() == 3 &&
+                  picker.events()[0].kind == PickEventKind::kHoverExit &&
+                  picker.events()[1].kind == PickEventKind::kHoverEnter &&
+                  picker.events()[2].kind == PickEventKind::kRelease &&
+                  picker.events()[2].object_id == "ball" &&
+                  picker.selected_id().empty(),
+              "pick: release on a different object is no click");
+        // Squeeze held at the press: context, not click — decided
+        // at the press, so releasing the squeeze first changes
+        // nothing.
+        check(picker.update(kO, kX, true, true) &&
+                  picker.events().size() == 3 &&
+                  picker.events()[2].kind == PickEventKind::kPress &&
+                  picker.events()[2].object_id == "box",
+              "pick: squeeze press on box");
+        check(picker.update(kO, kX, false, false) &&
+                  picker.events().size() == 2 &&
+                  picker.events()[0].kind == PickEventKind::kRelease &&
+                  picker.events()[1].kind == PickEventKind::kContext &&
+                  picker.events()[1].object_id == "box" &&
+                  picker.selected_id() == "box",
+              "pick: squeeze release opens context and selects");
+        // No ray: hover clears, edges tracked, nothing invented —
+        // and the selection survives, because a press with no ray
+        // cannot be said to land on empty space.
+        check(picker.update_no_ray(false, false) &&
+                  picker.events().size() == 1 &&
+                  picker.events()[0].kind == PickEventKind::kHoverExit &&
+                  picker.events()[0].object_id == "box" &&
+                  picker.hover().object_id.empty() &&
+                  picker.selected_id() == "box",
+              "pick: no ray clears the hover, keeps the selection");
+        check(picker.update_no_ray(true, false) &&
+                  picker.events().empty(),
+              "pick: no-ray press invents nothing");
+        check(picker.update_no_ray(false, false) &&
+                  picker.events().size() == 1 &&
+                  picker.events()[0].kind == PickEventKind::kRelease &&
+                  picker.events()[0].object_id.empty() &&
+                  picker.selected_id() == "box",
+              "pick: no-ray release reports, no click, selection kept");
+        // Removing the selected object clears the selection; the
+        // next update reports no spurious exit.
+        check(picker.remove_object("box") &&
+                  picker.selected_id().empty() &&
+                  picker.hover().object_id.empty() &&
+                  picker.object_count() == 1,
+              "pick: removing the selected object clears selection");
+        check(picker.update(kO, kX, false, false) &&
+                  picker.events().empty(),
+              "pick: no spurious exit after removal");
+        picker.clear_objects();
+        check(picker.object_count() == 0 &&
+                  picker.hover().object_id.empty() &&
+                  picker.selected_id().empty(),
+              "pick: clear empties the list and state");
+
+        // Nearest sphere wins; max distance gates reach.
+        ObjectPicker nearest_picker;
+        PickableObject far;
+        far.id = "far";
+        far.center[0] = 5.0;
+        far.radius_m = 1.0;
+        PickableObject near_obj;
+        near_obj.id = "near";
+        near_obj.center[0] = 3.0;
+        near_obj.radius_m = 0.5;
+        check(nearest_picker.add_object(far) &&
+                  nearest_picker.add_object(near_obj) &&
+                  nearest_picker.update(kO, kX, false, false) &&
+                  nearest_picker.hover().object_id == "near" &&
+                  near(nearest_picker.hover().distance_m, 2.5),
+              "pick: nearest sphere wins");
+        ObjectPicker short_picker(PickConfig{3.0});
+        check(short_picker.add_object(box) &&
+                  short_picker.update(kO, kX, false, false) &&
+                  short_picker.hover().object_id.empty(),
+              "pick: object past max distance is out of reach");
+
+        // Bad update args refuse and leave the state alone.
+        ObjectPicker guarded;
+        check(guarded.add_object(box) &&
+                  guarded.update(kO, kX, false, false) &&
+                  guarded.hover().object_id == "box",
+              "pick: guarded picker hovers box");
+        check(!guarded.update(nullptr, kX, false, false) &&
+                  !guarded.last_error().empty() &&
+                  guarded.hover().object_id == "box",
+              "pick: NULL ray refused, state untouched");
+        check(!guarded.update(kO, kZero, false, false) &&
+                  guarded.hover().object_id == "box",
+              "pick: zero ray refused, state untouched");
+        ObjectPicker bad_cfg(PickConfig{0.0});
+        check(!bad_cfg.update(kO, kX, false, false) &&
+                  !bad_cfg.last_error().empty(),
+              "pick: invalid config refuses updates");
+
+        check(std::string(ObjectPicker::event_name(
+                  PickEventKind::kHoverEnter)) == "hover_enter" &&
+                  std::string(ObjectPicker::event_name(
+                      PickEventKind::kHoverExit)) == "hover_exit" &&
+                  std::string(ObjectPicker::event_name(
+                      PickEventKind::kPress)) == "press" &&
+                  std::string(ObjectPicker::event_name(
+                      PickEventKind::kRelease)) == "release" &&
+                  std::string(ObjectPicker::event_name(
+                      PickEventKind::kClick)) == "click" &&
+                  std::string(ObjectPicker::event_name(
+                      PickEventKind::kContext)) == "context" &&
+                  std::string(ObjectPicker::event_name(
+                      PickEventKind::kDeselect)) == "deselect" &&
+                  std::string(ObjectPicker::event_name(
+                      static_cast<PickEventKind>(99))) == "unknown",
+              "pick: event names");
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
