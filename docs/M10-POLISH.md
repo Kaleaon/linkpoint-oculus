@@ -76,10 +76,19 @@ on linkpoint-base.
   navigation is never counted as a teleport. Pure shell
   state; the Win32 leg painting the block at logout is
   Windows-gated.
-- [ ] **M10.7 name-tag display options** — shell preferences
+- [x] **M10.7 name-tag display options** (Dec 4, 2026):
+  `NameTagOptions` + `NameTagPanel` — shell preferences
   on the M4 roster (show / hide name tags, the distance
   cutoff, the speaking highlight), wired to the M7.1
-  settings panel the way the M6 comfort settings are.
+  settings panel pattern — see docs/M10-NAMETAG.md. The
+  options' cutoff replaces the roster config's via the new
+  `SocialRoster::nametag_visible_at()`; the panel is its
+  own four-row panel on the M7.1 pattern, not four more
+  rows on the settings panel (whose seven-row contract is
+  landed). Pure shell presentation on the M4 roster; the
+  Filament leg drawing the tags is Windows-gated.
+  Persistence is a follow-up (the M6.2 pattern). **The
+  M10 queue is now complete.**
 
 ## Not in M10
 

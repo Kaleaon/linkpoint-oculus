@@ -157,6 +157,17 @@ public:
                          const double head_orientation[4],
                          bool* out) const;
 
+    // The same visibility test at an explicit distance cutoff
+    // (max_distance_m in (0, 1000], finite) instead of the
+    // config's nametag_max_distance_m — the M10.7 name-tag
+    // options' cutoff. nametag_visible() above is this call
+    // with the config's distance.
+    bool nametag_visible_at(const std::string& agent_id,
+                            const double head_position[3],
+                            const double head_orientation[4],
+                            double max_distance_m,
+                            bool* out) const;
+
     // Local mute set. mute() on an already-muted id returns
     // false (no event); muting a speaking avatar emits
     // kSpeakingStopped and forces its speaking off. A muted

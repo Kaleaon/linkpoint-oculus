@@ -143,6 +143,12 @@
 //     the counts surviving the M4 log's cap / prune, history
 //     navigation never counted as a teleport — no OpenXR
 //     calls, no rendering, no grid traffic).
+//   * the M10 name-tag display options follow the nametag
+//     rules (show / hide name tags, the distance cutoff, the
+//     speaking highlight, on the M4 roster, wired to the
+//     M7.1 panel pattern — no OpenXR calls, no rendering, no
+//     grid traffic; the Filament leg drawing the tags is
+//     Windows-gated).
 //     (the local mute set as rows on the M7.1 pattern —
 //     unmute per avatar, unmute-all, Close — name order, a
 //     muted avatar who left shown by id + " (left)", the
@@ -206,6 +212,8 @@
 #include "linkpoint_oculus/xr_help_panel.h"
 #include "linkpoint_oculus/xr_chat_filter.h"
 #include "linkpoint_oculus/xr_session_summary.h"
+#include "linkpoint_oculus/xr_nametag.h"
+#include "linkpoint_oculus/xr_nametag_panel.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -17104,6 +17112,504 @@ int main(int argc, char** argv) {
             check(summary.messages_line() ==
                       "Messages: 0 sent, 1 received",
                   "summary: prune line exact");
+        }
+    }
+
+    // --- M10.7 name-tag display options -------------------------------
+    {
+        auto make_presence = [](const char* id, const char* name,
+                                double x, double y, double z,
+                                double voice = 0.0) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = voice;
+            return p;
+        };
+        // Head at the origin, 1.6 m up, facing +X (identity
+        // orientation): avatars ahead on +X are in view.
+        const double kHead[3] = {0.0, 0.0, 1.6};
+        const double kForward[4] = {0.0, 0.0, 0.0, 1.0};
+
+        // Defaults: tags shown, 32 m cutoff, highlight on.
+        {
+            NameTagOptions options;
+            check(options.values().show_tags,
+                  "nametag: default show tags");
+            check(options.values().max_distance_m == 32.0,
+                  "nametag: default distance 32 m");
+            check(options.values().speaking_highlight,
+                  "nametag: default highlight on");
+            check(options.is_default(), "nametag: default is default");
+            check(std::string(NameTagOptions::event_name(
+                      NameTagEventKind::kSettingChanged)) ==
+                      "setting_changed",
+                  "nametag: setting_changed name");
+            check(std::string(NameTagOptions::event_name(
+                      NameTagEventKind::kReset)) == "reset",
+                  "nametag: reset name");
+            check(valid_nametag_values(default_nametag_values()),
+                  "nametag: default values valid");
+        }
+
+        // Value validation: the cutoff is (0, 1000], finite.
+        {
+            NameTagOptionsValues v;
+            v.max_distance_m = 0.0;
+            check(!valid_nametag_values(v), "nametag: 0 m invalid");
+            v.max_distance_m = -1.0;
+            check(!valid_nametag_values(v), "nametag: -1 m invalid");
+            v.max_distance_m = 1001.0;
+            check(!valid_nametag_values(v), "nametag: 1001 m invalid");
+            v.max_distance_m =
+                std::numeric_limits<double>::quiet_NaN();
+            check(!valid_nametag_values(v), "nametag: NaN invalid");
+            v.max_distance_m =
+                std::numeric_limits<double>::infinity();
+            check(!valid_nametag_values(v), "nametag: inf invalid");
+            v.max_distance_m = 0.5;
+            check(valid_nametag_values(v), "nametag: 0.5 m valid");
+            v.max_distance_m = 1000.0;
+            check(valid_nametag_values(v), "nametag: 1000 m valid");
+        }
+
+        // Setters: one event each, refusals leave the options
+        // alone, reset restores the defaults.
+        {
+            NameTagOptions options;
+            check(options.set_show_tags(false),
+                  "nametag: hide tags runs");
+            check(!options.values().show_tags,
+                  "nametag: tags hidden");
+            check(!options.is_default(),
+                  "nametag: hidden is not default");
+            check(options.events().size() == 1 &&
+                      options.events()[0].kind ==
+                          NameTagEventKind::kSettingChanged &&
+                      options.events()[0].setting == "show_tags" &&
+                      options.events()[0].value == 0.0,
+                  "nametag: hide event exact");
+            check(options.set_show_tags(true),
+                  "nametag: show tags runs");
+            check(options.values().show_tags,
+                  "nametag: tags shown again");
+            check(options.set_max_distance_m(16.0),
+                  "nametag: distance 16 runs");
+            check(options.values().max_distance_m == 16.0,
+                  "nametag: distance 16 set");
+            check(options.events().size() == 1 &&
+                      options.events()[0].setting == "max_distance_m" &&
+                      options.events()[0].value == 16.0,
+                  "nametag: distance event exact");
+            const double bad[] = {
+                0.0, -5.0, 1001.0,
+                std::numeric_limits<double>::quiet_NaN(),
+                std::numeric_limits<double>::infinity()};
+            for (double d : bad) {
+                check(!options.set_max_distance_m(d),
+                      "nametag: bad distance refused");
+                check(options.values().max_distance_m == 16.0,
+                      "nametag: refused distance keeps 16");
+                check(!options.last_error().empty(),
+                      "nametag: refused distance sets last_error");
+            }
+            check(options.set_speaking_highlight(false),
+                  "nametag: highlight off runs");
+            check(!options.values().speaking_highlight,
+                  "nametag: highlight off");
+            check(options.events().size() == 1 &&
+                      options.events()[0].setting ==
+                          "speaking_highlight" &&
+                      options.events()[0].value == 0.0,
+                  "nametag: highlight event exact");
+            options.reset();
+            check(options.is_default(),
+                  "nametag: reset is default");
+            check(options.events().size() == 1 &&
+                      options.events()[0].kind ==
+                          NameTagEventKind::kReset,
+                  "nametag: reset event exact");
+        }
+
+        // The roster's distance override: nametag_visible_at
+        // takes the cutoff as an argument, and the plain
+        // nametag_visible still reads the config's 32 m.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("far", "Far", 40.0, 0.0, 0.0),
+                      10.0),
+                  "nametag: far avatar arrives");
+            bool visible = true;
+            check(roster.nametag_visible("far", kHead, kForward,
+                                         &visible) &&
+                      !visible,
+                  "nametag: 40 m hidden at config 32 m");
+            check(roster.nametag_visible_at("far", kHead, kForward,
+                                            64.0, &visible) &&
+                      visible,
+                  "nametag: 40 m visible at 64 m override");
+            check(roster.nametag_visible_at("far", kHead, kForward,
+                                            32.0, &visible) &&
+                      !visible,
+                  "nametag: 40 m hidden at 32 m override");
+            check(!roster.nametag_visible_at("far", kHead, kForward,
+                                             0.0, &visible),
+                  "nametag: 0 m override refused");
+            check(!roster.nametag_visible_at("far", kHead, kForward,
+                                             1001.0, &visible),
+                  "nametag: 1001 m override refused");
+            check(!roster.nametag_visible_at(
+                      "far", kHead, kForward,
+                      std::numeric_limits<double>::quiet_NaN(),
+                      &visible),
+                  "nametag: NaN override refused");
+            check(!roster.nametag_visible_at("ghost", kHead, kForward,
+                                             64.0, &visible),
+                  "nametag: unknown id override refused");
+            check(!roster.nametag_visible_at("far", kHead, kForward,
+                                             64.0, nullptr),
+                  "nametag: null out override refused");
+        }
+
+        // tag_state_for: quiet avatar in view — visible, not
+        // highlighted.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 5.0, 0.0, 0.0),
+                      10.0),
+                  "nametag: Alice arrives");
+            NameTagOptions options;
+            NameTagState state;
+            check(options.tag_state_for(roster, "a", kHead, kForward,
+                                        &state),
+                  "nametag: quiet state runs");
+            check(state.visible, "nametag: quiet avatar visible");
+            check(!state.highlighted,
+                  "nametag: quiet avatar not highlighted");
+        }
+
+        // tag_state_for: speaking avatar — visible AND
+        // highlighted while the highlight is on.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 5.0, 0.0, 0.0, 0.5),
+                      10.0),
+                  "nametag: speaking Alice arrives");
+            AvatarPresence got;
+            check(roster.get("a", &got) && got.speaking,
+                  "nametag: Alice speaking per roster");
+            NameTagOptions options;
+            NameTagState state;
+            check(options.tag_state_for(roster, "a", kHead, kForward,
+                                        &state),
+                  "nametag: speaking state runs");
+            check(state.visible, "nametag: speaking visible");
+            check(state.highlighted,
+                  "nametag: speaking highlighted");
+            check(options.set_speaking_highlight(false),
+                  "nametag: highlight off runs");
+            check(options.tag_state_for(roster, "a", kHead, kForward,
+                                        &state),
+                  "nametag: highlight-off state runs");
+            check(state.visible,
+                  "nametag: highlight off still visible");
+            check(!state.highlighted,
+                  "nametag: highlight off not highlighted");
+        }
+
+        // tag_state_for: hidden tags hide everything, even a
+        // speaking avatar in range — and it is not an error.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 5.0, 0.0, 0.0, 0.5),
+                      10.0),
+                  "nametag: hidden Alice arrives");
+            NameTagOptions options;
+            check(options.set_show_tags(false),
+                  "nametag: hidden hide runs");
+            NameTagState state{true, true};
+            check(options.tag_state_for(roster, "a", kHead, kForward,
+                                        &state),
+                  "nametag: hidden state runs");
+            check(!state.visible, "nametag: hidden not visible");
+            check(!state.highlighted,
+                  "nametag: hidden not highlighted");
+        }
+
+        // tag_state_for: the options' cutoff replaces the
+        // roster config's — 40 m is past the default 32 but
+        // inside a 64 m preference, and a 16 m preference
+        // hides a 20 m avatar the roster would show.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("far", "Far", 40.0, 0.0, 0.0),
+                      10.0),
+                  "nametag: cutoff far arrives");
+            check(roster.update_presence(
+                      make_presence("mid", "Mid", 20.0, 0.0, 0.0),
+                      10.0),
+                  "nametag: cutoff mid arrives");
+            NameTagOptions options;
+            NameTagState state;
+            check(options.tag_state_for(roster, "far", kHead, kForward,
+                                        &state) &&
+                      !state.visible,
+                  "nametag: 40 m hidden at default 32");
+            check(options.set_max_distance_m(64.0),
+                  "nametag: cutoff 64 runs");
+            check(options.tag_state_for(roster, "far", kHead, kForward,
+                                        &state) &&
+                      state.visible,
+                  "nametag: 40 m visible at 64");
+            check(options.tag_state_for(roster, "mid", kHead, kForward,
+                                        &state) &&
+                      state.visible,
+                  "nametag: 20 m visible at 64");
+            check(options.set_max_distance_m(16.0),
+                  "nametag: cutoff 16 runs");
+            check(options.tag_state_for(roster, "mid", kHead, kForward,
+                                        &state) &&
+                      !state.visible,
+                  "nametag: 20 m hidden at 16");
+        }
+
+        // tag_state_for: behind the head is not visible, and a
+        // muted avatar is never highlighted.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("b", "Bob", -5.0, 0.0, 0.0, 0.5),
+                      10.0),
+                  "nametag: behind Bob arrives");
+            check(roster.update_presence(
+                      make_presence("c", "Carol", 5.0, 0.0, 0.0, 0.5),
+                      10.0),
+                  "nametag: Carol arrives");
+            NameTagOptions options;
+            NameTagState state;
+            check(options.tag_state_for(roster, "b", kHead, kForward,
+                                        &state) &&
+                      !state.visible,
+                  "nametag: behind head not visible");
+            check(roster.mute("c"), "nametag: mute Carol runs");
+            check(options.tag_state_for(roster, "c", kHead, kForward,
+                                        &state) &&
+                      state.visible,
+                  "nametag: muted still visible");
+            check(!state.highlighted,
+                  "nametag: muted never highlighted");
+        }
+
+        // tag_state_for refusals: unknown id, null out, bad
+        // head args — *out untouched, last_error set.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 5.0, 0.0, 0.0),
+                      10.0),
+                  "nametag: refusal Alice arrives");
+            NameTagOptions options;
+            NameTagState state{true, true};
+            check(!options.tag_state_for(roster, "ghost", kHead,
+                                         kForward, &state),
+                  "nametag: unknown id refused");
+            check(state.visible && state.highlighted,
+                  "nametag: refused state untouched");
+            check(!options.last_error().empty(),
+                  "nametag: unknown id sets last_error");
+            check(!options.tag_state_for(roster, "a", kHead, kForward,
+                                         nullptr),
+                  "nametag: null out refused");
+            const double nan_head[3] = {
+                std::numeric_limits<double>::quiet_NaN(), 0.0, 1.6};
+            check(!options.tag_state_for(roster, "a", nan_head,
+                                         kForward, &state),
+                  "nametag: NaN head refused");
+            check(state.visible && state.highlighted,
+                  "nametag: NaN head leaves state alone");
+            const double nan_quat[4] = {
+                0.0, 0.0, 0.0,
+                std::numeric_limits<double>::quiet_NaN()};
+            check(!options.tag_state_for(roster, "a", kHead, nan_quat,
+                                         &state),
+                  "nametag: NaN orientation refused");
+        }
+
+        // The panel: geometry, row map, labels, event names.
+        {
+            NameTagOptions options;
+            NameTagPanel panel(&options);
+            check(panel.is_valid(), "nametag panel: default valid");
+            check(panel.panel().width_m == 0.9 &&
+                      panel.panel().height_m == 0.4,
+                  "nametag panel: 0.9 x 0.4 m");
+            check(NameTagPanel::row_at(1.0) == 0,
+                  "nametag panel: row_at top 0");
+            check(NameTagPanel::row_at(0.9) == 0,
+                  "nametag panel: row_at 0.9 is 0");
+            check(NameTagPanel::row_at(0.75) == 1,
+                  "nametag panel: boundary 0.75 is row 1");
+            check(NameTagPanel::row_at(0.5) == 2,
+                  "nametag panel: boundary 0.5 is row 2");
+            check(NameTagPanel::row_at(0.25) == 3,
+                  "nametag panel: boundary 0.25 is row 3");
+            check(NameTagPanel::row_at(0.0) == 3,
+                  "nametag panel: row_at bottom 3");
+            check(NameTagPanel::row_at(-0.1) == -1,
+                  "nametag panel: row_at below refused");
+            check(NameTagPanel::row_at(1.1) == -1,
+                  "nametag panel: row_at above refused");
+            check(NameTagPanel::row_at(
+                      std::numeric_limits<double>::quiet_NaN()) == -1,
+                  "nametag panel: row_at NaN refused");
+            check(panel.row_label(0) == "Name tags: shown",
+                  "nametag panel: show label");
+            check(panel.row_label(1) == "Tag distance: 32 m",
+                  "nametag panel: distance label");
+            check(panel.row_label(2) == "Speaking highlight: on",
+                  "nametag panel: highlight label");
+            check(panel.row_label(3) == "Reset to defaults",
+                  "nametag panel: reset label");
+            check(panel.row_label(-1).empty(),
+                  "nametag panel: label -1 empty");
+            check(panel.row_label(4).empty(),
+                  "nametag panel: label 4 empty");
+            check(std::string(NameTagPanel::row_name(
+                      NameTagPanelRow::kShowTags)) == "show_tags",
+                  "nametag panel: show row name");
+            check(std::string(NameTagPanel::row_name(
+                      NameTagPanelRow::kDistance)) == "distance",
+                  "nametag panel: distance row name");
+            check(std::string(NameTagPanel::event_name(
+                      NameTagPanelEventKind::kSettingChanged)) ==
+                      "setting_changed",
+                  "nametag panel: setting_changed name");
+            check(std::string(NameTagPanel::event_name(
+                      NameTagPanelEventKind::kReset)) == "reset",
+                  "nametag panel: reset name");
+            NameTagPanel null_panel(nullptr);
+            check(!null_panel.is_valid(),
+                  "nametag panel: null options invalid");
+            UiPanel bad = default_nametag_panel();
+            bad.width_m = 0.0;
+            NameTagPanel bad_panel(&options, bad);
+            check(!bad_panel.is_valid(),
+                  "nametag panel: bad geometry invalid");
+        }
+
+        // Panel clicks: each row does its action, the events
+        // forward, the labels read live.
+        {
+            NameTagOptions options;
+            NameTagPanel panel(&options);
+            check(panel.handle_click(0.5, 0.9),
+                  "nametag panel: click show runs");
+            check(!options.values().show_tags,
+                  "nametag panel: click hides tags");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          NameTagPanelEventKind::kSettingChanged &&
+                      panel.events()[0].setting == "show_tags" &&
+                      panel.events()[0].value == 0.0,
+                  "nametag panel: hide event forwarded");
+            check(panel.row_label(0) == "Name tags: hidden",
+                  "nametag panel: hidden label live");
+            check(panel.handle_click(0.0, 0.9),
+                  "nametag panel: u ignored, click runs");
+            check(options.values().show_tags,
+                  "nametag panel: u ignored, tags shown again");
+            const double want[] = {64.0, 8.0, 16.0, 32.0};
+            for (double d : want) {
+                check(panel.handle_click(0.5, 0.6),
+                      "nametag panel: click distance runs");
+                check(options.values().max_distance_m == d,
+                      "nametag panel: distance cycles");
+            }
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "Tag distance: %.0f m",
+                          32.0);
+            check(panel.row_label(1) == buf,
+                  "nametag panel: distance label after cycle");
+            check(panel.handle_click(0.5, 0.4),
+                  "nametag panel: click highlight runs");
+            check(!options.values().speaking_highlight,
+                  "nametag panel: click highlight off");
+            check(panel.row_label(2) == "Speaking highlight: off",
+                  "nametag panel: highlight label live");
+            check(panel.handle_click(0.5, 0.1),
+                  "nametag panel: click reset runs");
+            check(options.is_default(),
+                  "nametag panel: reset restores defaults");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          NameTagPanelEventKind::kReset,
+                  "nametag panel: reset event forwarded");
+        }
+
+        // Panel refusals: hidden, invalid, non-finite, outside
+        // — the options stay alone.
+        {
+            NameTagOptions options;
+            NameTagPanel panel(&options);
+            panel.set_visible(false);
+            check(!panel.handle_click(0.5, 0.9),
+                  "nametag panel: hidden click refused");
+            check(options.values().show_tags,
+                  "nametag panel: hidden click changes nothing");
+            check(!panel.last_error().empty(),
+                  "nametag panel: hidden sets last_error");
+            panel.set_visible(true);
+            check(panel.handle_click(0.5, 0.9),
+                  "nametag panel: shown again click runs");
+            check(!options.values().show_tags,
+                  "nametag panel: shown again hides tags");
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            check(!panel.handle_click(nan, 0.9),
+                  "nametag panel: NaN u refused");
+            check(!panel.handle_click(0.5, nan),
+                  "nametag panel: NaN v refused");
+            check(!panel.handle_click(0.5, 1.5),
+                  "nametag panel: v above refused");
+            check(!options.values().show_tags,
+                  "nametag panel: refused clicks change nothing");
+            NameTagPanel null_panel(nullptr);
+            check(!null_panel.handle_click(0.5, 0.9),
+                  "nametag panel: invalid click refused");
+        }
+
+        // handle_ui_event: only a click on this panel's id
+        // applies.
+        {
+            NameTagOptions options;
+            NameTagPanel panel(&options, default_nametag_panel(7));
+            UiEvent click;
+            click.kind = UiEventKind::kClick;
+            click.panel_id = 7;
+            click.u = 0.5;
+            click.v = 0.9;
+            check(panel.handle_ui_event(click),
+                  "nametag panel: ui click runs");
+            check(!options.values().show_tags,
+                  "nametag panel: ui click hides tags");
+            click.panel_id = 8;
+            check(!panel.handle_ui_event(click),
+                  "nametag panel: wrong panel ignored");
+            check(!options.values().show_tags,
+                  "nametag panel: wrong panel changes nothing");
+            click.panel_id = 7;
+            click.kind = UiEventKind::kPress;
+            check(!panel.handle_ui_event(click),
+                  "nametag panel: press ignored");
+            check(!options.values().show_tags,
+                  "nametag panel: press changes nothing");
         }
     }
 

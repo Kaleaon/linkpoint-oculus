@@ -78,6 +78,8 @@ add_library(lpoculus_core STATIC
     src/xr_help_panel.cpp
     src/xr_chat_filter.cpp
     src/xr_session_summary.cpp
+    src/xr_nametag.cpp
+    src/xr_nametag_panel.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -335,7 +337,12 @@ endif()
 # counted as the app forwards them, the counts surviving
 # the M4 log's cap / prune, history navigation never counted
 # as a teleport — no OpenXR calls, no rendering, no grid
-# traffic).
+# traffic), and the M10 name-tag display options (show /
+# hide name tags, the distance cutoff, the speaking
+# highlight, on the M4 roster, wired to the M7.1 panel
+# pattern — no OpenXR calls, no rendering, no grid
+# traffic; the Filament leg drawing the tags is
+# Windows-gated).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

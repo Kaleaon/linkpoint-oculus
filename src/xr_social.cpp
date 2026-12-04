@@ -285,6 +285,15 @@ bool SocialRoster::nametag_visible(const std::string& agent_id,
                                    const double head_position[3],
                                    const double head_orientation[4],
                                    bool* out) const {
+    return nametag_visible_at(agent_id, head_position, head_orientation,
+                              config_.nametag_max_distance_m, out);
+}
+
+bool SocialRoster::nametag_visible_at(const std::string& agent_id,
+                                      const double head_position[3],
+                                      const double head_orientation[4],
+                                      double max_distance_m,
+                                      bool* out) const {
     if (!out) return false;
     if (!finite_position(head_position)) {
         last_error_ = "invalid head position";
@@ -297,6 +306,11 @@ bool SocialRoster::nametag_visible(const std::string& agent_id,
         last_error_ = "invalid head orientation";
         return false;
     }
+    if (!std::isfinite(max_distance_m) || max_distance_m <= 0.0 ||
+        max_distance_m > 1000.0) {
+        last_error_ = "invalid max distance";
+        return false;
+    }
     double anchor[3];
     if (!nametag_anchor(agent_id, anchor)) {
         last_error_ = "unknown avatar";
@@ -306,7 +320,7 @@ bool SocialRoster::nametag_visible(const std::string& agent_id,
     const double dy = anchor[1] - head_position[1];
     const double dz = anchor[2] - head_position[2];
     const double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-    if (dist > config_.nametag_max_distance_m) {
+    if (dist > max_distance_m) {
         *out = false;
         return true;
     }
