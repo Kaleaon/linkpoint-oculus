@@ -112,6 +112,14 @@
 //     OpenXR calls, no rendering, no grid traffic; the
 //     remote feed waits on the lp_* typing surface in
 //     linkpoint-base).
+//   * the M9 chat scope selector follows the scope rules
+//     (nearby / whisper / shout on the M7.1 panel pattern,
+//     the scope the next message goes to, the whisper
+//     target from the roster in ground-plane nearest order,
+//     ready_to_send() false for Whisper with no listed
+//     target — no OpenXR calls, no rendering, no grid
+//     traffic; sending with a scope waits on the lp_* chat
+//     surface in linkpoint-base).
 //   * the M9 gestures / emotes follow the gesture rules
 //     (one gesture at a time, one-shot vs looping, start /
 //     stop / tick over an absolute clock, replace stops the
@@ -174,6 +182,7 @@
 #include "linkpoint_oculus/xr_mute_panel.h"
 #include "linkpoint_oculus/xr_gesture.h"
 #include "linkpoint_oculus/xr_typing.h"
+#include "linkpoint_oculus/xr_chat_scope.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -13990,6 +13999,505 @@ int main(int argc, char** argv) {
         check(reset.typing_line(70.0).empty(),
               "typing: clear resets line");
         check(reset.events().empty(), "typing: clear is silent");
+    }
+
+    // --- M9.6 chat scope selector -------------------------------------
+    {
+        auto make_presence = [](const char* id, const char* name, double x,
+                                double y, double z, double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        // Centre v of row r in a panel of n rows.
+        auto centre_v = [](int row, int rows) {
+            return 1.0 - (static_cast<double>(row) + 0.5) /
+                             static_cast<double>(rows);
+        };
+
+        // Scope helpers + config validation.
+        check(near(scope_range_m(ChatScope::kNearby), 20.0),
+              "scope: nearby 20 m");
+        check(near(scope_range_m(ChatScope::kWhisper), 10.0),
+              "scope: whisper 10 m");
+        check(near(scope_range_m(ChatScope::kShout), 100.0),
+              "scope: shout 100 m");
+        check(near(scope_range_m(static_cast<ChatScope>(9)), 0.0),
+              "scope: bad scope range 0");
+        check(std::string(scope_name(ChatScope::kNearby)) == "nearby",
+              "scope: nearby name");
+        check(std::string(scope_name(ChatScope::kWhisper)) == "whisper",
+              "scope: whisper name");
+        check(std::string(scope_name(ChatScope::kShout)) == "shout",
+              "scope: shout name");
+        check(std::string(scope_name(static_cast<ChatScope>(9))).empty(),
+              "scope: bad scope name empty");
+        check(valid_chat_scope_config(ChatScopeConfig()),
+              "scope: default config valid");
+        {
+            ChatScopeConfig bad;
+            bad.max_targets = 0;
+            check(!valid_chat_scope_config(bad), "scope: cap 0 refused");
+        }
+        {
+            ChatScopeConfig bad;
+            bad.max_targets = 513;
+            check(!valid_chat_scope_config(bad), "scope: cap 513 refused");
+        }
+        {
+            ChatScopeConfig ok;
+            ok.max_targets = 512;
+            check(valid_chat_scope_config(ok), "scope: cap 512 valid");
+        }
+        check(std::string(ChatScopeSelector::event_name(
+                  ChatScopeEventKind::kScopeChanged)) == "scope_changed",
+              "scope: scope_changed name");
+        check(std::string(ChatScopeSelector::event_name(
+                  ChatScopeEventKind::kTargetChanged)) == "target_changed",
+              "scope: target_changed name");
+        check(std::string(ChatScopeSelector::event_name(
+                  ChatScopeEventKind::kClosed)) == "closed",
+              "scope: closed name");
+        check(std::string(ChatScopeSelector::row_kind_name(
+                  ChatScopeRowKind::kScope)) == "scope",
+              "scope: scope row name");
+        check(std::string(ChatScopeSelector::row_kind_name(
+                  ChatScopeRowKind::kTarget)) == "target",
+              "scope: target row name");
+        check(ChatScopeSelector::scope_for_row(0) == ChatScope::kNearby,
+              "scope: row 0 is nearby");
+        check(ChatScopeSelector::scope_for_row(1) == ChatScope::kWhisper,
+              "scope: row 1 is whisper");
+        check(ChatScopeSelector::scope_for_row(2) == ChatScope::kShout,
+              "scope: row 2 is shout");
+        check(ChatScopeSelector::scope_for_row(7) == ChatScope::kNearby,
+              "scope: other row defaults nearby");
+
+        // Invalid panels refuse everything.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector null_roster(nullptr, &rig);
+            check(!null_roster.is_valid(), "scope: null roster invalid");
+            check(null_roster.row_count() == 0, "scope: null roster no rows");
+            check(null_roster.row_label(0).empty(),
+                  "scope: null roster no label");
+            check(!null_roster.handle_click(0.5, 0.5),
+                  "scope: null roster click refused");
+            check(!null_roster.set_scope(ChatScope::kShout),
+                  "scope: null roster set refused");
+            check(!null_roster.ready_to_send(),
+                  "scope: null roster not ready");
+            check(null_roster.summary_line() == "scope panel: invalid",
+                  "scope: null roster summary");
+            ChatScopeSelector null_rig(&roster, nullptr);
+            check(!null_rig.is_valid(), "scope: null rig invalid");
+            ChatScopeConfig bad;
+            bad.max_targets = 0;
+            ChatScopeSelector bad_cfg(&roster, &rig, bad);
+            check(!bad_cfg.is_valid(), "scope: bad config invalid");
+            UiPanel bad_panel = default_chat_scope_panel();
+            bad_panel.width_m = 0.0;
+            ChatScopeSelector bad_ui(&roster, &rig, bad_panel);
+            check(!bad_ui.is_valid(), "scope: bad panel invalid");
+        }
+
+        // Default panel: nearby, four rows, labels, row_at.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector panel(&roster, &rig,
+                                    default_chat_scope_panel(9));
+            check(panel.is_valid(), "scope: default valid");
+            check(panel.scope() == ChatScope::kNearby, "scope: default nearby");
+            check(panel.whisper_target_id().empty(),
+                  "scope: default no target");
+            check(panel.whisper_target_name().empty(),
+                  "scope: default no target name");
+            check(panel.row_count() == 4, "scope: default four rows");
+            check(panel.row_kind(0) == ChatScopeRowKind::kScope,
+                  "scope: row 0 scope");
+            check(panel.row_kind(2) == ChatScopeRowKind::kScope,
+                  "scope: row 2 scope");
+            check(panel.row_kind(3) == ChatScopeRowKind::kClose,
+                  "scope: row 3 close");
+            check(panel.row_kind(4) == ChatScopeRowKind::kInvalid,
+                  "scope: row 4 invalid");
+            check(panel.row_kind(-1) == ChatScopeRowKind::kInvalid,
+                  "scope: row -1 invalid");
+            check(panel.row_label(0) == "Nearby (20 m) [current]",
+                  "scope: nearby label");
+            check(panel.row_label(1) == "Whisper (10 m)",
+                  "scope: whisper label");
+            check(panel.row_label(2) == "Shout (100 m)",
+                  "scope: shout label");
+            check(panel.row_label(3) == "Close", "scope: close label");
+            check(panel.row_label(4).empty(),
+                  "scope: out of range label empty");
+            check(panel.row_at(1.0) == 0, "scope: v 1 row 0");
+            check(panel.row_at(0.75) == 1, "scope: v .75 row 1");
+            check(panel.row_at(0.5) == 2, "scope: v .5 row 2");
+            check(panel.row_at(0.25) == 3, "scope: v .25 row 3");
+            check(panel.row_at(0.0) == 3, "scope: v 0 row 3");
+            check(panel.row_at(-0.1) == -1, "scope: v negative refused");
+            check(panel.row_at(1.1) == -1, "scope: v over refused");
+            check(panel.row_at(
+                      std::numeric_limits<double>::quiet_NaN()) == -1,
+                  "scope: v NaN refused");
+            check(panel.ready_to_send(), "scope: nearby ready");
+            check(!panel.whisper_target_left(),
+                  "scope: no target not left");
+            check(panel.summary_line() == "chat scope: nearby (20 m)",
+                  "scope: nearby summary");
+            check(near(panel.panel().height_m, 0.4),
+                  "scope: default height 0.4");
+            // Refused clicks leave the scope alone.
+            check(!panel.handle_click(0.5, 1.5),
+                  "scope: v outside refused");
+            check(panel.scope() == ChatScope::kNearby,
+                  "scope: refused click scope unchanged");
+            check(!panel.handle_click(
+                      std::numeric_limits<double>::quiet_NaN(), 0.5),
+                  "scope: NaN u refused");
+            check(!panel.handle_click(
+                      0.5, std::numeric_limits<double>::quiet_NaN()),
+                  "scope: NaN v refused");
+        }
+
+        // Whisper with an empty roster: scope sets, no target.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector panel(&roster, &rig);
+            check(panel.handle_click(0.5, centre_v(1, 4)),
+                  "scope: empty whisper click runs");
+            check(panel.scope() == ChatScope::kWhisper,
+                  "scope: empty whisper scope set");
+            check(panel.whisper_target_id().empty(),
+                  "scope: empty whisper no target");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          ChatScopeEventKind::kScopeChanged &&
+                      panel.events()[0].scope == ChatScope::kWhisper &&
+                      panel.events()[0].agent_id.empty(),
+                  "scope: empty whisper event");
+            check(panel.row_count() == 4, "scope: empty whisper four rows");
+            check(!panel.ready_to_send(), "scope: empty whisper not ready");
+            check(panel.summary_line() == "chat scope: whisper (no target)",
+                  "scope: empty whisper summary");
+            // Clicking Whisper again with nothing to pick is a
+            // no-op success with no event.
+            check(panel.handle_click(0.5, centre_v(1, 4)),
+                  "scope: empty whisper re-click runs");
+            check(panel.events().empty(),
+                  "scope: empty whisper re-click no event");
+            // An avatar arrives; the same click now picks them.
+            check(roster.update_presence(
+                      make_presence("cy", "Cy", 1.0, 0.0, 0.0, 0.0), 0.0),
+                  "scope: empty Cy arrives");
+            check(panel.handle_click(0.5, centre_v(1, 4)),
+                  "scope: arrived whisper click runs");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          ChatScopeEventKind::kScopeChanged &&
+                      panel.events()[0].agent_id == "cy" &&
+                      panel.events()[0].name == "Cy",
+                  "scope: arrived whisper picks Cy");
+            check(panel.whisper_target_id() == "cy",
+                  "scope: arrived whisper target Cy");
+            check(panel.ready_to_send(), "scope: arrived whisper ready");
+            check(panel.summary_line() ==
+                      "chat scope: whisper to Cy (10 m)",
+                  "scope: arrived whisper summary");
+        }
+
+        // Whisper targets in ground-plane nearest order (El on
+        // a platform 50 m up but 2 m away horizontally is
+        // second, ahead of Ada at 3 m on the ground).
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      make_presence("ada", "Ada", 3.0, 0.0, 0.0, 0.0), 0.0),
+                  "scope: Ada arrives");
+            check(roster.update_presence(
+                      make_presence("bo", "Bo", 10.0, 0.0, 0.0, 0.0), 0.0),
+                  "scope: Bo arrives");
+            check(roster.update_presence(
+                      make_presence("cy", "Cy", 1.0, 0.0, 0.0, 0.0), 0.0),
+                  "scope: Cy arrives");
+            check(roster.update_presence(
+                      make_presence("el", "El", 2.0, 0.0, 50.0, 0.0), 0.0),
+                  "scope: El arrives");
+            ChatScopeSelector panel(&roster, &rig);
+            check(panel.handle_click(0.5, centre_v(1, 4)),
+                  "scope: whisper click runs");
+            check(panel.scope() == ChatScope::kWhisper,
+                  "scope: whisper scope set");
+            check(panel.whisper_target_id() == "cy",
+                  "scope: whisper auto-picks nearest Cy");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          ChatScopeEventKind::kScopeChanged &&
+                      panel.events()[0].agent_id == "cy",
+                  "scope: whisper event picks Cy");
+            check(panel.row_count() == 8, "scope: whisper eight rows");
+            check(panel.row_kind(3) == ChatScopeRowKind::kTarget,
+                  "scope: row 3 target");
+            check(panel.row_kind(6) == ChatScopeRowKind::kTarget,
+                  "scope: row 6 target");
+            check(panel.row_kind(7) == ChatScopeRowKind::kClose,
+                  "scope: row 7 close");
+            check(panel.row_label(3) == "Cy — 1.0 m [target]",
+                  "scope: Cy target label");
+            check(panel.row_label(4) == "El — 2.0 m",
+                  "scope: El target label");
+            check(panel.row_label(5) == "Ada — 3.0 m",
+                  "scope: Ada target label");
+            check(panel.row_label(6) == "Bo — 10.0 m",
+                  "scope: Bo target label");
+            check(panel.row_label(7) == "Close",
+                  "scope: whisper close label");
+            check(near(panel.panel().height_m, 0.8),
+                  "scope: whisper height 0.8");
+            check(panel.ready_to_send(), "scope: whisper ready");
+            check(panel.summary_line() ==
+                      "chat scope: whisper to Cy (10 m)",
+                  "scope: whisper summary");
+            // Pick Ada as the target from the rows.
+            check(panel.handle_click(0.5, centre_v(5, 8)),
+                  "scope: Ada target click runs");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          ChatScopeEventKind::kTargetChanged &&
+                      panel.events()[0].scope == ChatScope::kWhisper &&
+                      panel.events()[0].agent_id == "ada" &&
+                      panel.events()[0].name == "Ada",
+                  "scope: Ada target event");
+            check(panel.whisper_target_id() == "ada",
+                  "scope: target is Ada");
+            check(panel.whisper_target_name() == "Ada",
+                  "scope: target name Ada");
+            check(panel.scope() == ChatScope::kWhisper,
+                  "scope: target click keeps Whisper");
+            check(panel.row_label(3) == "Cy — 1.0 m",
+                  "scope: Cy loses target marker");
+            check(panel.row_label(5) == "Ada — 3.0 m [target]",
+                  "scope: Ada gains target marker");
+            check(panel.summary_line() ==
+                      "chat scope: whisper to Ada (10 m)",
+                  "scope: Ada summary");
+            // Clicking Whisper again with a target is a no-op.
+            check(panel.handle_click(0.5, centre_v(1, 8)),
+                  "scope: current whisper re-click runs");
+            check(panel.events().empty(),
+                  "scope: current whisper re-click no event");
+            check(panel.whisper_target_id() == "ada",
+                  "scope: re-click keeps Ada");
+            // Back to Nearby clears the target.
+            check(panel.handle_click(0.5, centre_v(0, 8)),
+                  "scope: nearby click runs");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          ChatScopeEventKind::kScopeChanged &&
+                      panel.events()[0].scope == ChatScope::kNearby &&
+                      panel.events()[0].agent_id.empty(),
+                  "scope: nearby event clears target");
+            check(panel.scope() == ChatScope::kNearby,
+                  "scope: nearby scope set");
+            check(panel.whisper_target_id().empty(),
+                  "scope: nearby clears target");
+            check(panel.row_count() == 4, "scope: nearby four rows");
+            // Shout, then Shout again is a no-op.
+            check(panel.handle_click(0.5, centre_v(2, 4)),
+                  "scope: shout click runs");
+            check(panel.scope() == ChatScope::kShout,
+                  "scope: shout scope set");
+            check(panel.summary_line() == "chat scope: shout (100 m)",
+                  "scope: shout summary");
+            check(panel.handle_click(0.5, centre_v(2, 4)),
+                  "scope: current shout re-click runs");
+            check(panel.events().empty(),
+                  "scope: current shout re-click no event");
+            // Programmatic scope + target setters.
+            check(panel.set_scope(ChatScope::kWhisper),
+                  "scope: set Whisper runs");
+            check(panel.whisper_target_id() == "cy",
+                  "scope: set Whisper re-picks Cy");
+            check(panel.set_whisper_target("bo"),
+                  "scope: set target Bo runs");
+            check(panel.whisper_target_id() == "bo" &&
+                      panel.whisper_target_name() == "Bo",
+                  "scope: set target Bo stored");
+            check(!panel.set_whisper_target("ghost"),
+                  "scope: set unknown target refused");
+            check(panel.whisper_target_id() == "bo",
+                  "scope: refused set keeps Bo");
+            check(!panel.set_whisper_target(""),
+                  "scope: set empty target refused");
+            check(!panel.set_scope(static_cast<ChatScope>(7)),
+                  "scope: set bad scope refused");
+            check(panel.scope() == ChatScope::kWhisper &&
+                      panel.whisper_target_id() == "bo",
+                  "scope: refused set keeps Whisper Bo");
+            // The target leaves: not ready, summary marks it.
+            check(roster.remove_presence("bo"), "scope: Bo leaves");
+            check(!panel.ready_to_send(), "scope: left target not ready");
+            check(panel.whisper_target_left(),
+                  "scope: left target flagged");
+            check(panel.summary_line() ==
+                      "chat scope: whisper to Bo (10 m) (left)",
+                  "scope: left target summary");
+            check(panel.row_count() == 7,
+                  "scope: left target seven rows");
+            // Picking another target from the rows repairs it.
+            check(panel.handle_click(0.5, centre_v(4, 7)),
+                  "scope: El target click runs");
+            check(panel.whisper_target_id() == "el",
+                  "scope: El repairs target");
+            check(panel.ready_to_send(), "scope: El ready again");
+            // A stored target for a left avatar cannot be
+            // set back programmatically.
+            check(panel.set_scope(ChatScope::kNearby),
+                  "scope: set Nearby runs");
+            check(!panel.set_whisper_target("bo"),
+                  "scope: set left target refused");
+            // Whisper re-picks the nearest live avatar.
+            check(panel.set_scope(ChatScope::kWhisper),
+                  "scope: set Whisper again runs");
+            check(panel.whisper_target_id() == "cy",
+                  "scope: set Whisper re-picks Cy again");
+        }
+
+        // The +1e-9 row boundary: with five rows a click
+        // exactly at v 0.8 lands on row 1 (Whisper), not
+        // row 0 — 1.0 - 0.8 is 0.19999999999999996 in binary.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      make_presence("cy", "Cy", 1.0, 0.0, 0.0, 0.0), 0.0),
+                  "scope: boundary Cy arrives");
+            ChatScopeConfig one;
+            one.max_targets = 1;
+            ChatScopeSelector panel(&roster, &rig, one);
+            check(panel.set_scope(ChatScope::kWhisper),
+                  "scope: boundary Whisper runs");
+            check(panel.row_count() == 5, "scope: boundary five rows");
+            check(panel.row_at(0.8) == 1, "scope: boundary v .8 row 1");
+            check(panel.row_at(0.6) == 2, "scope: boundary v .6 row 2");
+            check(panel.row_at(0.4) == 3, "scope: boundary v .4 row 3");
+            check(panel.row_at(0.2) == 4, "scope: boundary v .2 row 4");
+        }
+
+        // The target display cap keeps the nearest targets.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      make_presence("cy", "Cy", 1.0, 0.0, 0.0, 0.0), 0.0),
+                  "scope: cap Cy arrives");
+            check(roster.update_presence(
+                      make_presence("el", "El", 2.0, 0.0, 0.0, 0.0), 0.0),
+                  "scope: cap El arrives");
+            check(roster.update_presence(
+                      make_presence("ada", "Ada", 3.0, 0.0, 0.0, 0.0), 0.0),
+                  "scope: cap Ada arrives");
+            ChatScopeConfig two;
+            two.max_targets = 2;
+            ChatScopeSelector panel(&roster, &rig, two);
+            check(panel.set_scope(ChatScope::kWhisper),
+                  "scope: cap Whisper runs");
+            check(panel.row_count() == 6, "scope: cap six rows");
+            check(panel.row_label(3) == "Cy — 1.0 m [target]",
+                  "scope: cap Cy listed");
+            check(panel.row_label(4) == "El — 2.0 m",
+                  "scope: cap El listed");
+            check(panel.row_label(5) == "Close",
+                  "scope: cap Ada past cap");
+            // The cap is display-only: set_whisper_target
+            // still reaches Ada.
+            check(panel.set_whisper_target("ada"),
+                  "scope: cap set Ada runs");
+            check(panel.whisper_target_id() == "ada",
+                  "scope: cap Ada target set");
+        }
+
+        // handle_ui_event wiring + hidden panel refusal.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector panel(&roster, &rig,
+                                    default_chat_scope_panel(9));
+            UiEvent press;
+            press.kind = UiEventKind::kPress;
+            press.panel_id = 9;
+            press.u = 0.5;
+            press.v = centre_v(2, 4);
+            check(!panel.handle_ui_event(press),
+                  "scope: ui press ignored");
+            check(panel.scope() == ChatScope::kNearby,
+                  "scope: ui press scope unchanged");
+            UiEvent other;
+            other.kind = UiEventKind::kClick;
+            other.panel_id = 8;
+            other.u = 0.5;
+            other.v = centre_v(2, 4);
+            check(!panel.handle_ui_event(other),
+                  "scope: ui other panel ignored");
+            check(panel.scope() == ChatScope::kNearby,
+                  "scope: ui other scope unchanged");
+            UiEvent click;
+            click.kind = UiEventKind::kClick;
+            click.panel_id = 9;
+            click.u = 0.5;
+            click.v = centre_v(2, 4);
+            check(panel.handle_ui_event(click), "scope: ui click runs");
+            check(panel.scope() == ChatScope::kShout,
+                  "scope: ui click sets Shout");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          ChatScopeEventKind::kScopeChanged,
+                  "scope: ui click one event");
+            UiEvent bad_v = click;
+            bad_v.v = 1.5;
+            check(!panel.handle_ui_event(bad_v),
+                  "scope: ui v outside refused");
+            UiEvent nan_u = click;
+            nan_u.u = std::numeric_limits<double>::quiet_NaN();
+            check(!panel.handle_ui_event(nan_u),
+                  "scope: ui NaN u refused");
+            // Close through the UI event hides the panel, and
+            // a hidden panel refuses clicks.
+            UiEvent close;
+            close.kind = UiEventKind::kClick;
+            close.panel_id = 9;
+            close.u = 0.5;
+            close.v = centre_v(3, 4);
+            check(panel.handle_ui_event(close), "scope: ui Close runs");
+            check(!panel.visible(), "scope: ui Close hides");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          ChatScopeEventKind::kClosed &&
+                      panel.events()[0].scope == ChatScope::kShout,
+                  "scope: ui Close event carries scope");
+            check(!panel.handle_click(0.5, centre_v(0, 4)),
+                  "scope: hidden click refused");
+            check(panel.last_error() == "panel is hidden",
+                  "scope: hidden click error");
+            check(panel.scope() == ChatScope::kShout,
+                  "scope: hidden click scope unchanged");
+            panel.set_visible(true);
+            check(panel.handle_click(0.5, centre_v(0, 4)),
+                  "scope: re-shown click runs");
+            check(panel.scope() == ChatScope::kNearby,
+                  "scope: re-shown click sets Nearby");
+        }
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

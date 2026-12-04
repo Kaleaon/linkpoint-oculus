@@ -66,11 +66,13 @@ on linkpoint-base.
   waits on the `lp_*` typing surface in linkpoint-base.
   The Filament leg drawing the indicator is
   Windows-gated.
-- [ ] **M9.6 chat scope selector** — nearby / whisper-to /
-  shout as a panel on the M7.1 pattern (the scope the
-  next message goes to, the whisper target from the
-  roster). Logic half only; sending with a scope waits on
-  the `lp_*` chat surface.
+- [x] **M9.6 chat scope selector** (Dec 4, 2026): `ChatScopeSelector` —
+  nearby / whisper / shout as a panel on the M7.1 pattern (the scope the
+  next message goes to, the whisper target from the roster in
+  ground-plane nearest order, `ready_to_send()` false for Whisper with
+  no listed target, the target surviving a leave with " (left)" in the
+  summary) — see docs/M9-CHAT-SCOPE.md. Logic half only; sending with
+  a scope waits on the `lp_*` chat surface.
 - [ ] **M9.7 voice level meter** — the roster's speaking
   levels as a readout (who is loud, who is quiet, a
   per-avatar level bar). Display logic only; the levels

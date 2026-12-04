@@ -70,6 +70,7 @@ add_library(lpoculus_core STATIC
     src/xr_mute_panel.cpp
     src/xr_gesture.cpp
     src/xr_typing.cpp
+    src/xr_chat_scope.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -283,7 +284,14 @@ endif()
 # from the keyboard draft, the per-avatar typing records the
 # core will report, the typing line for the mirror window —
 # no OpenXR calls, no rendering, no grid traffic; the remote
-# feed waits on the lp_* typing surface in linkpoint-base).
+# feed waits on the lp_* typing surface in linkpoint-base),
+# and the M9 chat scope selector (nearby / whisper / shout on
+# the M7.1 panel pattern — the scope the next message goes to,
+# the whisper target from the roster in ground-plane nearest
+# order, ready_to_send() false for Whisper with no listed
+# target — no OpenXR calls, no rendering, no grid traffic;
+# sending with a scope waits on the lp_* chat surface in
+# linkpoint-base).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)
