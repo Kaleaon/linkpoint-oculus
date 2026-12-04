@@ -14,6 +14,7 @@
 
 #include "linkpoint_oculus/base_bridge.h"
 #include "linkpoint_oculus/diagnostics.h"
+#include "linkpoint_oculus/diagnostics_prefs.h"
 
 namespace lpoculus {
 
@@ -26,11 +27,15 @@ namespace lpoculus {
 // that asserts none). `reporter` is the diagnostics reporter
 // (never null): the "Send bug report" button captures a MANUAL
 // report through it, a successful login flushes the queue through
-// it, and the auto-send checkbox toggles it. `probe_summary` and
+// it, and the auto-send checkbox toggles it. `prefs` is the
+// persisted auto-send toggle (never null from wWinMain): the
+// checkbox reflects it at startup and every click saves through
+// it, so the choice survives restarts. `probe_summary` and
 // `base_summary` are shown in the status area at startup (e.g. "No
 // XR runtime found on this device", "linkpoint-base: not linked").
 // Returns the process exit code.
 int run_mirror_window(BaseBridge& base, DiagnosticsReporter* reporter,
+                      DiagnosticsPrefs* prefs,
                       const std::string& probe_summary,
                       const std::string& base_summary);
 

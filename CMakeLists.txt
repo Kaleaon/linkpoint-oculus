@@ -38,6 +38,7 @@ add_library(lpoculus_core STATIC
     src/xr_scene.cpp
     src/base_bridge.cpp
     src/diagnostics.cpp
+    src/diagnostics_prefs.cpp
     src/tos_acceptance.cpp
     src/login_controller.cpp)
 target_include_directories(lpoculus_core PUBLIC include)
@@ -87,7 +88,9 @@ endif()
 # persisted acceptance, session-only critical record, controller
 # refusal — no UI, no network), the
 # diagnostics module (buffer/redactor/reporter/queue/crash marker
-# against a fake HTTP post — no network), the M2 stereo
+# against a fake HTTP post — no network), the persisted auto-send
+# toggle (default ON, exact "auto_send=0" only, malformed lines
+# ignored — no UI, no network), the M2 stereo
 # swapchain spike (format negotiation, per-eye frames, frame-loop
 # order — no OpenXR calls, no Filament), and the M2 coloured scene
 # (per-eye clears, flat-shaded cube mesh, per-eye scene assembly,

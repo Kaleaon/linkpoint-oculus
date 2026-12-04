@@ -103,8 +103,15 @@ evidence at all.
 
 ## Follow-ups (not this run)
 
-- Persist the auto-send toggle across runs (currently in-memory;
-  needs a small settings file).
+- Persist the auto-send toggle across runs — LANDED Dec 3, 2026
+  (`include/linkpoint_oculus/diagnostics_prefs.h` +
+  `src/diagnostics_prefs.cpp`: `DiagnosticsPrefs`, plain-text
+  `diagnostics_prefs.txt` beside the ToS file, default ON, exact
+  `auto_send=0` only, malformed lines ignored; `main()` applies it
+  to the reporter before the crash marker is restored and the
+  mirror-window checkbox reflects it and saves on every click;
+  harness 379 checks, 0 failures). The Win32 checkbox half is
+  still UNVERIFIED-ON-WINDOWS, like the rest of the window.
 - A C ABI diagnostics surface in linkpoint-base (the base half of
   the spec) so C++ shells can share the core instead of carrying
   this translation — base route, not a shell reimplementation.

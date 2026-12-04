@@ -11,7 +11,10 @@
 //     assembled in the exact ABI shape;
 //   * the ToS / critical-message acceptance gate follows the family
 //     TPV contract (terms-URL table, per-grid persisted acceptance,
-//     session-only critical record, controller refusal).
+//     session-only critical record, controller refusal);
+//   * the diagnostics auto-send toggle persists across runs
+//     (default ON, exact "auto_send=0" only, malformed lines
+//     ignored) and the persisted value gates capture().
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -36,6 +39,7 @@
 
 #include "linkpoint_oculus/base_bridge.h"
 #include "linkpoint_oculus/diagnostics.h"
+#include "linkpoint_oculus/diagnostics_prefs.h"
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/tos_acceptance.h"
 #include "linkpoint_oculus/xr_math.h"
@@ -1341,6 +1345,87 @@ int main(int argc, char** argv) {
             });
         for (std::thread& th : threads) th.join();
         check(buf.size() == 300, "diag: concurrent adds cap at 300");
+    }
+    {
+        // Diagnostics prefs: the persisted auto-send toggle.
+        // In-memory: default ON (Joe's order), set flips it.
+        {
+            DiagnosticsPrefs prefs("");
+            check(prefs.auto_send(), "prefs: default ON");
+            prefs.set_auto_send(false);
+            check(!prefs.auto_send(), "prefs: set off");
+            prefs.set_auto_send(true);
+            check(prefs.auto_send(), "prefs: set on again");
+        }
+        // File round-trip: fresh file starts ON, off survives a
+        // reload, on survives a reload, the file holds one line.
+        const std::string prefs_file =
+            (diag_tmp / "diagnostics_prefs.txt").string();
+        {
+            DiagnosticsPrefs prefs(prefs_file);
+            check(prefs.auto_send(), "prefs file: starts ON");
+            prefs.set_auto_send(false);
+            check(std::filesystem::exists(prefs_file),
+                  "prefs file: written on set");
+        }
+        {
+            DiagnosticsPrefs reloaded(prefs_file);
+            check(!reloaded.auto_send(), "prefs file: off survives reload");
+            reloaded.set_auto_send(true);
+        }
+        {
+            DiagnosticsPrefs reloaded(prefs_file);
+            check(reloaded.auto_send(), "prefs file: on survives reload");
+        }
+        {
+            // Malformed lines must never flip the toggle: only the
+            // exact "auto_send=0" disables, only "auto_send=1"
+            // enables, unknown keys are ignored.
+            std::ofstream junk(prefs_file, std::ios::trunc);
+            junk << "garbage-line-without-equals\n";
+            junk << "auto_send=yes\n";
+            junk << "auto_send=0 \n";  // trailing space is not "0"
+            junk << "other_key=0\n";
+            junk.close();
+            DiagnosticsPrefs reloaded(prefs_file);
+            check(reloaded.auto_send(),
+                  "prefs file: junk lines leave ON alone");
+        }
+        {
+            std::ofstream junk(prefs_file, std::ios::trunc);
+            junk << "auto_send=yes\n";
+            junk << "auto_send=0\n";
+            junk << "auto_send=1 \n";  // trailing space is not "1"
+            junk.close();
+            DiagnosticsPrefs reloaded(prefs_file);
+            check(!reloaded.auto_send(),
+                  "prefs file: exact 0 disables through junk");
+        }
+        {
+            // The persisted value is what main() applies to the
+            // reporter: off means capture() queues nothing, on
+            // means it queues — the launch path honours the toggle.
+            HttpPostFn fake = [](const std::string&,
+                                 const std::string&) { return true; };
+            DiagnosticsPrefs prefs(prefs_file);  // currently off
+            DiagnosticsReporter rep(fake,
+                                    "https://example.invalid/report",
+                                    "windows", "0.1.0");
+            rep.set_enabled(prefs.auto_send());
+            check(rep.capture(BugReportKind::kManual, "x").empty() &&
+                      rep.pending_count() == 0,
+                  "prefs: persisted off gates capture");
+            prefs.set_auto_send(true);
+            rep.set_enabled(prefs.auto_send());
+            check(!rep.capture(BugReportKind::kManual, "x").empty() &&
+                      rep.pending_count() == 1,
+                  "prefs: persisted on lets capture queue");
+        }
+        check(!DiagnosticsPrefs::default_diagnostics_prefs_path().empty(),
+              "prefs: default path set");
+        check(DiagnosticsPrefs::default_diagnostics_prefs_path().find(
+                  "diagnostics_prefs.txt") != std::string::npos,
+              "prefs: default path named");
     }
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=

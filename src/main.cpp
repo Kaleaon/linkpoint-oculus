@@ -23,6 +23,7 @@
 
 #include "linkpoint_oculus/base_bridge.h"
 #include "linkpoint_oculus/diagnostics.h"
+#include "linkpoint_oculus/diagnostics_prefs.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_session.h"
 
@@ -71,9 +72,13 @@ void flush_and_prune(const std::string& report_dir,
 
 // Diagnostics setup shared by both entries: log file, crash
 // handlers, restore of the previous run's queue + crash marker.
-// Returns the reporter (never null) and the report dir.
+// The persisted auto-send toggle (`prefs`, never null in either
+// entry) is applied to the reporter BEFORE the crash marker is
+// restored, so a user who turned auto-send off does not get a CRASH
+// report captured at the next launch either. Returns the reporter
+// (never null) and the report dir.
 std::unique_ptr<lpoculus::DiagnosticsReporter> init_diagnostics(
-    std::string* report_dir_out) {
+    std::string* report_dir_out, lpoculus::DiagnosticsPrefs* prefs) {
     const std::string report_dir = lpoculus::default_report_dir();
     const std::string log_file = lpoculus::default_log_file();
     *report_dir_out = report_dir;
@@ -88,6 +93,7 @@ std::unique_ptr<lpoculus::DiagnosticsReporter> init_diagnostics(
     auto reporter = std::make_unique<lpoculus::DiagnosticsReporter>(
         http, lpoculus::DiagnosticsReporter::kDefaultEndpoint,
         lpoculus::DiagnosticsReporter::kPlatform, kAppVersion);
+    if (prefs) reporter->set_enabled(prefs->auto_send());
     reporter->restore_pending(lpoculus::load_pending_reports(report_dir));
     if (lpoculus::restore_crash_marker(report_dir, log_file, *reporter))
         lpoculus::LpLog::w("diagnostics",
@@ -104,7 +110,9 @@ std::unique_ptr<lpoculus::DiagnosticsReporter> init_diagnostics(
 #if defined(_WIN32)
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::string report_dir;
-    auto reporter = init_diagnostics(&report_dir);
+    lpoculus::DiagnosticsPrefs prefs(
+        lpoculus::DiagnosticsPrefs::default_diagnostics_prefs_path());
+    auto reporter = init_diagnostics(&report_dir, &prefs);
     lpoculus::BaseBridge base;
     base.load("");
     lpoculus::XrSession session;
@@ -120,13 +128,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::thread([report_dir, reporter_ptr] {
         flush_and_prune(report_dir, reporter_ptr);
     }).detach();
-    return lpoculus::run_mirror_window(base, reporter_ptr, probe_text,
-                                       base_text);
+    return lpoculus::run_mirror_window(base, reporter_ptr, &prefs,
+                                       probe_text, base_text);
 }
 #else
 int main() {
     std::string report_dir;
-    auto reporter = init_diagnostics(&report_dir);
+    lpoculus::DiagnosticsPrefs prefs(
+        lpoculus::DiagnosticsPrefs::default_diagnostics_prefs_path());
+    auto reporter = init_diagnostics(&report_dir, &prefs);
     lpoculus::BaseBridge base;
     base.load("");
     lpoculus::XrSession session;

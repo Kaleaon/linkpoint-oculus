@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "linkpoint_oculus/diagnostics.h"
+#include "linkpoint_oculus/diagnostics_prefs.h"
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/mirror_window.h"
 #include "linkpoint_oculus/tos_acceptance.h"
@@ -55,6 +56,7 @@ HWND g_tos = nullptr;
 HWND g_terms = nullptr;
 LoginController* g_login = nullptr;  // owned by run_mirror_window
 TosAcceptance* g_tos_acceptance = nullptr;  // owned by run_mirror_window
+DiagnosticsPrefs* g_prefs = nullptr;  // owned by wWinMain
 DiagnosticsReporter* g_reporter = nullptr;  // owned by wWinMain/main
 
 void set_status(const std::string& text);  // defined below, used here
@@ -359,10 +361,15 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                                       L"Send bug reports automatically",
                                       BS_AUTOCHECKBOX, 16, 264, 260, 20,
                                       kIdAutoSend);
-            // Default ON (Joe's order); in-memory for M1 — persisting
-            // the toggle across runs is a follow-up, see
-            // docs/M1-DIAGNOSTICS.md.
-            SendMessageW(g_auto_send, BM_SETCHECK, BST_CHECKED, 0);
+            // Reflects the persisted toggle (default ON, Joe's
+            // order): main() already applied it to the reporter, so
+            // the checkbox reads the reporter's state and the prefs
+            // only decide the fallback when the reporter is absent.
+            const bool auto_send =
+                g_reporter ? g_reporter->enabled()
+                           : (g_prefs ? g_prefs->auto_send() : true);
+            SendMessageW(g_auto_send, BM_SETCHECK,
+                         auto_send ? BST_CHECKED : BST_UNCHECKED, 0);
             g_status = add_control(hwnd, L"STATIC",
                                    widen(g_probe_summary + "\n" + g_base_summary)
                                        .c_str(),
@@ -410,6 +417,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                     SendMessageW(g_auto_send, BM_GETCHECK, 0, 0) ==
                     BST_CHECKED;
                 g_reporter->set_enabled(checked);
+                if (g_prefs) g_prefs->set_auto_send(checked);  // persists
                 LpLog::i("diagnostics",
                          std::string("automatic bug reports ") +
                              (checked ? "enabled" : "disabled"));
@@ -432,11 +440,13 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
 }  // namespace
 
 int run_mirror_window(BaseBridge& base, DiagnosticsReporter* reporter,
+                      DiagnosticsPrefs* prefs,
                       const std::string& probe_summary,
                       const std::string& base_summary) {
     g_probe_summary = probe_summary;
     g_base_summary = base_summary;
     g_reporter = reporter;
+    g_prefs = prefs;
     g_report_dir = default_report_dir();
     LoginController login(base);
     g_login = &login;
