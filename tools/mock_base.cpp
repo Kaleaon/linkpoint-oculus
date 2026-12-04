@@ -9,7 +9,17 @@
 //   username "slow-user"  -> sleeps 300 ms, then succeeds
 //   password "wrong-password" -> fails, error "Invalid username or
 //     password", code "auth"
-//   anything else         -> succeeds immediately
+//   anything else         -> sleeps 50 ms, then succeeds
+//
+// The 50 ms on the fast success path is deliberate, not slowness
+// for its own sake: a real lp_login is a network round-trip and
+// never returns in microseconds, and the harness checks that the
+// controller reports kRunning right after start(). With an instant
+// mock the worker could finish (state kSucceeded) before the main
+// thread read the state — the Dec 3 flake, reproduced 3x under
+// load. 50 ms is far above thread-start jitter and negligible test
+// time; the slow path stays 300 ms and the failure path instant
+// (no test reads kRunning after a failing start).
 //
 // The success result is a fixed plausible shape (local OpenSim
 // 127.0.0.1:9000); it is test data, not a real login.
@@ -72,6 +82,10 @@ int lp_login(const lpoculus::LpLoginRequest* req, lpoculus::LpLoginResult* out,
         }
         return 1;
     }
+    // Fast success: 50 ms, so the harness can observe kRunning
+    // after start() (see the header comment — an instant mock
+    // flaked the "login state is running" check).
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     fill_success(out);
     return 0;
 }

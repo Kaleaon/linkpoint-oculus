@@ -100,7 +100,8 @@ target_link_libraries(probe_harness PRIVATE lpoculus_core)
 enable_testing()
 if(NOT WIN32)
     # Fake linkpoint-base for the harness: answers lp_login from the
-    # request alone (success / auth failure / 300 ms slow login).
+    # request alone (success after a 50 ms delay so the harness can
+    # observe kRunning / auth failure / 300 ms slow login).
     # Never shipped; the real DLL comes from linkpoint-base mingwX64.
     add_library(mock_base SHARED tools/mock_base.cpp)
     target_include_directories(mock_base PRIVATE include)

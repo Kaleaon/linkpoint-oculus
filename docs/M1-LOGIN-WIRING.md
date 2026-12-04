@@ -57,6 +57,21 @@ thread on a grid round-trip.
   + 28 new); the same binary without a mock path still reports
   46/0. `ctest` passes. The console entry still prints the honest
   no-runtime / not-linked lines.
+- **Flake pin (Dec 3, 2026, 20:50 run):** the "login state is
+  running" check failed once on the first ctest run after a
+  rebuild, then 5/5 clean reruns. Cause: the mock's fast success
+  path returned instantly, so the worker could finish (state
+  kSucceeded) before the main thread read kRunning after start().
+  Reproduced 3x by running the harness under parallel load (the
+  other failures in that run were the parallel runs clobbering
+  each other's fixed temp dirs — a harness-isolation gap, not a
+  product bug; see below). Fix: the mock's fast success path now
+  sleeps 50 ms — a real lp_login is a network round-trip and never
+  returns in microseconds, so the delay models reality and makes
+  the kRunning observation deterministic; the slow path stays
+  300 ms, the failure path stays instant. No controller change —
+  the controller was behaving correctly. Harness still 364 checks,
+  0 failures; 30 sequential reruns + 30 under CPU load clean.
 - **UNVERIFIED-ON-WINDOWS:** the Win32 half — the button handler,
   the `WM_APP+1` hop, control enable/disable — has never been
   compiled with MSVC or run against a real DLL. This VM has no
