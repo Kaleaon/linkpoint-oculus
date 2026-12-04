@@ -220,6 +220,7 @@
 #include "linkpoint_oculus/xr_nametag.h"
 #include "linkpoint_oculus/xr_nametag_panel.h"
 #include "linkpoint_oculus/xr_nametag_store.h"
+#include "linkpoint_oculus/xr_play_time_session.h"
 #include "linkpoint_oculus/xr_router.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
@@ -18067,6 +18068,257 @@ int main(int argc, char** argv) {
                   "nametag-store: in-memory values still mutate");
         }
         std::filesystem::remove_all(nametag_tmp);
+    }
+
+    // --- M11.3 play-time session wiring --------------------------------
+    // The M8.6 store + clock joined: construction seeds the
+    // clock from the store, stop writes the finished session
+    // back, and the clock's total and the store's total agree
+    // after every stop. A null store is an invalid session.
+    {
+        const std::filesystem::path play_tmp =
+            unique_harness_dir("lpoculus_playtime_harness");
+        std::filesystem::remove_all(play_tmp);
+        std::filesystem::create_directories(play_tmp);
+        const std::string play_file =
+            (play_tmp / "play_time.txt").string();
+
+        // An invalid session (null store) refuses everything
+        // and reads what is known for sure.
+        {
+            PlayTimeSession invalid(nullptr);
+            check(!invalid.is_valid(), "playtime: null store invalid");
+            check(!invalid.start_session(100.0),
+                  "playtime: invalid start refused");
+            check(!invalid.stop_session(200.0),
+                  "playtime: invalid stop refused");
+            check(!invalid.reset_for_new_wearer(300.0),
+                  "playtime: invalid reset refused");
+            check(!invalid.last_error().empty(),
+                  "playtime: invalid calls set an error");
+            check(!invalid.is_running(), "playtime: invalid not running");
+            check(invalid.session_count() == 0,
+                  "playtime: invalid session count 0");
+            check(invalid.elapsed_s(100.0) == 0.0,
+                  "playtime: invalid elapsed 0");
+            check(invalid.total_play_s(100.0) == 0.0,
+                  "playtime: invalid total 0");
+            check(invalid.persisted_total_s() == 0.0,
+                  "playtime: invalid persisted 0");
+            check(invalid.status_line(100.0) ==
+                      "in-world 0:00:00, total 0:00:00",
+                  "playtime: invalid status line");
+            check(invalid.store() == nullptr,
+                  "playtime: invalid store is null");
+            check(invalid.clock() != nullptr,
+                  "playtime: invalid session still has a clock");
+        }
+
+        // Construction seeds the clock from the persisted
+        // total: a live session adds on top of it.
+        {
+            PlayTimeStore store(play_file);
+            check(store.set_total_s(3600.0),
+                  "playtime: seed store total runs");
+            PlayTimeSession session(&store);
+            check(session.is_valid(), "playtime: session valid");
+            check(near(session.total_play_s(0.0), 3600.0),
+                  "playtime: construction seeds the total");
+            check(near(session.persisted_total_s(), 3600.0),
+                  "playtime: persisted total reads back");
+            check(session.total_line(0.0) == "Total play-time: 1:00:00",
+                  "playtime: seeded total line");
+            check(session.store() == &store,
+                  "playtime: store accessor kept");
+        }
+
+        // One session: the stop banks the elapsed in the
+        // clock and writes it back to the store, and a
+        // fresh store reloaded from the file agrees.
+        {
+            PlayTimeStore store(play_file);
+            PlayTimeSession session(&store);
+            check(session.start_session(100.0),
+                  "playtime: start session runs");
+            check(session.events().size() == 1,
+                  "playtime: start emits one event");
+            check(session.events()[0].kind ==
+                      SessionClockEventKind::kStarted,
+                  "playtime: start event is kStarted");
+            check(session.is_running(), "playtime: running after start");
+            check(session.session_count() == 1,
+                  "playtime: session count 1 after start");
+            check(near(session.elapsed_s(160.0), 60.0),
+                  "playtime: elapsed 60 s mid-session");
+            check(near(session.total_play_s(160.0), 3660.0),
+                  "playtime: total 3660 s mid-session");
+            check(session.status_line(160.0) ==
+                      "in-world 0:01:00, total 1:01:00",
+                  "playtime: status line mid-session");
+            check(session.in_world_line(160.0) == "In-world: 0:01:00",
+                  "playtime: in-world line mid-session");
+            check(session.stop_session(200.0),
+                  "playtime: stop session runs");
+            check(session.events().size() == 1,
+                  "playtime: stop emits one event");
+            check(session.events()[0].kind ==
+                      SessionClockEventKind::kStopped,
+                  "playtime: stop event is kStopped");
+            check(near(session.events()[0].seconds, 100.0),
+                  "playtime: stop event carries 100 s");
+            check(!session.is_running(),
+                  "playtime: not running after stop");
+            check(near(session.last_session_s(), 100.0),
+                  "playtime: last session 100 s");
+            check(near(session.total_play_s(200.0), 3700.0),
+                  "playtime: clock total 3700 s after stop");
+            check(near(session.persisted_total_s(), 3700.0),
+                  "playtime: store total 3700 s after stop");
+            check(session.clock()->total_play_s(200.0) ==
+                      session.persisted_total_s(),
+                  "playtime: clock and store agree after stop");
+        }
+        {
+            PlayTimeStore reloaded(play_file);
+            check(near(reloaded.total_s(), 3700.0),
+                  "playtime: reloaded store reads 3700 s");
+            std::ifstream in(play_file);
+            std::string content((std::istreambuf_iterator<char>(in)),
+                                std::istreambuf_iterator<char>());
+            check(content == "total_s=3700\n",
+                  "playtime: file holds the new total");
+        }
+
+        // A second session accumulates onto the first, in
+        // both halves.
+        {
+            PlayTimeStore store(play_file);
+            PlayTimeSession session(&store);
+            check(session.start_session(300.0),
+                  "playtime: second session start runs");
+            check(session.stop_session(360.0),
+                  "playtime: second session stop runs");
+            check(session.session_count() == 1,
+                  "playtime: fresh session counts its own session");
+            check(near(session.total_play_s(360.0), 3760.0),
+                  "playtime: clock total 3760 s after two sessions");
+            check(near(session.persisted_total_s(), 3760.0),
+                  "playtime: store total 3760 s after two sessions");
+        }
+
+        // A zero-length session counts with 0 s and writes
+        // nothing new.
+        {
+            PlayTimeStore store(play_file);
+            PlayTimeSession session(&store);
+            check(session.start_session(400.0),
+                  "playtime: zero-length start runs");
+            check(session.stop_session(400.0),
+                  "playtime: zero-length stop runs");
+            check(session.session_count() == 1,
+                  "playtime: zero-length session counts");
+            check(near(session.persisted_total_s(), 3760.0),
+                  "playtime: zero-length session adds nothing");
+        }
+
+        // Refusals leave the clock and the store untouched
+        // and emit no event; a valid call still works after
+        // them.
+        {
+            PlayTimeStore store(play_file);
+            PlayTimeSession session(&store);
+            check(session.start_session(500.0),
+                  "playtime: refusal-run start runs");
+            check(!session.start_session(510.0),
+                  "playtime: start while running refused");
+            check(session.events().empty(),
+                  "playtime: refused start emits nothing");
+            check(session.is_running(),
+                  "playtime: refused start leaves it running");
+            check(!session.start_session(
+                      std::numeric_limits<double>::quiet_NaN()),
+                  "playtime: start NaN refused");
+            check(!session.start_session(-1.0),
+                  "playtime: start negative refused");
+            check(!session.start_session(400.0),
+                  "playtime: start backwards refused");
+            check(!session.stop_session(
+                      std::numeric_limits<double>::quiet_NaN()),
+                  "playtime: stop NaN refused");
+            check(!session.stop_session(-1.0),
+                  "playtime: stop negative refused");
+            check(!session.stop_session(450.0),
+                  "playtime: stop backwards refused");
+            check(session.is_running(),
+                  "playtime: refused stops leave it running");
+            check(!session.reset_for_new_wearer(450.0),
+                  "playtime: reset backwards refused");
+            check(!session.last_error().empty(),
+                  "playtime: refusals set an error");
+            check(near(session.persisted_total_s(), 3760.0),
+                  "playtime: refusals leave the store alone");
+            check(session.stop_session(600.0),
+                  "playtime: stop after refusals runs");
+            check(near(session.persisted_total_s(), 3860.0),
+                  "playtime: stop after refusals writes back");
+            check(!session.stop_session(610.0),
+                  "playtime: stop with no session refused");
+            check(near(session.persisted_total_s(), 3860.0),
+                  "playtime: refused stop leaves the store alone");
+        }
+
+        // reset_for_new_wearer clears the clock but never
+        // touches the store; the next session adds onto the
+        // persisted total from a clean clock.
+        {
+            PlayTimeStore store(play_file);
+            PlayTimeSession session(&store);
+            check(session.start_session(700.0),
+                  "playtime: reset-run start runs");
+            check(session.stop_session(800.0),
+                  "playtime: reset-run stop runs");
+            check(near(session.persisted_total_s(), 3960.0),
+                  "playtime: reset-run store 3960 s");
+            check(session.reset_for_new_wearer(900.0),
+                  "playtime: reset runs");
+            check(session.events().size() == 1,
+                  "playtime: reset emits one event");
+            check(session.events()[0].kind ==
+                      SessionClockEventKind::kReset,
+                  "playtime: reset event is kReset");
+            check(!session.is_running(),
+                  "playtime: reset stops the clock");
+            check(session.session_count() == 0,
+                  "playtime: reset clears the session count");
+            check(near(session.total_play_s(900.0), 0.0),
+                  "playtime: reset clears the clock total");
+            check(near(session.persisted_total_s(), 3960.0),
+                  "playtime: reset leaves the store alone");
+            check(session.start_session(1000.0),
+                  "playtime: start after reset runs");
+            check(session.stop_session(1030.0),
+                  "playtime: stop after reset runs");
+            check(near(session.total_play_s(1030.0), 30.0),
+                  "playtime: clock total 30 s after reset");
+            check(near(session.persisted_total_s(), 3990.0),
+                  "playtime: store total 3990 s after reset");
+        }
+
+        // In-memory only: sessions run and the in-memory
+        // total accumulates, nothing is written anywhere.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            check(session.start_session(100.0),
+                  "playtime: in-memory start runs");
+            check(session.stop_session(160.0),
+                  "playtime: in-memory stop runs");
+            check(near(session.persisted_total_s(), 60.0),
+                  "playtime: in-memory total accumulates");
+            check(near(session.total_play_s(160.0), 60.0),
+                  "playtime: in-memory clock total agrees");
+        }
+        std::filesystem::remove_all(play_tmp);
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

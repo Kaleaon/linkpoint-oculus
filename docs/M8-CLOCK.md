@@ -76,9 +76,10 @@ passed on the first run.
 ## What is NOT here
 
 - The app wiring (store → clock at startup, session elapsed
-  → store at stop) and the Filament leg drawing the in-VR
-  readout are the next chunks; where the readout floats is
-  Joe's call when work reaches it.
+  → store at stop) is done — `PlayTimeSession`, M11.3, see
+  docs/M11-PLAY-TIME-SESSION.md. The Filament leg drawing
+  the in-VR readout is the next chunk; where the readout
+  floats is Joe's call when work reaches it.
 - Nothing here talks to the grid: play-time is the shell's
   own clock, not a grid statistic, and no `lp_*` surface is
   involved.

@@ -24,11 +24,13 @@
 //       Windows: %LOCALAPPDATA%\Linkpoint\play_time.txt
 //       Linux console build: ~/.local/share/linkpoint/play_time.txt
 //     No secrets ever live in it — one shell number. The app's
-//     wiring, documented here and not implemented in main yet:
-//     at startup the store loads the total and the clock takes
-//     it through set_total_play_s(); at session stop the app
-//     adds the finished session's elapsed through
-//     add_session_s().
+//     wiring lives in PlayTimeSession (xr_play_time_session.h,
+//     M11.3): at construction the store's total becomes the
+//     clock's accumulated total through set_total_play_s(),
+//     and at session stop the finished session's elapsed is
+//     added back through add_session_s(). The clock itself
+//     never touches the file and the store never touches the
+//     clock — the session joins them.
 // The clock is the session clock in seconds (the same clock
 // the idle tracker, chat log, and frame timing use): every
 // mutating call refuses a non-finite time, a negative time,

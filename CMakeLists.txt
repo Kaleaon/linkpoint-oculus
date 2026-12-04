@@ -64,6 +64,7 @@ add_library(lpoculus_core STATIC
     src/xr_teleport_history.cpp
     src/xr_region_panel.cpp
     src/xr_session_clock.cpp
+    src/xr_play_time_session.cpp
     src/xr_context_menu.cpp
     src/xr_chat_panel.cpp
     src/xr_avatar_details.cpp
@@ -348,7 +349,11 @@ endif()
 # routing (one decision per gesture by the aim target
 # latched at the squeeze press — object menu, UI click,
 # or teleport — no OpenXR calls, no grid traffic, no
-# rendering).
+# rendering), and the M11 play-time session wiring (the
+# M8.6 store + clock joined: the persisted total seeds
+# the clock at construction, every finished session's
+# elapsed is written back at stop — no OpenXR calls, no
+# rendering, no grid traffic).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

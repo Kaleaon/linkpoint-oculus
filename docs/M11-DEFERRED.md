@@ -35,13 +35,14 @@ on linkpoint-base.
   setters gate every value, write-through on success) —
   see docs/M11-NAMETAG-PERSISTENCE.md. Pure shell
   preferences, no `lp_*` surface involved.
-- [ ] **M11.3 play-time session wiring**: the M8.6
-  follow-up — a session object that loads the persisted
-  total from the store at start, runs the clock, and writes
-  the session's elapsed time back at stop, so the total
-  actually accumulates across sessions instead of the
-  store and the clock sitting unwired. Pure shell
-  timekeeping on the app's clock; no grid traffic.
+- [x] **M11.3 play-time session wiring** (Dec 4, 2026):
+  the M8.6 follow-up — a session object that loads the
+  persisted total from the store at start, runs the clock,
+  and writes the session's elapsed time back at stop, so the
+  total actually accumulates across sessions instead of the
+  store and the clock sitting unwired — see
+  docs/M11-PLAY-TIME-SESSION.md. Pure shell timekeeping on
+  the app's clock; no grid traffic.
 - [ ] **M11.4 chat panel search row + keyboard wiring**:
   the M10.5 follow-up — a Search row on the M9.1 chat
   panel that opens the M6 keyboard, the typed query
