@@ -35,11 +35,12 @@ linkpoint-base.
   range — see docs/M8-RADAR.md. Pure geometry on data the
   shell already holds; the Filament leg drawing the radar
   is Windows-gated.
-- [ ] **M8.3 nearby / friends panel** — the roster as
-  clickable rows on the M7.1 panel pattern (distance,
-  speaking indicator, local mute state, click to face the
-  avatar). Pure shell presentation on the M4 roster; the
-  Filament leg drawing the panel is Windows-gated.
+- [x] **M8.3 nearby / friends panel** (Dec 4, 2026): `FriendsPanel` —
+  the roster as clickable rows on the M7.1 panel pattern
+  (distance, speaking indicator, local mute state, click to face
+  the avatar) — see docs/M8-FRIENDS.md. Pure shell presentation
+  on the M4 roster; the Filament leg drawing the panel is
+  Windows-gated.
 - [ ] **M8.4 teleport history** — back / forward through
   the rig positions the wearer has actually visited this
   session (a stack with a cap, a new teleport pushing the

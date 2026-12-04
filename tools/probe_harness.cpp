@@ -123,6 +123,7 @@
 #include "linkpoint_oculus/xr_logout.h"
 #include "linkpoint_oculus/xr_onboarding.h"
 #include "linkpoint_oculus/xr_radar.h"
+#include "linkpoint_oculus/xr_friends_panel.h"
 #include "linkpoint_oculus/xr_toast.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_input.h"
@@ -9843,6 +9844,436 @@ int main(int argc, char** argv) {
                   "radar: zero quaternion refresh runs");
             check(near(radar.contacts()[0].bearing_rad, 0.0),
                   "radar: zero quaternion faces +X");
+        }
+    }
+
+    // --- M8.3 nearby / friends panel -------------------------------------
+    {
+        auto make_presence = [](const char* id, const char* name, double x,
+                                double y, double z, double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        // v for the middle of `row` on a panel with `count` rows.
+        auto v_for_row = [](int row, int count) {
+            return 1.0 - (static_cast<double>(row) + 0.5) /
+                             static_cast<double>(count);
+        };
+
+        // Kind / event names.
+        check(std::string(FriendsPanel::row_kind_name(
+                  FriendsPanelRowKind::kAvatar)) == "avatar",
+              "friends: row kind name avatar");
+        check(std::string(FriendsPanel::row_kind_name(
+                  FriendsPanelRowKind::kClose)) == "close",
+              "friends: row kind name close");
+        check(std::string(FriendsPanel::row_kind_name(
+                  FriendsPanelRowKind::kInvalid)) == "invalid",
+              "friends: row kind name invalid");
+        check(std::string(FriendsPanel::row_kind_name(
+                  static_cast<FriendsPanelRowKind>(99))) == "unknown",
+              "friends: row kind name unknown");
+        check(std::string(FriendsPanel::event_name(
+                  FriendsPanelEventKind::kFaced)) == "faced",
+              "friends: event name faced");
+        check(std::string(FriendsPanel::event_name(
+                  FriendsPanelEventKind::kClosed)) == "closed",
+              "friends: event name closed");
+        check(std::string(FriendsPanel::event_name(
+                  static_cast<FriendsPanelEventKind>(99))) == "unknown",
+              "friends: event name unknown");
+
+        // Config validation.
+        check(valid_friends_panel_config(FriendsPanelConfig()),
+              "friends: default config valid");
+        check(FriendsPanelConfig().max_rows == 32,
+              "friends: default cap 32 rows");
+        FriendsPanelConfig bad_cfg;
+        bad_cfg.max_rows = 0;
+        check(!valid_friends_panel_config(bad_cfg),
+              "friends: max_rows 0 refused");
+        bad_cfg = FriendsPanelConfig();
+        bad_cfg.max_rows = 513;
+        check(!valid_friends_panel_config(bad_cfg),
+              "friends: max_rows 513 refused");
+
+        // Invalid construction refuses every click.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            FriendsPanel null_roster(nullptr, &rig);
+            check(!null_roster.is_valid(), "friends: null roster invalid");
+            check(null_roster.row_count() == 0,
+                  "friends: null roster row count 0");
+            check(!null_roster.handle_click(0.5, 0.5),
+                  "friends: null roster click refused");
+            FriendsPanel null_rig(&roster, nullptr);
+            check(!null_rig.is_valid(), "friends: null rig invalid");
+            check(!null_rig.handle_click(0.5, 0.5),
+                  "friends: null rig click refused");
+            UiPanel bad_panel = default_friends_panel();
+            bad_panel.width_m = 0.0;
+            FriendsPanel bad(&roster, &rig, bad_panel);
+            check(!bad.is_valid(), "friends: bad panel invalid");
+            check(!bad.handle_click(0.5, 0.5),
+                  "friends: bad panel click refused");
+            FriendsPanelConfig bad_config;
+            bad_config.max_rows = 0;
+            FriendsPanel bad_cfg_panel(&roster, &rig, bad_config);
+            check(!bad_cfg_panel.is_valid(),
+                  "friends: bad config invalid");
+            check(!bad_cfg_panel.handle_click(0.5, 0.5),
+                  "friends: bad config click refused");
+        }
+
+        // Empty roster: Close only.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            FriendsPanel panel(&roster, &rig);
+            check(panel.is_valid(), "friends: empty roster valid");
+            check(panel.row_count() == 1, "friends: empty row count 1");
+            check(panel.row_kind(0) == FriendsPanelRowKind::kClose,
+                  "friends: empty row 0 is Close");
+            check(panel.row_kind(1) == FriendsPanelRowKind::kInvalid,
+                  "friends: empty row 1 invalid");
+            check(panel.row_label(0) == "Close",
+                  "friends: empty Close label");
+            check(panel.row_label(1).empty(),
+                  "friends: empty out-of-range label empty");
+            check(near(panel.panel().height_m, 0.1),
+                  "friends: empty height one row");
+            check(panel.row_at(1.0) == 0, "friends: empty row_at top");
+            check(panel.row_at(0.0) == 0, "friends: empty row_at bottom");
+            check(panel.handle_click(0.5, 0.5), "friends: empty Close runs");
+            check(!panel.visible(), "friends: empty Close hides panel");
+            check(panel.events().size() == 1,
+                  "friends: empty Close one event");
+            check(panel.events()[0].kind == FriendsPanelEventKind::kClosed,
+                  "friends: empty Close event kind");
+            check(!panel.handle_click(0.5, 0.5),
+                  "friends: hidden panel click refused");
+            check(panel.events().empty(),
+                  "friends: refused click clears events");
+            panel.set_visible(true);
+            check(panel.visible(), "friends: panel reopens");
+        }
+
+        // Rows: nearest first, labels with distance, speaking,
+        // mute. The rig stands at the origin facing +X (yaw 0).
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            FriendsPanel panel(&roster, &rig);
+            check(roster.update_presence(
+                      make_presence("a1", "Ada", 10.0, 0.0, 0.0, 0.0), 0.0),
+                  "friends: add Ada runs");
+            check(roster.update_presence(
+                      make_presence("a2", "Bo", 0.0, 20.0, 0.0, 0.0), 0.0),
+                  "friends: add Bo runs");
+            check(roster.update_presence(
+                      make_presence("a3", "Cy", -5.0, 0.0, 100.0, 0.0), 0.0),
+                  "friends: add Cy runs");
+            panel.refresh();
+            // Ground-plane distances: Cy 5, Ada 10, Bo 20 — z
+            // ignored, so Cy's platform height does not count.
+            check(panel.row_count() == 4, "friends: three avatars + Close");
+            check(near(panel.panel().height_m, 0.4),
+                  "friends: height four rows");
+            check(panel.row_label(0) == "Cy — 5.0 m",
+                  "friends: nearest label first");
+            check(panel.row_label(1) == "Ada — 10.0 m",
+                  "friends: second label");
+            check(panel.row_label(2) == "Bo — 20.0 m",
+                  "friends: third label");
+            check(panel.row_label(3) == "Close",
+                  "friends: last label Close");
+            check(panel.row_kind(0) == FriendsPanelRowKind::kAvatar,
+                  "friends: row 0 is avatar");
+            check(panel.row_kind(3) == FriendsPanelRowKind::kClose,
+                  "friends: row 3 is Close");
+
+            // Speaking shows in the label.
+            check(roster.update_presence(
+                      make_presence("a3", "Cy", -5.0, 0.0, 100.0, 0.5), 0.0),
+                  "friends: Cy speaks");
+            check(panel.row_label(0) == "Cy — 5.0 m [speaking]",
+                  "friends: speaking label");
+            // Muting stops the speaking marker and shows muted.
+            check(roster.mute("a3"), "friends: mute Cy runs");
+            check(panel.row_label(0) == "Cy — 5.0 m [muted]",
+                  "friends: muted label");
+            check(roster.unmute("a3"), "friends: unmute Cy runs");
+            check(panel.row_label(0) == "Cy — 5.0 m",
+                  "friends: unmuted label plain again");
+
+            // row_at: top, bottom, out of range, non-finite.
+            check(panel.row_at(1.0) == 0, "friends: row_at top edge");
+            check(panel.row_at(0.0) == 3, "friends: row_at bottom edge");
+            check(panel.row_at(0.875) == 0, "friends: row_at row 0");
+            check(panel.row_at(0.625) == 1, "friends: row_at row 1");
+            check(panel.row_at(0.375) == 2, "friends: row_at row 2");
+            check(panel.row_at(0.125) == 3, "friends: row_at Close row");
+            check(panel.row_at(-0.1) == -1, "friends: row_at below refused");
+            check(panel.row_at(1.01) == -1, "friends: row_at above refused");
+            check(panel.row_at(
+                      std::numeric_limits<double>::quiet_NaN()) == -1,
+                  "friends: row_at NaN refused");
+            check(panel.row_at(
+                      std::numeric_limits<double>::infinity()) == -1,
+                  "friends: row_at infinite refused");
+
+            // Click to face: the wearer turns in place, the
+            // feet do not move. Cy is at (-5, 0): yaw 180.
+            check(panel.handle_click(0.5, v_for_row(0, 4)),
+                  "friends: click Cy runs");
+            check(near(rig.yaw_degrees(), 180.0),
+                  "friends: click Cy faces 180");
+            check(near(rig.feet()[0], 0.0) && near(rig.feet()[1], 0.0) &&
+                      near(rig.feet()[2], 0.0),
+                  "friends: click Cy feet unchanged");
+            check(panel.events().size() == 1,
+                  "friends: click Cy one event");
+            check(panel.events()[0].kind == FriendsPanelEventKind::kFaced,
+                  "friends: click Cy event kind");
+            check(panel.events()[0].agent_id == "a3",
+                  "friends: click Cy event id");
+            check(panel.events()[0].name == "Cy",
+                  "friends: click Cy event name");
+            check(near(panel.events()[0].yaw_degrees, 180.0),
+                  "friends: click Cy event yaw");
+            // Ada is at (+10, 0): yaw 0. Bo is at (0, +20):
+            // yaw 90.
+            check(panel.handle_click(0.5, v_for_row(1, 4)),
+                  "friends: click Ada runs");
+            check(near(rig.yaw_degrees(), 0.0),
+                  "friends: click Ada faces 0");
+            check(panel.handle_click(0.5, v_for_row(2, 4)),
+                  "friends: click Bo runs");
+            check(near(rig.yaw_degrees(), 90.0),
+                  "friends: click Bo faces 90");
+
+            // The avatar who left stops being a row: the
+            // labels slide up and the height shrinks.
+            check(roster.remove_presence("a1"), "friends: Ada leaves");
+            panel.refresh();
+            check(panel.row_count() == 3, "friends: leave shrinks rows");
+            check(near(panel.panel().height_m, 0.3),
+                  "friends: leave shrinks height");
+            check(panel.row_label(0) == "Cy — 5.0 m",
+                  "friends: leave row 0 now Cy");
+            check(panel.row_label(1) == "Bo — 20.0 m",
+                  "friends: leave row 1 now Bo");
+            // Clicking the row that used to be Ada now faces
+            // Bo — the click reads the live roster.
+            check(panel.handle_click(0.5, v_for_row(1, 3)),
+                  "friends: click after leave runs");
+            check(near(rig.yaw_degrees(), 90.0),
+                  "friends: click after leave faces Bo");
+        }
+
+        // Facing each compass point, and the avatar standing
+        // on the wearer's feet (no direction to face).
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            FriendsPanel panel(&roster, &rig);
+            check(roster.update_presence(
+                      make_presence("e1", "East", 8.0, 0.0, 0.0, 0.0), 0.0),
+                  "friends: compass add East runs");
+            check(roster.update_presence(
+                      make_presence("n1", "North", 0.0, 8.0, 0.0, 0.0), 0.0),
+                  "friends: compass add North runs");
+            check(roster.update_presence(
+                      make_presence("w1", "West", -8.0, 0.0, 0.0, 0.0), 0.0),
+                  "friends: compass add West runs");
+            check(roster.update_presence(
+                      make_presence("s1", "South", 0.0, -8.0, 0.0, 0.0), 0.0),
+                  "friends: compass add South runs");
+            panel.refresh();
+            check(panel.row_count() == 5, "friends: compass five rows");
+            // All four are 8 m out: nearest() ties break by
+            // id, so the order is e1, n1, s1, w1.
+            check(panel.row_label(0) == "East — 8.0 m",
+                  "friends: compass tie row 0");
+            check(panel.row_label(1) == "North — 8.0 m",
+                  "friends: compass tie row 1");
+            check(panel.row_label(2) == "South — 8.0 m",
+                  "friends: compass tie row 2");
+            check(panel.row_label(3) == "West — 8.0 m",
+                  "friends: compass tie row 3");
+            check(panel.handle_click(0.5, v_for_row(0, 5)),
+                  "friends: compass click East runs");
+            check(near(rig.yaw_degrees(), 0.0),
+                  "friends: compass East yaw 0");
+            check(panel.handle_click(0.5, v_for_row(1, 5)),
+                  "friends: compass click North runs");
+            check(near(rig.yaw_degrees(), 90.0),
+                  "friends: compass North yaw 90");
+            check(panel.handle_click(0.5, v_for_row(2, 5)),
+                  "friends: compass click South runs");
+            check(near(rig.yaw_degrees(), 270.0),
+                  "friends: compass South yaw 270");
+            check(panel.handle_click(0.5, v_for_row(3, 5)),
+                  "friends: compass click West runs");
+            check(near(rig.yaw_degrees(), 180.0),
+                  "friends: compass West yaw 180");
+        }
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            FriendsPanel panel(&roster, &rig);
+            check(roster.update_presence(
+                      make_presence("z1", "Zero", 0.0, 0.0, 0.0, 0.0), 0.0),
+                  "friends: zero add runs");
+            panel.refresh();
+            check(panel.row_count() == 2, "friends: zero two rows");
+            check(panel.row_label(0) == "Zero — 0.0 m",
+                  "friends: zero label distance 0");
+            check(!panel.handle_click(0.5, v_for_row(0, 2)),
+                  "friends: zero click refused");
+            check(near(rig.yaw_degrees(), 0.0),
+                  "friends: zero click yaw unchanged");
+            check(panel.events().empty(),
+                  "friends: zero click no event");
+            check(!panel.last_error().empty(),
+                  "friends: zero click sets error");
+        }
+
+        // The 1-1/7 ulp case, same shape as the teleport /
+        // settings / logout panels: with five rows a click
+        // exactly on the 4/5 boundary (v = 0.8) belongs to
+        // row 1, not row 0 — (1.0 - 0.8) is 0.19999999999999996
+        // in binary floating point, so without the +1e-9
+        // epsilon it would land just under 1.0 and map to
+        // row 0.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            FriendsPanel panel(&roster, &rig);
+            check(roster.update_presence(
+                      make_presence("b1", "One", 1.0, 0.0, 0.0, 0.0), 0.0),
+                  "friends: epsilon add One runs");
+            check(roster.update_presence(
+                      make_presence("b2", "Two", 2.0, 0.0, 0.0, 0.0), 0.0),
+                  "friends: epsilon add Two runs");
+            check(roster.update_presence(
+                      make_presence("b3", "Three", 3.0, 0.0, 0.0, 0.0), 0.0),
+                  "friends: epsilon add Three runs");
+            check(roster.update_presence(
+                      make_presence("b4", "Four", 4.0, 0.0, 0.0, 0.0), 0.0),
+                  "friends: epsilon add Four runs");
+            panel.refresh();
+            check(panel.row_count() == 5, "friends: epsilon five rows");
+            check(panel.row_at(0.8) == 1,
+                  "friends: epsilon boundary v=0.8 is row 1");
+            check(panel.row_at(0.6) == 2,
+                  "friends: epsilon boundary v=0.6 is row 2");
+            check(panel.row_at(1.0 - 1.0 / 5.0) == 1,
+                  "friends: epsilon 1-1/5 boundary is row 1");
+        }
+
+        // The max-rows cap: only the nearest avatars list.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            FriendsPanelConfig config;
+            config.max_rows = 2;
+            FriendsPanel panel(&roster, &rig, config);
+            for (int i = 0; i < 4; ++i) {
+                char id[8];
+                char name[8];
+                std::snprintf(id, sizeof(id), "c%d", i);
+                std::snprintf(name, sizeof(name), "C%d", i);
+                check(roster.update_presence(
+                          make_presence(id, name, 10.0 * (i + 1), 0.0, 0.0,
+                                        0.0),
+                          0.0),
+                      "friends: cap add runs");
+            }
+            panel.refresh();
+            check(panel.row_count() == 3, "friends: cap two avatars + Close");
+            check(panel.row_label(0) == "C0 — 10.0 m",
+                  "friends: cap nearest first");
+            check(panel.row_label(1) == "C1 — 20.0 m",
+                  "friends: cap second nearest");
+            check(panel.row_label(2) == "Close", "friends: cap Close row");
+        }
+
+        // handle_ui_event wiring: only a click on this
+        // panel's id, with finite coordinates inside [0, 1].
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            FriendsPanel panel(&roster, &rig, default_friends_panel(7));
+            check(roster.update_presence(
+                      make_presence("u1", "Uma", 5.0, 0.0, 0.0, 0.0), 0.0),
+                  "friends: ui add Uma runs");
+            panel.refresh();
+            check(panel.row_count() == 2, "friends: ui two rows");
+            UiEvent press;
+            press.kind = UiEventKind::kPress;
+            press.panel_id = 7;
+            press.u = 0.5;
+            press.v = 0.75;
+            check(!panel.handle_ui_event(press),
+                  "friends: ui press ignored");
+            check(near(rig.yaw_degrees(), 0.0),
+                  "friends: ui press yaw unchanged");
+            UiEvent other;
+            other.kind = UiEventKind::kClick;
+            other.panel_id = 8;
+            other.u = 0.5;
+            other.v = 0.75;
+            check(!panel.handle_ui_event(other),
+                  "friends: ui other panel ignored");
+            check(near(rig.yaw_degrees(), 0.0),
+                  "friends: ui other panel yaw unchanged");
+            UiEvent click;
+            click.kind = UiEventKind::kClick;
+            click.panel_id = 7;
+            click.u = 0.5;
+            click.v = 0.75;
+            // Start turned away, so the click visibly turns
+            // the rig back to Uma (at +X, yaw 0).
+            const double kFeet[3] = {0.0, 0.0, 0.0};
+            check(rig.reset(kFeet, 90.0), "friends: ui rig turn away runs");
+            check(panel.handle_ui_event(click), "friends: ui click runs");
+            check(near(rig.yaw_degrees(), 0.0),
+                  "friends: ui click faces Uma at yaw 0");
+            check(panel.events().size() == 1,
+                  "friends: ui click one event");
+            UiEvent bad_v = click;
+            bad_v.v = 1.5;
+            check(!panel.handle_ui_event(bad_v),
+                  "friends: ui v outside refused");
+            UiEvent nan_u = click;
+            nan_u.u = std::numeric_limits<double>::quiet_NaN();
+            check(!panel.handle_ui_event(nan_u),
+                  "friends: ui NaN u refused");
+            check(!panel.handle_click(
+                      std::numeric_limits<double>::quiet_NaN(), 0.5),
+                  "friends: direct NaN u refused");
+            check(!panel.handle_click(
+                      0.5, std::numeric_limits<double>::quiet_NaN()),
+                  "friends: direct NaN v refused");
+            // Close through the UI event hides the panel.
+            UiEvent close;
+            close.kind = UiEventKind::kClick;
+            close.panel_id = 7;
+            close.u = 0.5;
+            close.v = 0.25;
+            check(panel.handle_ui_event(close),
+                  "friends: ui Close runs");
+            check(!panel.visible(), "friends: ui Close hides panel");
+            check(panel.events()[0].kind == FriendsPanelEventKind::kClosed,
+                  "friends: ui Close event kind");
         }
     }
 
