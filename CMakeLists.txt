@@ -54,6 +54,7 @@ add_library(lpoculus_core STATIC
     src/xr_settings.cpp
     src/xr_settings_panel.cpp
     src/xr_session_resume.cpp
+    src/xr_mirror_status.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -184,7 +185,12 @@ endif()
 # on an exponential backoff, the settings and roster
 # survive the drop, the mirror window shows reconnecting
 # vs failed — no OpenXR calls, no rendering; the login
-# replay runs against the mock base library).
+# replay runs against the mock base library), and the
+# M7 mirror-window status consolidation (one five-line
+# status block — login + frame timing + boundary + idle
+# + comfort — assembled from the subsystems that already
+# exist, with a warning signal — no OpenXR calls, no
+# rendering, no grid traffic).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

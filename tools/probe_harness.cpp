@@ -121,6 +121,7 @@
 #include "linkpoint_oculus/xr_recenter.h"
 #include "linkpoint_oculus/xr_frame_timing.h"
 #include "linkpoint_oculus/xr_idle.h"
+#include "linkpoint_oculus/xr_mirror_status.h"
 #include "linkpoint_oculus/xr_rig.h"
 #include "linkpoint_oculus/xr_chat.h"
 #include "linkpoint_oculus/xr_gizmo.h"
@@ -7719,6 +7720,232 @@ int main(int argc, char** argv) {
                   "resume-stop: cancelled run reports nothing");
             ctl.join();
         }
+    }
+
+    // --- M7.3 mirror-window status consolidation ------------------
+    {
+        // All-null: every line is a placeholder, the block keeps
+        // its five-line shape, and nothing warns.
+        MirrorStatus empty(nullptr, nullptr, nullptr, nullptr,
+                           nullptr);
+        check(empty.login_line(0.0) == "login: no session",
+              "status-null: login placeholder");
+        check(empty.frame_line() == "frame: no data",
+              "status-null: frame placeholder");
+        check(empty.boundary_line() == "boundary: no data",
+              "status-null: boundary placeholder");
+        check(empty.idle_line(0.0) == "idle: no data",
+              "status-null: idle placeholder");
+        check(empty.comfort_line() == "comfort: no data",
+              "status-null: comfort placeholder");
+        check(!empty.warning_active(), "status-null: no warning");
+        const std::string empty_block = empty.block(0.0);
+        check(empty_block ==
+                  "login: no session\nframe: no data\nboundary: no "
+                  "data\nidle: no data\ncomfort: no data",
+              "status-null: block is five placeholders");
+        // A bad clock is refused, not rendered.
+        check(empty.block(-1.0).empty() &&
+                  !empty.last_error().empty(),
+              "status-null: negative clock refused");
+        check(empty.block(std::numeric_limits<double>::quiet_NaN())
+                      .empty(),
+              "status-null: NaN clock refused");
+        check(empty.block(0.0) ==
+                  "login: no session\nframe: no data\nboundary: no "
+                  "data\nidle: no data\ncomfort: no data",
+              "status-null: refused block leaves state usable");
+    }
+    {
+        // Fully wired, all defaults: the exact five lines.
+        BaseBridge bridge;
+        LoginController ctl(bridge);
+        FrameTiming timing;
+        BoundaryGuard guard;
+        IdleTracker idle;
+        ComfortSettings comfort;
+        MirrorStatus status(&ctl, &timing, &guard, &idle, &comfort);
+        check(status.login_line(0.0) == "login: idle",
+              "status-default: login idle");
+        check(status.frame_line() == "no frames yet",
+              "status-default: frame no frames yet");
+        check(status.boundary_line() == "no bounds yet",
+              "status-default: boundary no bounds yet");
+        check(status.idle_line(0.0) == "idle: active, idle 0 s",
+              "status-default: idle active 0 s");
+        check(status.comfort_line() ==
+                  "comfort: snap 45°, smooth, standing, eye 1.70 m, "
+                  "walk 3.0 m/s, vignette off",
+              "status-default: comfort defaults");
+        check(status.block(0.0) ==
+                  "login: idle\nno frames yet\nno bounds yet\nidle: "
+                  "active, idle 0 s\ncomfort: snap 45°, smooth, "
+                  "standing, eye 1.70 m, walk 3.0 m/s, vignette off",
+              "status-default: block exact");
+        check(!status.warning_active(),
+              "status-default: no warning at defaults");
+    }
+    {
+        // Frame timing with recorded frames: the hud line flows
+        // through verbatim.
+        BaseBridge bridge;
+        LoginController ctl(bridge);
+        FrameTiming timing;
+        MirrorStatus status(&ctl, &timing, nullptr, nullptr, nullptr);
+        for (int i = 0; i < 10; ++i) {
+            check(timing.record_frame(1.0 / 90.0),
+                  "status-frame: record ok");
+        }
+        check(status.frame_line() ==
+                  "frame 11.1 ms mean, 11.1 ms p95, 90.0 fps, "
+                  "0 dropped",
+              "status-frame: hud line verbatim");
+        check(timing.record_frame(1.0 / 30.0),
+              "status-frame: slow frame recorded");
+        check(status.frame_line().find("1 dropped") !=
+                  std::string::npos,
+              "status-frame: dropped count flows through");
+        check(!status.warning_active(),
+              "status-frame: dropped frames are not a warning");
+    }
+    {
+        // Boundary states flow through, and a warning lights
+        // the block.
+        BaseBridge bridge;
+        LoginController ctl(bridge);
+        BoundaryGuard guard;
+        MirrorStatus status(&ctl, nullptr, &guard, nullptr, nullptr);
+        check(guard.set_bounds(4.0, 4.0), "status-boundary: bounds ok");
+        check(guard.update(0.0, 0.0), "status-boundary: update ok");
+        check(status.boundary_line() ==
+                  "boundary clear, 2.00 m to edge",
+              "status-boundary: clear line");
+        check(!status.warning_active(),
+              "status-boundary: clear is no warning");
+        check(guard.update(1.7, 0.0), "status-boundary: near update");
+        check(status.boundary_line() ==
+                  "boundary near, 0.30 m to edge",
+              "status-boundary: near line");
+        check(status.warning_active(),
+              "status-boundary: near warns");
+        check(guard.update(1.95, 0.0), "status-boundary: edge update");
+        check(status.boundary_line() ==
+                  "boundary at_edge, 0.05 m to edge",
+              "status-boundary: at-edge line");
+        check(status.warning_active(),
+              "status-boundary: at-edge warns");
+    }
+    {
+        // Idle away lights the block, and activity clears it.
+        BaseBridge bridge;
+        LoginController ctl(bridge);
+        IdleTracker idle;
+        MirrorStatus status(&ctl, nullptr, nullptr, &idle, nullptr);
+        check(idle.note_activity(0.0), "status-idle: activity ok");
+        check(idle.update(12.0), "status-idle: update ok");
+        check(status.idle_line(12.0) == "idle: active, idle 12 s",
+              "status-idle: active line");
+        check(!status.warning_active(),
+              "status-idle: active is no warning");
+        check(idle.update(601.0), "status-idle: away update");
+        check(status.idle_line(601.0) == "idle: away, idle 601 s",
+              "status-idle: away line");
+        check(status.warning_active(), "status-idle: away warns");
+        check(idle.note_activity(602.0), "status-idle: return ok");
+        check(status.idle_line(602.0) == "idle: active, idle 0 s",
+              "status-idle: return line");
+        check(!status.warning_active(),
+              "status-idle: return clears the warning");
+    }
+    {
+        // Comfort summary tracks the settings, not a copy:
+        // smooth turn, teleport, seated, a faster walk, and a
+        // vignette that is on all read through.
+        BaseBridge bridge;
+        LoginController ctl(bridge);
+        ComfortSettings comfort;
+        MirrorStatus status(&ctl, nullptr, nullptr, nullptr, &comfort);
+        check(comfort.set_turn_mode(TurnMode::kSmooth),
+              "status-comfort: smooth turn ok");
+        check(comfort.set_locomotion_mode(LocomotionMode::kTeleport),
+              "status-comfort: teleport ok");
+        check(comfort.set_seated(true), "status-comfort: seated ok");
+        check(comfort.set_walk_speed_m_s(4.5),
+              "status-comfort: walk ok");
+        check(comfort.set_vignette_strength(0.5),
+              "status-comfort: vignette ok");
+        check(status.comfort_line() ==
+                  "comfort: smooth turn, teleport, seated, eye "
+                  "1.20 m, walk 4.5 m/s, vignette 0.50",
+              "status-comfort: non-default summary");
+        check(comfort.set_turn_mode(TurnMode::kSnap),
+              "status-comfort: snap back ok");
+        check(comfort.set_snap_turn_angle_deg(15.0),
+              "status-comfort: 15 deg ok");
+        check(status.comfort_line().find("snap 15°") !=
+                  std::string::npos,
+              "status-comfort: snap angle flows through");
+        comfort.reset();
+        check(status.comfort_line() ==
+                  "comfort: snap 45°, smooth, standing, eye 1.70 m, "
+                  "walk 3.0 m/s, vignette off",
+              "status-comfort: reset restores the summary");
+    }
+    {
+        // The resumer's line is preferred over the
+        // controller's: connected, then dropped with its
+        // retry countdown — no mock base needed, the resumer
+        // is driven through on_connected / on_dropped.
+        BaseBridge bridge;
+        LoginController ctl(bridge);
+        SessionResumer resumer(ctl);
+        MirrorStatus status(&ctl, nullptr, nullptr, nullptr, nullptr,
+                            &resumer);
+        check(status.login_line(0.0) == "login: no session",
+              "status-resumer: idle resumer, no session");
+        const LpLoginRequest req =
+            mock_request("resume-user", "not-a-real-password");
+        LpLoginResult result{};
+        check(resumer.on_connected(req, result),
+              "status-resumer: on_connected accepted");
+        check(status.login_line(0.0) == "login: connected",
+              "status-resumer: connected line");
+        check(!status.warning_active(),
+              "status-resumer: connected is no warning");
+        check(resumer.on_dropped(0.0), "status-resumer: drop ok");
+        check(status.login_line(0.0) ==
+                  "login: connection dropped — retry 1/5 in 1s",
+              "status-resumer: dropped line with countdown");
+        check(status.login_line(0.4) ==
+                  "login: connection dropped — retry 1/5 in 1s",
+              "status-resumer: countdown rounds to whole seconds");
+        // A backwards clock against the resumer falls back to
+        // the controller's state name instead of inventing a
+        // line: the controller never started, so "idle".
+        check(status.login_line(-1.0) == "login: idle",
+              "status-resumer: bad clock falls back to controller");
+        resumer.stop();
+        check(status.login_line(0.5) == "login: reconnect stopped",
+              "status-resumer: stopped line");
+    }
+    {
+        // A failed login (mock base, wrong password) reads as
+        // "login: failed" and lights the warning.
+        BaseBridge bridge;
+        check(bridge.load(argv[1]), "status-login: mock loaded");
+        LoginController ctl(bridge);
+        MirrorStatus status(&ctl, nullptr, nullptr, nullptr, nullptr);
+        CallbackWaiter waiter;
+        check(ctl.start(mock_request("Test User", "wrong-password"),
+                        std::ref(waiter)),
+              "status-login: start ok");
+        check(waiter.wait(2000), "status-login: callback fired");
+        check(waiter.outcome.status == BaseBridge::Status::kFailed,
+              "status-login: outcome failed");
+        check(status.login_line(0.0) == "login: failed",
+              "status-login: failed line");
+        check(status.warning_active(), "status-login: failed warns");
+        ctl.join();
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

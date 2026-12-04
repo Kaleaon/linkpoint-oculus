@@ -40,12 +40,15 @@ on linkpoint-base.
   reconnect without retyping. Base-gated where it needs
   a real `lp_reconnect` surface; until then the shell
   replays `lp_login`.
-- [ ] **M7.3 mirror-window status consolidation** — one
-  status block for the mirror window: login state +
-  frame timing + boundary proximity + idle / away +
-  a comfort summary, so the desktop view is one glance
-  instead of five lines. Logic half: the string
-  assembly; the Win32 leg is Windows-gated.
+- [x] **M7.3 mirror-window status consolidation** (Dec 4,
+  2026): `MirrorStatus` — one five-line status block for
+  the mirror window (login + frame timing + boundary +
+  idle / away + comfort summary), assembled from the
+  subsystems that already exist, with a `warning_active()`
+  signal (boundary warning / away / failed login / failed
+  retries) — see docs/M7-STATUS.md. Pure shell
+  presentation, no `lp_*` surface involved. The Win32 leg
+  that paints the block is Windows-gated.
 - [ ] **M7.4 in-VR logout / quit flow** — a confirm panel
   (the M7.1 panel pattern), logout through the base
   bridge, session teardown order (frame loop stops,
