@@ -67,6 +67,7 @@ add_library(lpoculus_core STATIC
     src/xr_context_menu.cpp
     src/xr_chat_panel.cpp
     src/xr_avatar_details.cpp
+    src/xr_mute_panel.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp

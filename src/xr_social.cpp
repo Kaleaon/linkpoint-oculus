@@ -363,4 +363,10 @@ bool SocialRoster::is_muted(const std::string& agent_id) const {
     return false;
 }
 
+bool SocialRoster::muted_ids(std::vector<std::string>* out) const {
+    if (out == nullptr) return false;
+    *out = muted_;
+    return true;
+}
+
 }  // namespace lpoculus

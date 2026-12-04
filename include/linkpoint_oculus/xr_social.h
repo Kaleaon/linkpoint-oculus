@@ -166,6 +166,11 @@ public:
     bool mute(const std::string& agent_id);
     bool unmute(const std::string& agent_id);
     bool is_muted(const std::string& agent_id) const;
+    // Copy of the muted agent ids, in the order they were
+    // muted (the mute set's own order — the M9.3 mute panel
+    // re-sorts by display name for display). Returns false
+    // when `out` is null (leaves `out` alone).
+    bool muted_ids(std::vector<std::string>* out) const;
     std::size_t muted_count() const { return muted_.size(); }
 
     const std::vector<SocialEvent>& events() const { return events_; }

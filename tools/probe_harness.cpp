@@ -98,6 +98,12 @@
 //     the avatar leaving with the stored name and "—" live
 //     rows, the mute toggle still working after a leave — no
 //     OpenXR calls, no rendering, no grid traffic).
+//   * the M9 mute / block panel follows the mute panel rules
+//     (the local mute set as rows on the M7.1 pattern —
+//     unmute per avatar, unmute-all, Close — name order, a
+//     muted avatar who left shown by id + " (left)", the
+//     display cap, unmute-all covering the whole set — no
+//     OpenXR calls, no rendering, no grid traffic).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -145,6 +151,7 @@
 #include "linkpoint_oculus/xr_teleport_history.h"
 #include "linkpoint_oculus/xr_toast.h"
 #include "linkpoint_oculus/xr_media.h"
+#include "linkpoint_oculus/xr_mute_panel.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -12904,6 +12911,477 @@ int main(int argc, char** argv) {
             check(panel.last_error() ==
                       "click coordinates must be finite",
                   "details: NaN u error");
+        }
+    }
+
+    // --- M9.3 mute / block panel ----------------------------------------
+    {
+        // The local mute set as rows on the M7.1 panel pattern:
+        // one row per muted avatar in display-name order, an
+        // Unmute-all row, Close. A muted avatar who left
+        // stays listed by id + " (left)" (the mute set
+        // survives leaves, the M4 rule); unmute-all covers
+        // the whole set, including avatars past the display
+        // cap.
+        auto make_presence = [](const char* id, const char* name, double x,
+                                double y, double z, double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        auto v_for_row = [](int row, int count) {
+            // v at the middle of `row` (row 0 is the top row).
+            return 1.0 -
+                   (static_cast<double>(row) + 0.5) /
+                       static_cast<double>(count);
+        };
+        const std::string kAda =
+            "00000000-0000-0000-0000-000000000001";
+        const std::string kBo =
+            "00000000-0000-0000-0000-000000000002";
+        const std::string kCy =
+            "00000000-0000-0000-0000-000000000003";
+
+        // Default geometry + names.
+        check(near(default_mute_panel().width_m, 0.9),
+              "mute: default panel 0.9 m wide");
+        check(near(default_mute_panel().height_m, 0.1),
+              "mute: default panel 0.1 m high (Close only)");
+        check(near3(default_mute_panel().center, 1.5, 0.0, 1.6),
+              "mute: default panel centre 1.5 m out, 1.6 m up");
+        check(default_mute_panel().id == 0,
+              "mute: default panel id 0");
+        check(std::string(MutePanel::event_name(
+                  MutePanelEventKind::kUnmuted)) == "unmuted",
+              "mute: event name unmuted");
+        check(std::string(MutePanel::event_name(
+                  MutePanelEventKind::kUnmutedAll)) == "unmuted_all",
+              "mute: event name unmuted_all");
+        check(std::string(MutePanel::event_name(
+                  MutePanelEventKind::kClosed)) == "closed",
+              "mute: event name closed");
+        check(std::string(MutePanel::event_name(
+                  static_cast<MutePanelEventKind>(99))) == "unknown",
+              "mute: event name unknown");
+        check(std::string(MutePanel::row_kind_name(
+                  MutePanelRowKind::kMuted)) == "muted",
+              "mute: row kind name muted");
+        check(std::string(MutePanel::row_kind_name(
+                  MutePanelRowKind::kUnmuteAll)) == "unmute_all",
+              "mute: row kind name unmute_all");
+        check(std::string(MutePanel::row_kind_name(
+                  MutePanelRowKind::kClose)) == "close",
+              "mute: row kind name close");
+        check(std::string(MutePanel::row_kind_name(
+                  MutePanelRowKind::kInvalid)) == "invalid",
+              "mute: row kind name invalid");
+        check(std::string(MutePanel::row_kind_name(
+                  static_cast<MutePanelRowKind>(99))) == "unknown",
+              "mute: row kind name unknown");
+        check(valid_mute_panel_config(MutePanelConfig()),
+              "mute: default config valid");
+        check(MutePanelConfig().max_rows == 32,
+              "mute: default max rows 32");
+        {
+            MutePanelConfig bad_cfg;
+            bad_cfg.max_rows = 0;
+            check(!valid_mute_panel_config(bad_cfg),
+                  "mute: max rows 0 invalid");
+            bad_cfg.max_rows = 513;
+            check(!valid_mute_panel_config(bad_cfg),
+                  "mute: max rows 513 invalid");
+            bad_cfg.max_rows = 512;
+            check(valid_mute_panel_config(bad_cfg),
+                  "mute: max rows 512 valid");
+        }
+
+        // Invalid panels refuse everything.
+        {
+            SocialRoster roster;
+            MutePanel null_roster(nullptr);
+            check(!null_roster.is_valid(),
+                  "mute: null roster invalid");
+            check(null_roster.row_count() == 0,
+                  "mute: null roster row count 0");
+            check(!null_roster.handle_click(0.5, 0.5),
+                  "mute: null roster click refused");
+            check(null_roster.summary_line() == "mute panel: invalid",
+                  "mute: null roster summary invalid");
+            UiPanel bad = default_mute_panel();
+            bad.width_m = 0.0;
+            MutePanel bad_panel(&roster, bad);
+            check(!bad_panel.is_valid(),
+                  "mute: zero-width panel invalid");
+            check(!bad_panel.handle_click(0.5, 0.5),
+                  "mute: bad panel click refused");
+            MutePanelConfig bad_config;
+            bad_config.max_rows = 0;
+            MutePanel bad_cfg_panel(&roster, bad_config);
+            check(!bad_cfg_panel.is_valid(),
+                  "mute: bad config invalid");
+            check(!bad_cfg_panel.handle_click(0.5, 0.5),
+                  "mute: bad config click refused");
+        }
+
+        // The muted_ids() enumerator: mute order, survival
+        // after a leave, unmute removal, null refused.
+        {
+            SocialRoster roster;
+            std::vector<std::string> ids;
+            check(roster.muted_ids(&ids) && ids.empty(),
+                  "mute: muted_ids empty at first");
+            check(!roster.muted_ids(nullptr),
+                  "mute: muted_ids null refused");
+            check(roster.update_presence(
+                      make_presence(kBo.c_str(), "Bo", 5.0, 0.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "mute: Bo arrives");
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 2.0, 0.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "mute: Ada arrives");
+            check(roster.mute(kBo), "mute: Bo muted");
+            check(roster.mute(kAda), "mute: Ada muted");
+            check(roster.mute(kCy), "mute: absent Cy pre-muted");
+            check(roster.muted_ids(&ids) && ids.size() == 3 &&
+                      ids[0] == kBo && ids[1] == kAda && ids[2] == kCy,
+                  "mute: muted_ids in mute order");
+            check(roster.remove_presence(kBo), "mute: Bo leaves");
+            check(roster.muted_ids(&ids) && ids.size() == 3 &&
+                      ids[0] == kBo,
+                  "mute: muted_ids survives a leave");
+            check(roster.unmute(kAda), "mute: Ada unmuted");
+            check(roster.muted_ids(&ids) && ids.size() == 2 &&
+                      ids[0] == kBo && ids[1] == kCy,
+                  "mute: muted_ids drops the unmuted id");
+            check(!roster.unmute(kAda),
+                  "mute: second unmute refused");
+        }
+
+        // Empty mute set: Close only.
+        {
+            SocialRoster roster;
+            MutePanel panel(&roster);
+            check(panel.is_valid(), "mute: empty panel valid");
+            check(panel.visible(), "mute: empty panel visible");
+            check(panel.row_count() == 1,
+                  "mute: empty row count 1");
+            check(panel.row_kind(0) == MutePanelRowKind::kClose,
+                  "mute: empty row 0 is Close");
+            check(panel.row_kind(1) == MutePanelRowKind::kInvalid,
+                  "mute: empty row 1 invalid");
+            check(panel.row_label(0) == "Close",
+                  "mute: empty Close label");
+            check(panel.row_label(1).empty(),
+                  "mute: empty row 1 label empty");
+            check(near(panel.panel().height_m, 0.1),
+                  "mute: empty height 0.1 m");
+            check(panel.summary_line() == "Muted: none",
+                  "mute: empty summary");
+            check(panel.handle_click(0.5, v_for_row(0, 1)),
+                  "mute: empty Close click runs");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          MutePanelEventKind::kClosed,
+                  "mute: empty Close event");
+            check(!panel.visible(), "mute: empty panel hidden");
+            check(!panel.handle_click(0.5, 0.5),
+                  "mute: hidden click refused");
+            check(panel.last_error() == "panel is hidden",
+                  "mute: hidden click error");
+        }
+
+        // Rows: name order regardless of mute order, Unmute
+        // all, Close, labels, summary, height.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence(kCy.c_str(), "Cy", 9.0, 0.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "mute: Cy arrives");
+            check(roster.update_presence(
+                      make_presence(kBo.c_str(), "Bo", 5.0, 0.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "mute: Bo arrives");
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 2.0, 0.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "mute: Ada arrives");
+            // Mute in reverse name order on purpose.
+            check(roster.mute(kCy), "mute: Cy muted");
+            check(roster.mute(kBo), "mute: Bo muted");
+            check(roster.mute(kAda), "mute: Ada muted");
+            MutePanel panel(&roster);
+            check(panel.row_count() == 5,
+                  "mute: three muted row count 5");
+            check(panel.row_kind(0) == MutePanelRowKind::kMuted,
+                  "mute: row 0 muted");
+            check(panel.row_kind(1) == MutePanelRowKind::kMuted,
+                  "mute: row 1 muted");
+            check(panel.row_kind(2) == MutePanelRowKind::kMuted,
+                  "mute: row 2 muted");
+            check(panel.row_kind(3) ==
+                      MutePanelRowKind::kUnmuteAll,
+                  "mute: row 3 unmute all");
+            check(panel.row_kind(4) == MutePanelRowKind::kClose,
+                  "mute: row 4 close");
+            check(panel.row_kind(5) == MutePanelRowKind::kInvalid,
+                  "mute: row 5 invalid");
+            check(panel.row_label(0) == "Ada",
+                  "mute: row 0 label Ada");
+            check(panel.row_label(1) == "Bo",
+                  "mute: row 1 label Bo");
+            check(panel.row_label(2) == "Cy",
+                  "mute: row 2 label Cy");
+            check(panel.row_label(3) == "Unmute all",
+                  "mute: row 3 label Unmute all");
+            check(panel.row_label(4) == "Close",
+                  "mute: row 4 label Close");
+            check(near(panel.panel().height_m, 0.5),
+                  "mute: three muted height 0.5 m");
+            check(panel.summary_line() == "Muted: Ada, Bo, Cy (3)",
+                  "mute: three muted summary");
+            // row_at() boundaries, including the 0.8
+            // epsilon case (the 4/5 boundary).
+            check(panel.row_at(1.0) == 0, "mute: v 1.0 row 0");
+            check(panel.row_at(0.9) == 0, "mute: v 0.9 row 0");
+            check(panel.row_at(0.8) == 1, "mute: v 0.8 row 1");
+            check(panel.row_at(0.7) == 1, "mute: v 0.7 row 1");
+            check(panel.row_at(0.6) == 2, "mute: v 0.6 row 2");
+            check(panel.row_at(0.4) == 3, "mute: v 0.4 row 3");
+            check(panel.row_at(0.2) == 4, "mute: v 0.2 row 4");
+            check(panel.row_at(0.0) == 4, "mute: v 0.0 row 4");
+            check(panel.row_at(-0.1) == -1, "mute: v -0.1 no row");
+            check(panel.row_at(1.1) == -1, "mute: v 1.1 no row");
+            check(panel.row_at(
+                      std::numeric_limits<double>::quiet_NaN()) == -1,
+                  "mute: NaN v no row");
+            // Per-avatar unmute: Bo's row unmutes Bo only.
+            check(panel.handle_click(0.5, v_for_row(1, 5)),
+                  "mute: Bo row click runs");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          MutePanelEventKind::kUnmuted &&
+                      panel.events()[0].agent_id == kBo &&
+                      panel.events()[0].name == "Bo",
+                  "mute: Bo unmuted event");
+            check(!roster.is_muted(kBo), "mute: Bo unmuted");
+            check(roster.is_muted(kAda) && roster.is_muted(kCy),
+                  "mute: Ada and Cy still muted");
+            check(panel.row_count() == 4,
+                  "mute: row count 4 after one unmute");
+            check(panel.row_label(0) == "Ada",
+                  "mute: row 0 Ada after unmute");
+            check(panel.row_label(1) == "Cy",
+                  "mute: row 1 Cy after unmute");
+            check(panel.row_label(2) == "Unmute all",
+                  "mute: row 2 Unmute all after unmute");
+            check(panel.summary_line() == "Muted: Ada, Cy (2)",
+                  "mute: summary after one unmute");
+            // Unmute all: both remaining avatars at once.
+            check(panel.handle_click(0.5, v_for_row(2, 4)),
+                  "mute: Unmute all click runs");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          MutePanelEventKind::kUnmutedAll &&
+                      panel.events()[0].count == 2,
+                  "mute: unmuted-all event count 2");
+            check(roster.muted_count() == 0,
+                  "mute: nobody muted after unmute all");
+            check(panel.row_count() == 1,
+                  "mute: row count 1 after unmute all");
+            check(panel.summary_line() == "Muted: none",
+                  "mute: summary none after unmute all");
+        }
+
+        // A muted avatar who left stays listed by id +
+        // " (left)", and can still be unmuted.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 2.0, 0.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "mute: Ada arrives for leave test");
+            check(roster.mute(kAda), "mute: Ada muted for leave");
+            check(roster.remove_presence(kAda), "mute: Ada leaves");
+            MutePanel panel(&roster);
+            check(panel.row_count() == 3,
+                  "mute: left row count 3");
+            check(panel.row_label(0) == kAda + " (left)",
+                  "mute: left row label id + left");
+            check(panel.summary_line() ==
+                      "Muted: " + kAda + " (left) (1)",
+                  "mute: left summary");
+            check(panel.handle_click(0.5, v_for_row(0, 3)),
+                  "mute: left row click runs");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          MutePanelEventKind::kUnmuted &&
+                      panel.events()[0].agent_id == kAda &&
+                      panel.events()[0].name == kAda,
+                  "mute: left unmuted event carries the id");
+            check(roster.muted_count() == 0,
+                  "mute: left avatar unmuted");
+        }
+
+        // Same display name twice: ties break by id.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence(kBo.c_str(), "Ada", 5.0, 0.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "mute: second Ada arrives");
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 2.0, 0.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "mute: first Ada arrives");
+            check(roster.mute(kBo), "mute: second Ada muted");
+            check(roster.mute(kAda), "mute: first Ada muted");
+            MutePanel panel(&roster);
+            check(panel.row_label(0) == "Ada" &&
+                      panel.row_label(1) == "Ada",
+                  "mute: tie labels both Ada");
+            check(panel.handle_click(0.5, v_for_row(0, 4)),
+                  "mute: tie row 0 click runs");
+            check(panel.events()[0].agent_id == kAda,
+                  "mute: tie row 0 is the lower id");
+            check(!roster.is_muted(kAda) && roster.is_muted(kBo),
+                  "mute: tie lower id unmuted, other still muted");
+        }
+
+        // Display cap: only max_rows avatars listed, but
+        // Unmute all still covers the whole set.
+        {
+            SocialRoster roster;
+            MutePanelConfig config;
+            config.max_rows = 2;
+            for (int i = 0; i < 4; ++i) {
+                std::string id = "00000000-0000-0000-0000-0000000000" +
+                                 std::to_string(10 + i);
+                std::string name(1, static_cast<char>('A' + i));
+                check(roster.update_presence(
+                          make_presence(id.c_str(), name.c_str(),
+                                        static_cast<double>(i), 0.0, 0.0,
+                                        0.0),
+                          100.0),
+                      "mute: cap avatar arrives");
+                check(roster.mute(id), "mute: cap avatar muted");
+            }
+            MutePanel panel(&roster, config);
+            check(panel.row_count() == 4,
+                  "mute: cap row count 4");
+            check(panel.row_label(0) == "A",
+                  "mute: cap row 0 A");
+            check(panel.row_label(1) == "B",
+                  "mute: cap row 1 B");
+            check(panel.row_label(2) == "Unmute all",
+                  "mute: cap row 2 Unmute all");
+            check(panel.handle_click(0.5, v_for_row(2, 4)),
+                  "mute: cap Unmute all click runs");
+            check(panel.events()[0].count == 4,
+                  "mute: cap unmuted-all count 4");
+            check(roster.muted_count() == 0,
+                  "mute: cap set empty after unmute all");
+        }
+
+        // UiPointer end-to-end: aim at a row, press,
+        // release, the roster is unmuted.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 2.0, 0.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "mute: Ada arrives for pointer test");
+            check(roster.update_presence(
+                      make_presence(kBo.c_str(), "Bo", 5.0, 0.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "mute: Bo arrives for pointer test");
+            check(roster.mute(kAda), "mute: Ada muted for pointer");
+            check(roster.mute(kBo), "mute: Bo muted for pointer");
+            UiPanel ui = default_mute_panel(13);
+            MutePanel panel(&roster, ui);
+            check(panel.row_count() == 4,
+                  "mute: pointer row count 4");
+            // The panel centre is (1.5, 0, 1.6), 0.9 m wide,
+            // 0.4 m high, so the middle of Ada's row (row 0
+            // of 4, v 0.875) sits at (1.5, 0, 1.75) — and the
+            // ray from (0, 0, 1.75) through it is (1.5, 0, 0).
+            UiPointer pointer;
+            check(pointer.add_panel(panel.panel()),
+                  "mute: pointer add panel runs");
+            const double ray_origin[3] = {0.0, 0.0, 1.75};
+            const double ray_dir[3] = {1.5, 0.0, 0.0};
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "mute: pointer aim runs");
+            check(pointer.hover().panel_id == 13,
+                  "mute: pointer hovers the panel");
+            check(near(pointer.hover().v, 0.875),
+                  "mute: pointer hover v is Ada's row");
+            check(pointer.update(ray_origin, ray_dir, true),
+                  "mute: pointer press runs");
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "mute: pointer release runs");
+            bool saw_click = false;
+            UiEvent click_event;
+            for (const UiEvent& event : pointer.events()) {
+                if (event.kind == UiEventKind::kClick) {
+                    saw_click = true;
+                    click_event = event;
+                }
+            }
+            check(saw_click, "mute: pointer emits click");
+            check(click_event.panel_id == 13,
+                  "mute: click is on the panel");
+            check(panel.handle_ui_event(click_event),
+                  "mute: pointer click runs");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          MutePanelEventKind::kUnmuted &&
+                      panel.events()[0].agent_id == kAda,
+                  "mute: pointer click unmuted Ada");
+            check(!roster.is_muted(kAda) && roster.is_muted(kBo),
+                  "mute: pointer Ada unmuted, Bo still muted");
+            // A hover on another panel id is ignored.
+            UiEvent wrong;
+            wrong.kind = UiEventKind::kClick;
+            wrong.panel_id = 99;
+            wrong.u = 0.5;
+            wrong.v = 0.3;
+            check(!panel.handle_ui_event(wrong),
+                  "mute: wrong panel id ignored");
+            UiEvent hover_only;
+            hover_only.kind = UiEventKind::kHoverEnter;
+            hover_only.panel_id = 13;
+            hover_only.u = 0.5;
+            hover_only.v = 0.3;
+            check(!panel.handle_ui_event(hover_only),
+                  "mute: hover event ignored");
+            // Non-finite click coordinates are refused.
+            check(!panel.handle_click(
+                      std::numeric_limits<double>::quiet_NaN(), 0.5),
+                  "mute: NaN u refused");
+            check(panel.last_error() ==
+                      "click coordinates must be finite",
+                  "mute: NaN u error");
+            check(!panel.handle_click(0.5, 2.0),
+                  "mute: v outside refused");
+            check(panel.last_error() == "click v outside the panel",
+                  "mute: v outside error");
         }
     }
 

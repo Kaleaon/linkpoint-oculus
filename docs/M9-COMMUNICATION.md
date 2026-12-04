@@ -35,11 +35,15 @@ on linkpoint-base.
   set. The panel survives the avatar leaving (the name row
   keeps the stored name, the live rows read "—", the mute
   toggle still works).
-- [ ] **M9.3 mute / block panel** — the local mute set as
-  clickable rows (mute / unmute per avatar, unmute-all),
-  on the M7.1 pattern. Pure shell state on the M4 roster;
+- [x] **M9.3 mute / block panel** (Dec 4, 2026): `MutePanel` —
+  the local mute set as clickable rows (unmute per avatar,
+  unmute-all, Close) on the M7.1 pattern — see
+  docs/M9-MUTE-PANEL.md. Pure shell state on the M4 roster
+  (plus a `muted_ids()` enumerator on the roster); the mute
+  survives the avatar leaving (shown by id + " (left)");
   grid-side block/mute waits on the `lp_*` presence
-  surface.
+  surface. The Filament leg drawing the panel is
+  Windows-gated.
 - [ ] **M9.4 gestures / emotes** — wave, nod, point, and the
   rest as a local gesture state machine (start / stop,
   one-shot vs looping, the gesture the avatar is
