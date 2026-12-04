@@ -63,11 +63,19 @@ on linkpoint-base.
   `lp_*` chat surface. The Filament leg drawing the
   filtered rows and the Search row + M6 keyboard wiring on
   the chat panel are Windows-gated / not yet designed.
-- [ ] **M10.6 session summary** — end-of-session stats
-  assembled from the subsystems that already exist (play
-  time from M8.6, messages sent / received from M4, gestures
-  played from M9.4, teleports from M8.4), one block for the
-  mirror window at logout.
+- [x] **M10.6 session summary** (Dec 4, 2026):
+  `SessionSummary` — end-of-session stats assembled from
+  the subsystems that already exist (play time from M8.6,
+  messages sent / received from M4, gestures played from
+  M9.4, teleports from M8.4), one block for the mirror
+  window at logout — see docs/M10-SESSION-SUMMARY.md. The
+  counts are kept as the app forwards the events (a live
+  read would undercount: the M4 log caps and prunes, the
+  gesture player holds only the playing gesture, the
+  teleport history is a capped back-stack); history
+  navigation is never counted as a teleport. Pure shell
+  state; the Win32 leg painting the block at logout is
+  Windows-gated.
 - [ ] **M10.7 name-tag display options** — shell preferences
   on the M4 roster (show / hide name tags, the distance
   cutoff, the speaking highlight), wired to the M7.1

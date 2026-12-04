@@ -77,6 +77,7 @@ add_library(lpoculus_core STATIC
     src/xr_canned_phrases.cpp
     src/xr_help_panel.cpp
     src/xr_chat_filter.cpp
+    src/xr_session_summary.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -328,6 +329,12 @@ endif()
 # trigger click / select, squeeze + trigger on an object for
 # the object menu — binding-row clicks are no-ops, Close
 # hides the panel — no OpenXR calls, no rendering, no grid
+# traffic), and the M10 session summary (end-of-session
+# stats — in-world + total play time from the M8.6 clock,
+# messages sent / received, gestures played, teleports —
+# counted as the app forwards them, the counts surviving
+# the M4 log's cap / prune, history navigation never counted
+# as a teleport — no OpenXR calls, no rendering, no grid
 # traffic).
 add_executable(probe_harness
     tools/probe_harness.cpp)

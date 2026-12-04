@@ -136,6 +136,13 @@
 //     honoured — no OpenXR calls, no rendering, no grid
 //     traffic; sending to the grid waits on the lp_* chat
 //     surface in linkpoint-base).
+//   * the M10 session summary follows the summary rules
+//     (end-of-session stats — in-world + total play time
+//     from the M8.6 clock, messages sent / received, gestures
+//     played, teleports — counted as the app forwards them,
+//     the counts surviving the M4 log's cap / prune, history
+//     navigation never counted as a teleport — no OpenXR
+//     calls, no rendering, no grid traffic).
 //     (the local mute set as rows on the M7.1 pattern —
 //     unmute per avatar, unmute-all, Close — name order, a
 //     muted avatar who left shown by id + " (left)", the
@@ -198,6 +205,7 @@
 #include "linkpoint_oculus/xr_canned_phrases.h"
 #include "linkpoint_oculus/xr_help_panel.h"
 #include "linkpoint_oculus/xr_chat_filter.h"
+#include "linkpoint_oculus/xr_session_summary.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -16741,6 +16749,361 @@ int main(int argc, char** argv) {
             check(filter.summary_line() ==
                       "chat filter: 1 of 1 matching 'alice'",
                   "filter: singular filtered summary");
+        }
+    }
+
+    // --- M10.6 session summary -------------------------------------------
+    {
+        auto make_message = [](const char* id, const char* name,
+                               const char* text, bool self = false) {
+            ChatMessage m;
+            m.agent_id = id;
+            m.display_name = name;
+            m.text = text;
+            m.from_self = self;
+            return m;
+        };
+
+        // An invalid summary (null clock) refuses every call
+        // and reports itself.
+        {
+            SessionSummary null_summary(nullptr);
+            check(!null_summary.is_valid(),
+                  "summary: null clock invalid");
+            check(!null_summary.note_message(true),
+                  "summary: null clock note sent refused");
+            check(!null_summary.note_message(false),
+                  "summary: null clock note received refused");
+            check(!null_summary.note_gesture(GestureKind::kWave),
+                  "summary: null clock note gesture refused");
+            check(!null_summary.note_teleport(),
+                  "summary: null clock note teleport refused");
+            check(null_summary.messages_sent() == 0,
+                  "summary: null clock sent 0");
+            check(null_summary.messages_received() == 0,
+                  "summary: null clock received 0");
+            check(null_summary.gestures_played() == 0,
+                  "summary: null clock gestures 0");
+            check(null_summary.teleports() == 0,
+                  "summary: null clock teleports 0");
+            check(!null_summary.reset(),
+                  "summary: null clock reset refused");
+            check(null_summary.block(10.0) ==
+                      "session summary: invalid",
+                  "summary: null clock block invalid");
+            check(null_summary.time_line(10.0).empty(),
+                  "summary: null clock time line empty");
+            check(null_summary.messages_line().empty(),
+                  "summary: null clock messages line empty");
+            check(null_summary.gestures_line().empty(),
+                  "summary: null clock gestures line empty");
+            check(null_summary.teleports_line().empty(),
+                  "summary: null clock teleports line empty");
+            check(!null_summary.last_error().empty(),
+                  "summary: null clock sets last_error");
+        }
+
+        // Zero state: a fresh summary over a fresh clock reads
+        // all zeros, in the exact five-line shape.
+        {
+            SessionClock clock;
+            SessionSummary summary(&clock);
+            check(summary.is_valid(), "summary: live clock valid");
+            check(summary.block(0.0) ==
+                      "Session summary\n"
+                      "In-world: 0:00:00 (total 0:00:00)\n"
+                      "Messages: 0 sent, 0 received\n"
+                      "Gestures played: 0\n"
+                      "Teleports: 0",
+                  "summary: zero block exact");
+            check(summary.time_line(0.0) ==
+                      "In-world: 0:00:00 (total 0:00:00)",
+                  "summary: zero time line");
+            check(summary.messages_line() ==
+                      "Messages: 0 sent, 0 received",
+                  "summary: zero messages line");
+            check(summary.gestures_line() == "Gestures played: 0",
+                  "summary: zero gestures line");
+            check(summary.teleports_line() == "Teleports: 0",
+                  "summary: zero teleports line");
+        }
+
+        // Time from a finished session: the elapsed plus the
+        // persisted total, both formatted H:MM:SS.
+        {
+            SessionClock clock;
+            check(clock.set_total_play_s(3600.0),
+                  "summary: time set total runs");
+            check(clock.start(10.0), "summary: time start runs");
+            check(clock.stop(3725.0), "summary: time stop runs");
+            check(clock.last_session_s() == 3715.0,
+                  "summary: time last session 3715 s");
+            SessionSummary summary(&clock);
+            check(summary.time_line(3725.0) ==
+                      "In-world: 1:01:55 (total 2:01:55)",
+                  "summary: time finished session line");
+        }
+
+        // Live time while a session is running: the elapsed
+        // grows with now_s, the total adds on top of it.
+        {
+            SessionClock clock;
+            check(clock.set_total_play_s(3600.0),
+                  "summary: live set total runs");
+            check(clock.start(10.0), "summary: live start runs");
+            SessionSummary summary(&clock);
+            check(summary.time_line(100.0) ==
+                      "In-world: 0:01:30 (total 1:01:30)",
+                  "summary: live running time line");
+        }
+
+        // Messages: sent vs received by from_self.
+        {
+            SessionClock clock;
+            SessionSummary summary(&clock);
+            check(summary.note_message(true),
+                  "summary: note sent runs");
+            check(summary.note_message(true),
+                  "summary: note sent again runs");
+            check(summary.note_message(false),
+                  "summary: note received runs");
+            check(summary.note_message(false),
+                  "summary: note received again runs");
+            check(summary.note_message(false),
+                  "summary: note received third runs");
+            check(summary.messages_sent() == 2,
+                  "summary: sent count 2");
+            check(summary.messages_received() == 3,
+                  "summary: received count 3");
+            check(summary.messages_line() ==
+                      "Messages: 2 sent, 3 received",
+                  "summary: messages line exact");
+        }
+
+        // Gestures: every kind counts once; kInvalid is
+        // refused and counts nothing.
+        {
+            SessionClock clock;
+            SessionSummary summary(&clock);
+            for (GestureKind kind : all_gestures()) {
+                check(summary.note_gesture(kind),
+                      "summary: note gesture runs");
+            }
+            check(summary.gestures_played() == 8,
+                  "summary: all eight gestures counted");
+            check(!summary.note_gesture(GestureKind::kInvalid),
+                  "summary: invalid gesture refused");
+            check(summary.gestures_played() == 8,
+                  "summary: refused gesture counts nothing");
+            check(summary.gestures_line() == "Gestures played: 8",
+                  "summary: gestures line exact");
+        }
+
+        // Teleports: one count per genuine new teleport.
+        {
+            SessionClock clock;
+            SessionSummary summary(&clock);
+            check(summary.note_teleport(),
+                  "summary: note teleport runs");
+            check(summary.note_teleport(),
+                  "summary: note teleport again runs");
+            check(summary.note_teleport(),
+                  "summary: note teleport third runs");
+            check(summary.note_teleport(),
+                  "summary: note teleport fourth runs");
+            check(summary.teleports() == 4,
+                  "summary: teleports count 4");
+            check(summary.teleports_line() == "Teleports: 4",
+                  "summary: teleports line exact");
+        }
+
+        // The full block, all four parts together.
+        {
+            SessionClock clock;
+            check(clock.set_total_play_s(3600.0),
+                  "summary: full set total runs");
+            check(clock.start(10.0), "summary: full start runs");
+            check(clock.stop(3725.0), "summary: full stop runs");
+            SessionSummary summary(&clock);
+            check(summary.note_message(true),
+                  "summary: full note sent runs");
+            check(summary.note_message(true),
+                  "summary: full note sent again runs");
+            check(summary.note_message(false),
+                  "summary: full note received runs");
+            check(summary.note_message(false),
+                  "summary: full note received again runs");
+            check(summary.note_message(false),
+                  "summary: full note received third runs");
+            check(summary.note_gesture(GestureKind::kWave),
+                  "summary: full note wave runs");
+            check(summary.note_gesture(GestureKind::kNod),
+                  "summary: full note nod runs");
+            check(summary.note_teleport(),
+                  "summary: full note teleport runs");
+            check(summary.block(3725.0) ==
+                      "Session summary\n"
+                      "In-world: 1:01:55 (total 2:01:55)\n"
+                      "Messages: 2 sent, 3 received\n"
+                      "Gestures played: 2\n"
+                      "Teleports: 1",
+                  "summary: full block exact");
+        }
+
+        // reset(): the counters zero; the clock is untouched,
+        // so the time line still reads the live session.
+        {
+            SessionClock clock;
+            check(clock.set_total_play_s(3600.0),
+                  "summary: reset set total runs");
+            check(clock.start(10.0), "summary: reset start runs");
+            SessionSummary summary(&clock);
+            check(summary.note_message(true),
+                  "summary: reset note sent runs");
+            check(summary.note_gesture(GestureKind::kWave),
+                  "summary: reset note wave runs");
+            check(summary.note_teleport(),
+                  "summary: reset note teleport runs");
+            check(summary.reset(), "summary: reset runs");
+            check(summary.messages_sent() == 0,
+                  "summary: reset sent 0");
+            check(summary.messages_received() == 0,
+                  "summary: reset received 0");
+            check(summary.gestures_played() == 0,
+                  "summary: reset gestures 0");
+            check(summary.teleports() == 0,
+                  "summary: reset teleports 0");
+            check(summary.messages_line() ==
+                      "Messages: 0 sent, 0 received",
+                  "summary: reset messages line zero");
+            check(summary.time_line(100.0) ==
+                      "In-world: 0:01:30 (total 1:01:30)",
+                  "summary: reset leaves clock alone");
+        }
+
+        // A bad clock on block() / time_line(): refused, the
+        // counters survive it.
+        {
+            SessionClock clock;
+            SessionSummary summary(&clock);
+            check(summary.note_message(true),
+                  "summary: bad clock note sent runs");
+            check(summary.note_message(false),
+                  "summary: bad clock note received runs");
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            check(summary.block(nan).empty(),
+                  "summary: NaN block refused");
+            check(!summary.last_error().empty(),
+                  "summary: NaN block sets last_error");
+            check(summary.block(-1.0).empty(),
+                  "summary: negative block refused");
+            check(summary.time_line(nan).empty(),
+                  "summary: NaN time line refused");
+            check(summary.time_line(-1.0).empty(),
+                  "summary: negative time line refused");
+            check(summary.messages_sent() == 1,
+                  "summary: refused block keeps sent");
+            check(summary.messages_received() == 1,
+                  "summary: refused block keeps received");
+        }
+
+        // The app forwarding, end to end: every ChatLog post,
+        // every GesturePlayer start, and every genuine new
+        // teleport is forwarded to the summary — and history
+        // navigation is not a teleport.
+        {
+            SessionClock clock;
+            check(clock.start(10.0), "summary: e2e start runs");
+            SessionSummary summary(&clock);
+            ChatLog log;
+            check(log.post(make_message("a", "Alice", "hello"),
+                           10.0),
+                  "summary: e2e post Alice runs");
+            check(summary.note_message(false),
+                  "summary: e2e forward Alice runs");
+            check(log.post(make_message("b", "Bob", "hi"), 11.0),
+                  "summary: e2e post Bob runs");
+            check(summary.note_message(false),
+                  "summary: e2e forward Bob runs");
+            check(log.post(make_message("me", "Me", "hey", true),
+                           12.0),
+                  "summary: e2e post self runs");
+            check(summary.note_message(true),
+                  "summary: e2e forward self runs");
+            check(log.post(make_message("c", "Carol", "yo"), 13.0),
+                  "summary: e2e post Carol runs");
+            check(summary.note_message(false),
+                  "summary: e2e forward Carol runs");
+            check(log.post(make_message("me", "Me", "bye", true),
+                           14.0),
+                  "summary: e2e post self again runs");
+            check(summary.note_message(true),
+                  "summary: e2e forward self again runs");
+            GesturePlayer player;
+            check(player.start(GestureKind::kWave, 10.0),
+                  "summary: e2e wave runs");
+            check(summary.note_gesture(GestureKind::kWave),
+                  "summary: e2e forward wave runs");
+            check(player.start(GestureKind::kNod, 12.0),
+                  "summary: e2e nod runs");
+            check(summary.note_gesture(GestureKind::kNod),
+                  "summary: e2e forward nod runs");
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            auto teleport = [&history](AvatarRig* r,
+                                       const double feet[3],
+                                       double yaw) {
+                const double from[3] = {r->feet()[0], r->feet()[1],
+                                        r->feet()[2]};
+                return history.record(from, r->yaw_degrees()) &&
+                       r->reset(feet, yaw);
+            };
+            const double kFar[3] = {10.0, 0.0, 0.0};
+            check(teleport(&rig, kFar, 90.0),
+                  "summary: e2e teleport 1 runs");
+            check(summary.note_teleport(),
+                  "summary: e2e forward teleport 1 runs");
+            const double kFarther[3] = {20.0, 5.0, 0.0};
+            check(teleport(&rig, kFarther, 180.0),
+                  "summary: e2e teleport 2 runs");
+            check(summary.note_teleport(),
+                  "summary: e2e forward teleport 2 runs");
+            check(history.back(), "summary: e2e back runs");
+            check(summary.teleports() == 2,
+                  "summary: back is not a teleport");
+            check(clock.stop(70.0), "summary: e2e stop runs");
+            check(summary.block(70.0) ==
+                      "Session summary\n"
+                      "In-world: 0:01:00 (total 0:01:00)\n"
+                      "Messages: 2 sent, 3 received\n"
+                      "Gestures played: 2\n"
+                      "Teleports: 2",
+                  "summary: e2e block exact");
+        }
+
+        // The count survives the log dropping the message:
+        // a message pruned out of the M4 history is still a
+        // message the session received.
+        {
+            ChatConfig cfg;
+            cfg.retention_s = 30.0;
+            ChatLog log(cfg);
+            SessionClock clock;
+            SessionSummary summary(&clock);
+            check(log.post(make_message("a", "Alice", "hello"),
+                           10.0),
+                  "summary: prune post runs");
+            check(summary.note_message(false),
+                  "summary: prune forward runs");
+            check(log.prune(41.0) == 1,
+                  "summary: prune drops the message");
+            check(log.count() == 0,
+                  "summary: prune log empty");
+            check(summary.messages_received() == 1,
+                  "summary: prune count survives");
+            check(summary.messages_line() ==
+                      "Messages: 0 sent, 1 received",
+                  "summary: prune line exact");
         }
     }
 
