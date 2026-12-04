@@ -68,12 +68,15 @@ on linkpoint-base.
   see docs/M7-TELEPORT.md. Teleport execution waits on
   the core; the panel + target selection is pure shell
   logic.
-- [ ] **M7.6 first-run onboarding in VR** — ToS +
-  comfort defaults as a walkthrough in the headset (the
-  M1 `TosAcceptance` record + the M6 defaults), so a
-  first-time wearer is not stranded at a desktop
-  checkbox. The acceptance record already exists; the
-  walkthrough state machine is the new half.
+- [x] **M7.6 first-run onboarding in VR** (Dec 4, 2026):
+  `OnboardingFlow` — the ToS + comfort defaults as a
+  walkthrough in the headset (Welcome / Terms / Comfort /
+  Done on the M7.1 panel pattern, the M1 `TosAcceptance`
+  record + the M6 defaults, the Terms step skipped when
+  the grid is already accepted, Back retracing the path
+  actually walked, completion persisted as `done=1`) —
+  see docs/M7-ONBOARDING.md. **The M7 queue is now
+  complete.**
 
 ## Not in M7
 

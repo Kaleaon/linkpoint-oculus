@@ -57,6 +57,7 @@ add_library(lpoculus_core STATIC
     src/xr_mirror_status.cpp
     src/xr_logout.cpp
     src/xr_teleport_panel.cpp
+    src/xr_onboarding.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -201,7 +202,13 @@ endif()
 # (landmarks + home on one panel, the M5.5 store wired to
 # the M3 rig through the M7.1 panel pattern — no OpenXR
 # calls, no rendering, no grid traffic; the rig move is
-# local only until the core agent-update path exists).
+# local only until the core agent-update path exists), and
+# the M7 first-run onboarding in VR (a four-step walkthrough
+# — welcome, Terms, comfort defaults, done — on the M7.1
+# panel pattern, the M1 ToS record + the M6 defaults, the
+# Terms step skipped when the grid is already accepted, the
+# completion persisted — no OpenXR calls, no rendering, no
+# grid traffic).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

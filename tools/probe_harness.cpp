@@ -115,6 +115,7 @@
 #include "linkpoint_oculus/xr_teleport_panel.h"
 #include "linkpoint_oculus/xr_session_resume.h"
 #include "linkpoint_oculus/xr_logout.h"
+#include "linkpoint_oculus/xr_onboarding.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
@@ -8541,6 +8542,574 @@ int main(int argc, char** argv) {
             check(!panel.handle_ui_event(click),
                   "teleport: ui click on a hidden panel ignored");
         }
+    }
+
+    // --- M7.6 first-run onboarding in VR ------------------------------
+    {
+        const std::filesystem::path onb_tmp =
+            unique_harness_dir("lpoculus_onboarding_harness");
+        std::filesystem::remove_all(onb_tmp);
+        std::filesystem::create_directories(onb_tmp);
+        const std::string state_file =
+            (onb_tmp / "onboarding_state.txt").string();
+        const std::string tos_file =
+            (onb_tmp / "tos_accepted.txt").string();
+
+        // Names.
+        check(std::string(onboarding_step_name(
+                  OnboardingStep::kWelcome)) == "welcome",
+              "onboarding: step name welcome");
+        check(std::string(onboarding_step_name(
+                  OnboardingStep::kTerms)) == "terms",
+              "onboarding: step name terms");
+        check(std::string(onboarding_step_name(
+                  OnboardingStep::kComfort)) == "comfort",
+              "onboarding: step name comfort");
+        check(std::string(onboarding_step_name(
+                  OnboardingStep::kDone)) == "done",
+              "onboarding: step name done");
+        check(std::string(OnboardingFlow::event_name(
+                  OnboardingEventKind::kStepChanged)) == "step_changed",
+              "onboarding: event name step_changed");
+        check(std::string(OnboardingFlow::event_name(
+                  OnboardingEventKind::kTermsAccepted)) ==
+                  "terms_accepted",
+              "onboarding: event name terms_accepted");
+        check(std::string(OnboardingFlow::event_name(
+                  OnboardingEventKind::kSettingChanged)) ==
+                  "setting_changed",
+              "onboarding: event name setting_changed");
+        check(std::string(OnboardingFlow::event_name(
+                  OnboardingEventKind::kSkipped)) == "skipped",
+              "onboarding: event name skipped");
+        check(std::string(OnboardingFlow::event_name(
+                  OnboardingEventKind::kCompleted)) == "completed",
+              "onboarding: event name completed");
+
+        // Default panel geometry + validity.
+        {
+            TosAcceptance tos(tos_file);
+            ComfortSettings settings;
+            UiPanel def = default_onboarding_panel();
+            check(valid_ui_panel(def),
+                  "onboarding: default panel valid");
+            check(def.id == 0, "onboarding: default panel id 0");
+            check(near3(def.center, 1.5, 0.0, 1.6),
+                  "onboarding: default centre 1.5 m out at 1.6 m");
+            check(near(def.width_m, 0.9),
+                  "onboarding: default width 0.9 m");
+            check(near(def.height_m, 0.2),
+                  "onboarding: default height 0.2 m (Welcome)");
+            OnboardingFlow flow(&tos, &settings, "agni", state_file);
+            check(flow.is_valid(), "onboarding: default flow valid");
+            check(!flow.visible(),
+                  "onboarding: hidden before start");
+            check(flow.step() == OnboardingStep::kWelcome,
+                  "onboarding: starts at Welcome");
+            check(flow.needs_onboarding(),
+                  "onboarding: needed before any run");
+            check(!flow.completed(),
+                  "onboarding: not completed before any run");
+            check(flow.grid_key() == "agni",
+                  "onboarding: grid key kept");
+            check(std::string(flow.terms_url()) == kSlTermsUrl,
+                  "onboarding: agni terms url");
+            check(flow.state_path() == state_file,
+                  "onboarding: state path kept");
+            check(flow.row_count() == 2,
+                  "onboarding: Welcome is two rows");
+            check(flow.row_label(0) == "Continue",
+                  "onboarding: Welcome row 0 label");
+            check(flow.row_label(1) == "Skip onboarding",
+                  "onboarding: Welcome row 1 label");
+            check(flow.row_label(2).empty(),
+                  "onboarding: out-of-range label empty");
+            check(near(flow.panel().height_m, 0.2),
+                  "onboarding: Welcome height 0.2 m");
+            check(!OnboardingFlow::default_onboarding_state_path()
+                       .empty(),
+                  "onboarding: default state path set");
+            check(OnboardingFlow::default_onboarding_state_path()
+                          .find("onboarding_state.txt") !=
+                      std::string::npos,
+                  "onboarding: default state file named");
+        }
+        // Null ToS / null settings / blank grid / invalid panel
+        // refuse.
+        {
+            TosAcceptance tos(tos_file);
+            ComfortSettings settings;
+            OnboardingFlow null_tos(nullptr, &settings, "agni",
+                                    state_file);
+            check(!null_tos.is_valid(),
+                  "onboarding: null tos invalid");
+            check(!null_tos.start(), "onboarding: null tos start refused");
+            check(!null_tos.handle_click(0.5, 0.9),
+                  "onboarding: null tos refuses clicks");
+            OnboardingFlow null_settings(&tos, nullptr, "agni",
+                                         state_file);
+            check(!null_settings.is_valid(),
+                  "onboarding: null settings invalid");
+            check(!null_settings.start(),
+                  "onboarding: null settings start refused");
+            OnboardingFlow blank_grid(&tos, &settings, "",
+                                      state_file);
+            check(!blank_grid.is_valid(),
+                  "onboarding: blank grid invalid");
+            check(!blank_grid.start(),
+                  "onboarding: blank grid start refused");
+            UiPanel bad = default_onboarding_panel(0);
+            bad.width_m = 0.0;
+            OnboardingFlow bad_panel(&tos, &settings, "agni", bad,
+                                     state_file);
+            check(!bad_panel.is_valid(),
+                  "onboarding: bad panel invalid");
+            check(!bad_panel.start(),
+                  "onboarding: bad panel start refused");
+        }
+        // start(): shows the flow at Welcome.
+        {
+            TosAcceptance tos(tos_file);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni", state_file);
+            check(flow.start(), "onboarding: start runs");
+            check(flow.visible(), "onboarding: visible after start");
+            check(flow.step() == OnboardingStep::kWelcome,
+                  "onboarding: start lands on Welcome");
+            check(flow.row_count() == 2,
+                  "onboarding: Welcome rows after start");
+        }
+        // Welcome Continue walks to Terms while the grid's ToS
+        // is not accepted; Back from Terms returns to Welcome.
+        {
+            TosAcceptance tos(tos_file);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni", state_file);
+            check(flow.start(), "onboarding: start for welcome run");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Welcome Continue runs");
+            check(flow.step() == OnboardingStep::kTerms,
+                  "onboarding: Continue reaches Terms");
+            check(flow.events().size() == 1 &&
+                      flow.events()[0].kind ==
+                          OnboardingEventKind::kStepChanged &&
+                      flow.events()[0].name == "terms" &&
+                      near(flow.events()[0].value, 1.0),
+                  "onboarding: Continue emits step_changed to terms");
+            check(flow.row_count() == 2,
+                  "onboarding: Terms is two rows");
+            check(flow.row_label(0) ==
+                      "I accept the Terms of Service",
+                  "onboarding: Terms accept label");
+            check(flow.row_label(1) == "Back",
+                  "onboarding: Terms back label");
+            check(near(flow.panel().height_m, 0.2),
+                  "onboarding: Terms height 0.2 m");
+            check(flow.handle_click(0.5, 0.1),
+                  "onboarding: Terms Back runs");
+            check(flow.step() == OnboardingStep::kWelcome,
+                  "onboarding: Terms Back returns to Welcome");
+            check(flow.events().size() == 1 &&
+                      flow.events()[0].name == "welcome",
+                  "onboarding: Back emits step_changed to welcome");
+        }
+        // Welcome Skip closes without completing; the flow can
+        // start again and still needs onboarding.
+        {
+            TosAcceptance tos(tos_file);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni", state_file);
+            check(flow.start(), "onboarding: start for skip run");
+            check(flow.handle_click(0.5, 0.1),
+                  "onboarding: Skip runs");
+            check(!flow.visible(),
+                  "onboarding: Skip hides the flow");
+            check(flow.events().size() == 1 &&
+                      flow.events()[0].kind ==
+                          OnboardingEventKind::kSkipped,
+                  "onboarding: Skip emits kSkipped");
+            check(flow.needs_onboarding(),
+                  "onboarding: Skip does not complete");
+            check(flow.start(), "onboarding: start again after Skip");
+            check(flow.visible() &&
+                      flow.step() == OnboardingStep::kWelcome,
+                  "onboarding: restart lands on Welcome");
+        }
+        // Terms Accept records the acceptance in the ToS record
+        // and walks on to Comfort; the Comfort rows toggle the
+        // live settings and read them back in their labels.
+        {
+            TosAcceptance tos(tos_file);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni", state_file);
+            check(flow.start(), "onboarding: start for accept run");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Continue to Terms");
+            check(!tos.tos_accepted("agni"),
+                  "onboarding: ToS not accepted before Accept");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Terms Accept runs");
+            check(tos.tos_accepted("agni"),
+                  "onboarding: Accept records the ToS");
+            check(flow.step() == OnboardingStep::kComfort,
+                  "onboarding: Accept reaches Comfort");
+            check(flow.events().size() == 2 &&
+                      flow.events()[0].kind ==
+                          OnboardingEventKind::kTermsAccepted &&
+                      flow.events()[0].name == "agni" &&
+                      near(flow.events()[0].value, 1.0) &&
+                      flow.events()[1].kind ==
+                          OnboardingEventKind::kStepChanged &&
+                      flow.events()[1].name == "comfort",
+                  "onboarding: Accept emits terms_accepted then "
+                  "step_changed");
+            check(flow.row_count() == 5,
+                  "onboarding: Comfort is five rows");
+            check(near(flow.panel().height_m, 0.5),
+                  "onboarding: Comfort height 0.5 m");
+            check(flow.row_label(0) == "Turn mode: snap",
+                  "onboarding: Comfort turn label reads live");
+            check(flow.row_label(1) == "Locomotion: smooth",
+                  "onboarding: Comfort locomotion label reads live");
+            check(flow.row_label(2) == "Posture: standing",
+                  "onboarding: Comfort posture label reads live");
+            check(flow.row_label(3) == "Continue",
+                  "onboarding: Comfort continue label");
+            check(flow.row_label(4) == "Back",
+                  "onboarding: Comfort back label");
+            // Turn toggle: snap -> smooth, forwarded event.
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: turn toggle runs");
+            check(settings.values().turn_mode == TurnMode::kSmooth,
+                  "onboarding: turn toggle flips the live setting");
+            check(flow.row_label(0) == "Turn mode: smooth",
+                  "onboarding: turn label follows the toggle");
+            check(flow.events().size() == 1 &&
+                      flow.events()[0].kind ==
+                          OnboardingEventKind::kSettingChanged &&
+                      flow.events()[0].name == "turn_mode" &&
+                      near(flow.events()[0].value, 1.0),
+                  "onboarding: turn toggle forwards setting_changed");
+            // Locomotion toggle: smooth -> teleport.
+            check(flow.handle_click(0.5, 0.7),
+                  "onboarding: locomotion toggle runs");
+            check(settings.values().locomotion_mode ==
+                      LocomotionMode::kTeleport,
+                  "onboarding: locomotion toggle flips the setting");
+            check(flow.row_label(1) == "Locomotion: teleport",
+                  "onboarding: locomotion label follows the toggle");
+            // Posture toggle: standing -> seated.
+            check(flow.handle_click(0.5, 0.5),
+                  "onboarding: posture toggle runs");
+            check(settings.values().seated,
+                  "onboarding: posture toggle flips the setting");
+            check(flow.row_label(2) == "Posture: seated",
+                  "onboarding: posture label follows the toggle");
+            // Back from Comfort returns to Terms here (the ToS
+            // was accepted through this flow, so Terms is the
+            // previous step — the acceptance is already
+            // recorded, but the step still exists in the path).
+            check(flow.handle_click(0.5, 0.1),
+                  "onboarding: Comfort Back runs");
+            check(flow.step() == OnboardingStep::kTerms,
+                  "onboarding: Comfort Back returns to Terms");
+            // Accept again (already accepted — the record
+            // stays) and Continue on to Done.
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Terms Accept again runs");
+            check(flow.step() == OnboardingStep::kComfort,
+                  "onboarding: second Accept returns to Comfort");
+            check(flow.handle_click(0.5, 0.3),
+                  "onboarding: Comfort Continue runs");
+            check(flow.step() == OnboardingStep::kDone,
+                  "onboarding: Comfort Continue reaches Done");
+            check(flow.row_count() == 1,
+                  "onboarding: Done is one row");
+            check(flow.row_label(0) == "Finish",
+                  "onboarding: Done label");
+            check(near(flow.panel().height_m, 0.1),
+                  "onboarding: Done height 0.1 m");
+        }
+        // Terms is skipped when the grid's ToS is already
+        // accepted, and Back from Comfort then returns to
+        // Welcome.
+        {
+            TosAcceptance tos(tos_file);
+            tos.set_tos_accepted("agni", true);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni", state_file);
+            check(flow.start(), "onboarding: start for skip-terms");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Continue with ToS accepted runs");
+            check(flow.step() == OnboardingStep::kComfort,
+                  "onboarding: accepted ToS skips the Terms step");
+            check(flow.events().size() == 1 &&
+                      flow.events()[0].name == "comfort",
+                  "onboarding: skip emits step_changed to comfort");
+            check(flow.handle_click(0.5, 0.1),
+                  "onboarding: Comfort Back with ToS accepted runs");
+            check(flow.step() == OnboardingStep::kWelcome,
+                  "onboarding: Back skips Terms back to Welcome");
+        }
+        // Done Finish writes the completion record, hides the
+        // flow, and a fresh instance reads it back: completed,
+        // needs_onboarding false, start refused. (A fresh ToS
+        // file: the earlier blocks already accepted agni in
+        // the shared one.)
+        {
+            const std::string finish_tos =
+                (onb_tmp / "finish_tos.txt").string();
+            TosAcceptance tos(finish_tos);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni", state_file);
+            check(flow.start(), "onboarding: start for finish run");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Continue to Terms for finish");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Accept for finish");
+            check(flow.handle_click(0.5, 0.3),
+                  "onboarding: Continue to Done for finish");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Finish runs");
+            check(flow.completed(),
+                  "onboarding: Finish completes the flow");
+            check(!flow.needs_onboarding(),
+                  "onboarding: no longer needed after Finish");
+            check(!flow.visible(),
+                  "onboarding: Finish hides the flow");
+            check(flow.events().size() == 1 &&
+                      flow.events()[0].kind ==
+                          OnboardingEventKind::kCompleted,
+                  "onboarding: Finish emits kCompleted");
+            std::ifstream done_in(state_file);
+            std::string done_line;
+            std::getline(done_in, done_line);
+            check(done_line == "done=1",
+                  "onboarding: completion file holds done=1");
+            OnboardingFlow again(&tos, &settings, "agni", state_file);
+            check(again.is_valid(),
+                  "onboarding: fresh instance valid");
+            check(again.completed(),
+                  "onboarding: fresh instance reads completed");
+            check(!again.needs_onboarding(),
+                  "onboarding: fresh instance needs nothing");
+            check(!again.start(),
+                  "onboarding: start refused when complete");
+        }
+        // Malformed state lines are ignored; only an exact
+        // "done=1" completes.
+        {
+            const std::string bad_file =
+                (onb_tmp / "bad_state.txt").string();
+            {
+                std::ofstream out(bad_file, std::ios::trunc);
+                out << "done\n";
+                out << "done=0\n";
+                out << "=1\n";
+                out << "done =1\n";
+            }
+            TosAcceptance tos(tos_file);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni", bad_file);
+            check(flow.needs_onboarding(),
+                  "onboarding: malformed state stays incomplete");
+            {
+                std::ofstream out(bad_file, std::ios::trunc);
+                out << "junk=1\n";
+                out << "done=1\n";
+            }
+            OnboardingFlow done_flow(&tos, &settings, "agni",
+                                     bad_file);
+            check(done_flow.completed(),
+                  "onboarding: done=1 completes among junk lines");
+        }
+        // row_at on the five-row Comfort step, including the
+        // exact decimal boundary the +1e-9 epsilon covers.
+        // (Fresh files: the finish block completed the shared
+        // state file and accepted agni in its ToS file.)
+        {
+            const std::string row_tos =
+                (onb_tmp / "row_at_tos.txt").string();
+            const std::string row_state =
+                (onb_tmp / "row_at_state.txt").string();
+            TosAcceptance tos(row_tos);
+            tos.set_tos_accepted("agni", true);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni", row_state);
+            check(flow.start(), "onboarding: start for row_at run");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Continue to Comfort for row_at");
+            check(flow.row_at(0.9) == 0, "onboarding: row_at top");
+            check(flow.row_at(1.0) == 0, "onboarding: row_at top edge");
+            check(flow.row_at(0.8) == 1,
+                  "onboarding: row_at 4/5 boundary belongs below");
+            check(flow.row_at(0.7) == 1, "onboarding: row_at second");
+            check(flow.row_at(0.6) == 2,
+                  "onboarding: row_at 3/5 boundary belongs below");
+            check(flow.row_at(0.5) == 2, "onboarding: row_at middle");
+            check(flow.row_at(0.4) == 3,
+                  "onboarding: row_at 2/5 boundary belongs below");
+            check(flow.row_at(0.3) == 3, "onboarding: row_at fourth");
+            check(flow.row_at(0.2) == 4,
+                  "onboarding: row_at 1/5 boundary belongs below");
+            check(flow.row_at(0.1) == 4, "onboarding: row_at bottom");
+            check(flow.row_at(0.0) == 4,
+                  "onboarding: row_at bottom edge");
+            check(flow.row_at(-0.1) == -1, "onboarding: row_at below");
+            check(flow.row_at(1.1) == -1, "onboarding: row_at above");
+            check(flow.row_at(
+                      std::numeric_limits<double>::quiet_NaN()) == -1,
+                  "onboarding: row_at NaN");
+        }
+        // Refusals: a hidden flow, non-finite coordinates, v
+        // outside [0, 1] — the settings and the ToS record are
+        // left alone. (Fresh files: the shared ones already
+        // carry an acceptance and a completion.)
+        {
+            const std::string ref_tos =
+                (onb_tmp / "refusals_tos.txt").string();
+            const std::string ref_state =
+                (onb_tmp / "refusals_state.txt").string();
+            TosAcceptance tos(ref_tos);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni", ref_state);
+            check(!flow.handle_click(0.5, 0.9),
+                  "onboarding: hidden flow refuses clicks");
+            check(flow.start(), "onboarding: start for refusals");
+            check(!flow.handle_click(
+                      std::numeric_limits<double>::quiet_NaN(), 0.9),
+                  "onboarding: NaN u refused");
+            check(!flow.handle_click(
+                      0.5, std::numeric_limits<double>::quiet_NaN()),
+                  "onboarding: NaN v refused");
+            check(!flow.handle_click(0.5, -0.1),
+                  "onboarding: v below the panel refused");
+            check(!flow.handle_click(0.5, 1.1),
+                  "onboarding: v above the panel refused");
+            check(settings.values().turn_mode == TurnMode::kSnap,
+                  "onboarding: refused clicks leave settings alone");
+            check(!tos.tos_accepted("agni"),
+                  "onboarding: refused clicks leave the ToS alone");
+            check(flow.events().empty(),
+                  "onboarding: refused clicks emit no events");
+        }
+        // The UiPointer wiring: only a click on this panel's id
+        // applies, and only while it is visible. (Fresh files:
+        // the shared state file is completed by now.)
+        {
+            const std::string ui_tos =
+                (onb_tmp / "uievent_tos.txt").string();
+            const std::string ui_state =
+                (onb_tmp / "uievent_state.txt").string();
+            TosAcceptance tos(ui_tos);
+            ComfortSettings settings;
+            UiPanel panel_geom = default_onboarding_panel(11);
+            OnboardingFlow flow(&tos, &settings, "agni", panel_geom,
+                                ui_state);
+            check(flow.start(), "onboarding: start for ui-event run");
+            UiEvent other_panel{UiEventKind::kClick, 99, 0.5, 0.9};
+            check(!flow.handle_ui_event(other_panel),
+                  "onboarding: click on another panel ignored");
+            UiEvent hover{UiEventKind::kHoverEnter, 11, 0.5, 0.9};
+            check(!flow.handle_ui_event(hover),
+                  "onboarding: hover is not a click");
+            UiEvent click{UiEventKind::kClick, 11, 0.5, 0.9};
+            check(flow.handle_ui_event(click),
+                  "onboarding: ui click on Continue runs");
+            check(flow.step() == OnboardingStep::kTerms,
+                  "onboarding: ui click reaches Terms");
+            flow.set_visible(false);
+            check(!flow.handle_ui_event(click),
+                  "onboarding: ui click on a hidden flow ignored");
+        }
+        // refresh(): the ToS accepted elsewhere while the flow
+        // sat on Terms advances it to Comfort, and the height
+        // follows the step. (Fresh files: the shared ones are
+        // spent.)
+        {
+            const std::string ref_tos =
+                (onb_tmp / "refresh_tos.txt").string();
+            const std::string ref_state =
+                (onb_tmp / "refresh_state.txt").string();
+            TosAcceptance tos(ref_tos);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni", ref_state);
+            check(flow.start(), "onboarding: start for refresh run");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Continue to Terms for refresh");
+            check(near(flow.panel().height_m, 0.2),
+                  "onboarding: Terms height before refresh");
+            tos.set_tos_accepted("agni", true);
+            flow.refresh();
+            check(flow.step() == OnboardingStep::kComfort,
+                  "onboarding: refresh advances off accepted Terms");
+            check(near(flow.panel().height_m, 0.5),
+                  "onboarding: refresh grows the height to Comfort");
+            check(flow.row_count() == 5,
+                  "onboarding: refresh row count follows the step");
+        }
+        // set_grid_key: blank refused, a new grid restarts at
+        // Welcome and the Terms step reappears for it; the
+        // completion record is per-app, not per-grid.
+        // (Fresh files: the shared ones are spent.)
+        {
+            const std::string grid_tos =
+                (onb_tmp / "grid_tos.txt").string();
+            const std::string grid_state =
+                (onb_tmp / "grid_state.txt").string();
+            TosAcceptance tos(grid_tos);
+            tos.set_tos_accepted("agni", true);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni", grid_state);
+            check(flow.start(), "onboarding: start for grid run");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Continue to Comfort for grid");
+            check(!flow.set_grid_key(""),
+                  "onboarding: blank grid refused");
+            check(flow.grid_key() == "agni",
+                  "onboarding: refused grid change leaves the grid");
+            check(flow.set_grid_key("aditi"),
+                  "onboarding: grid change runs");
+            check(flow.step() == OnboardingStep::kWelcome,
+                  "onboarding: grid change restarts at Welcome");
+            check(flow.row_count() == 2,
+                  "onboarding: Welcome rows after grid change");
+            check(std::string(flow.terms_url()) == kSlTermsUrl,
+                  "onboarding: aditi terms url");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: Continue on the new grid runs");
+            check(flow.step() == OnboardingStep::kTerms,
+                  "onboarding: Terms reappears for the new grid");
+            check(flow.set_grid_key("osgrid"),
+                  "onboarding: second grid change runs");
+            check(std::string(flow.terms_url()).empty(),
+                  "onboarding: osgrid has no terms url");
+        }
+        // In-memory mode: finishing works, nothing is written,
+        // and a fresh instance starts incomplete again.
+        // (Fresh ToS file: the shared one already accepted agni.)
+        {
+            const std::string mem_tos =
+                (onb_tmp / "mem_tos.txt").string();
+            TosAcceptance tos(mem_tos);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni");
+            check(flow.start(), "onboarding: in-memory start runs");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: in-memory Continue to Terms");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: in-memory Accept runs");
+            check(flow.handle_click(0.5, 0.3),
+                  "onboarding: in-memory Continue to Done");
+            check(flow.handle_click(0.5, 0.9),
+                  "onboarding: in-memory Finish runs");
+            check(flow.completed() && !flow.needs_onboarding(),
+                  "onboarding: in-memory flow completes");
+            OnboardingFlow fresh(&tos, &settings, "agni");
+            check(fresh.needs_onboarding(),
+                  "onboarding: in-memory completion does not persist");
+        }
+        std::filesystem::remove_all(onb_tmp);
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
