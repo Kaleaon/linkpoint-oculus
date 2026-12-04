@@ -50,6 +50,7 @@ add_library(lpoculus_core STATIC
     src/xr_recenter.cpp
     src/xr_boundary.cpp
     src/xr_keyboard.cpp
+    src/xr_idle.cpp
     src/xr_settings.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
@@ -167,7 +168,11 @@ endif()
 # in-VR text entry (fixed 5-row key map, one-shot shift,
 # edit buffer with a cap, submit / dismiss, posting the
 # draft to the chat log as a local echo — no OpenXR calls,
-# no grid traffic, no rendering).
+# no grid traffic, no rendering), and the M6 idle /
+# auto-away (idle timer from the last controller input,
+# away after a configurable threshold, auto-away clears
+# on the next input, backwards clock refused — no
+# OpenXR calls, no grid traffic, no rendering).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

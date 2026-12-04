@@ -62,12 +62,16 @@ needs the grid waits on linkpoint-base.
   state machine. The Filament leg drawing the keyboard is
   Windows-gated; what the panel looks like is Joe's call
   when work reaches it.
-- [ ] **M6.7 idle / auto-away**: idle timer from the last
-  controller input, away state after a configurable
-  threshold (default 10 minutes), auto-away clears on the
-  next input. Logic half: timer + state only — whether
-  away is reported to the grid waits on the `lp_*`
-  presence surface (base-gated, follow-up).
+- [x] **M6.7 idle / auto-away** (Dec 4, 2026):
+  `IdleTracker` — idle timer from the last controller
+  input, away after a configurable threshold (default 10
+  minutes, settable 30–3600 s, exclusive boundary),
+  auto-away clears on the next input, backwards clock
+  refused, reset + status line for the mirror window —
+  see docs/M6-IDLE.md. Logic half: timer + state only —
+  whether away is reported to the grid waits on the `lp_*`
+  presence surface (base-gated, follow-up). **The M6 queue
+  is now complete.**
 
 ## Not in M6
 

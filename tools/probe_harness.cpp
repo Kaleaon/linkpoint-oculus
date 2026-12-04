@@ -68,6 +68,11 @@
 //     with a cap, submit / dismiss, posting the draft to
 //     the chat log as a local echo — no OpenXR calls, no
 //     grid traffic, no rendering).
+//   * the M6 idle / auto-away follows the idle rules
+//     (idle timer from the last controller input, away
+//     after a configurable threshold, auto-away clears on
+//     the next input, backwards clock refused — no OpenXR
+//     calls, no grid traffic, no rendering).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -107,6 +112,7 @@
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_recenter.h"
 #include "linkpoint_oculus/xr_frame_timing.h"
+#include "linkpoint_oculus/xr_idle.h"
 #include "linkpoint_oculus/xr_rig.h"
 #include "linkpoint_oculus/xr_chat.h"
 #include "linkpoint_oculus/xr_gizmo.h"
@@ -6593,6 +6599,346 @@ int main(int argc, char** argv) {
                   "keyboard: over-cap refusal keeps the draft");
             check(log.count() == 2,
                   "keyboard: over-cap refusal keeps the log");
+        }
+    }
+
+    // --- M6.7 idle / auto-away -----------------------------------------
+    {
+        // Config: default 600 s, valid [30, 3600].
+        {
+            IdleConfig def;
+            check(def.away_after_s == 600.0,
+                  "idle: default threshold 600 s");
+            check(valid_idle_config(def), "idle: default config valid");
+            IdleConfig low;
+            low.away_after_s = 30.0;
+            check(valid_idle_config(low), "idle: 30 s valid");
+            IdleConfig high;
+            high.away_after_s = 3600.0;
+            check(valid_idle_config(high), "idle: 3600 s valid");
+            IdleConfig under;
+            under.away_after_s = 29.999;
+            check(!valid_idle_config(under), "idle: 29.999 s invalid");
+            IdleConfig over;
+            over.away_after_s = 3600.001;
+            check(!valid_idle_config(over), "idle: 3600.001 s invalid");
+            IdleConfig nan_cfg;
+            nan_cfg.away_after_s =
+                std::numeric_limits<double>::quiet_NaN();
+            check(!valid_idle_config(nan_cfg),
+                  "idle: NaN threshold invalid");
+            IdleConfig inf_cfg;
+            inf_cfg.away_after_s =
+                std::numeric_limits<double>::infinity();
+            check(!valid_idle_config(inf_cfg),
+                  "idle: infinite threshold invalid");
+            check(std::string(IdleTracker::state_name(
+                      IdleState::kActive)) == "active",
+                  "idle: state name active");
+            check(std::string(IdleTracker::state_name(
+                      IdleState::kAway)) == "away",
+                  "idle: state name away");
+            check(std::string(IdleTracker::event_name(
+                      IdleEventKind::kWentAway)) == "went_away",
+                  "idle: event name went_away");
+            check(std::string(IdleTracker::event_name(
+                      IdleEventKind::kReturned)) == "returned",
+                  "idle: event name returned");
+            check(std::string(IdleTracker::event_name(
+                      IdleEventKind::kReset)) == "reset",
+                  "idle: event name reset");
+        }
+
+        // Initial state, activity, and the exclusive away
+        // boundary.
+        {
+            IdleConfig cfg;
+            cfg.away_after_s = 60.0;
+            IdleTracker tracker(cfg);
+            check(tracker.state() == IdleState::kActive,
+                  "idle: starts active");
+            check(!tracker.is_away(), "idle: starts not away");
+            check(tracker.last_activity_s() == 0.0,
+                  "idle: last activity 0.0 at start");
+            check(tracker.last_seen_s() == 0.0,
+                  "idle: last seen 0.0 at start");
+            check(tracker.activity_count() == 0,
+                  "idle: no activity yet");
+            check(tracker.update_count() == 0,
+                  "idle: no updates yet");
+            check(tracker.away_count() == 0,
+                  "idle: never away yet");
+            check(tracker.idle_seconds(0.0) == 0.0,
+                  "idle: 0 s idle at 0.0");
+            check(tracker.status_line(0.0) == "active, idle 0 s",
+                  "idle: status at start");
+            check(tracker.events().empty(),
+                  "idle: no events at start");
+
+            // Activity at 10.0: last activity moves, no event
+            // while active.
+            check(tracker.note_activity(10.0),
+                  "idle: activity at 10.0 lands");
+            check(tracker.last_activity_s() == 10.0,
+                  "idle: last activity 10.0");
+            check(tracker.last_seen_s() == 10.0,
+                  "idle: last seen 10.0");
+            check(tracker.activity_count() == 1,
+                  "idle: one activity noted");
+            check(tracker.events().empty(),
+                  "idle: activity while active is silent");
+            check(tracker.idle_seconds(10.0) == 0.0,
+                  "idle: 0 s idle at the activity");
+            check(tracker.idle_seconds(40.0) == 30.0,
+                  "idle: 30 s idle at 40.0");
+            check(tracker.status_line(40.0) == "active, idle 30 s",
+                  "idle: status at 40.0");
+
+            // Exactly at the threshold: still active (the
+            // boundary is exclusive).
+            check(tracker.update(70.0),
+                  "idle: update at 70.0 lands");
+            check(!tracker.is_away(),
+                  "idle: exactly at threshold stays active");
+            check(tracker.events().empty(),
+                  "idle: no event at the threshold");
+            check(tracker.update_count() == 1,
+                  "idle: one update landed");
+            // Just past it: away, one kWentAway carrying the
+            // idle seconds.
+            check(tracker.update(70.001),
+                  "idle: update at 70.001 lands");
+            check(tracker.is_away(),
+                  "idle: past threshold goes away");
+            check(tracker.away_count() == 1, "idle: away once");
+            check(tracker.events().size() == 1,
+                  "idle: going away emits one event");
+            check(tracker.events()[0].kind ==
+                      IdleEventKind::kWentAway,
+                  "idle: away event is kWentAway");
+            check(near(tracker.events()[0].idle_s, 60.001),
+                  "idle: away event carries 60.001 s");
+            check(tracker.status_line(70.001) == "away, idle 60 s",
+                  "idle: away status truncates to whole seconds");
+            // Further updates while away: silent, no
+            // duplicate event.
+            check(tracker.update(100.0),
+                  "idle: update while away lands");
+            check(tracker.is_away(), "idle: stays away");
+            check(tracker.away_count() == 1,
+                  "idle: still away once");
+            check(tracker.events().empty(),
+                  "idle: update while away is silent");
+            check(tracker.idle_seconds(100.0) == 90.0,
+                  "idle: 90 s idle at 100.0");
+
+            // Activity while away: back to active, one
+            // kReturned carrying the ended idle time.
+            check(tracker.note_activity(120.0),
+                  "idle: activity at 120.0 lands");
+            check(!tracker.is_away(),
+                  "idle: activity returns to active");
+            check(tracker.events().size() == 1,
+                  "idle: return emits one event");
+            check(tracker.events()[0].kind ==
+                      IdleEventKind::kReturned,
+                  "idle: return event is kReturned");
+            check(near(tracker.events()[0].idle_s, 110.0),
+                  "idle: return event carries 110 s");
+            check(tracker.activity_count() == 2,
+                  "idle: two activities noted");
+            check(tracker.status_line(120.0) == "active, idle 0 s",
+                  "idle: status after return");
+
+            // A second away cycle counts again.
+            check(tracker.update(180.001),
+                  "idle: update at 180.001 lands");
+            check(tracker.is_away(), "idle: second away cycle");
+            check(tracker.away_count() == 2, "idle: away twice");
+        }
+
+        // Backwards / invalid clock refusals leave the state
+        // untouched.
+        {
+            IdleConfig cfg;
+            cfg.away_after_s = 60.0;
+            IdleTracker tracker(cfg);
+            check(tracker.note_activity(50.0),
+                  "idle: activity at 50.0 lands");
+            check(!tracker.note_activity(49.999),
+                  "idle: backwards activity refused");
+            check(tracker.last_activity_s() == 50.0,
+                  "idle: backwards refusal keeps last activity");
+            check(tracker.last_seen_s() == 50.0,
+                  "idle: backwards refusal keeps last seen");
+            check(!tracker.last_error().empty(),
+                  "idle: backwards activity sets an error");
+            check(tracker.events().empty(),
+                  "idle: refused activity emits no event");
+            check(!tracker.update(49.999),
+                  "idle: backwards update refused");
+            check(tracker.update_count() == 0,
+                  "idle: refused update not counted");
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            check(!tracker.note_activity(nan),
+                  "idle: NaN activity refused");
+            check(!tracker.update(nan), "idle: NaN update refused");
+            check(!tracker.note_activity(-1.0),
+                  "idle: negative activity refused");
+            check(!tracker.update(-1.0),
+                  "idle: negative update refused");
+            check(tracker.last_activity_s() == 50.0,
+                  "idle: refusals keep last activity");
+            check(tracker.update(200.0),
+                  "idle: update at 200.0 lands");
+            check(tracker.is_away(),
+                  "idle: away after the refusals");
+            check(!tracker.note_activity(150.0),
+                  "idle: activity before last seen refused");
+            check(tracker.is_away(),
+                  "idle: refusal while away keeps away");
+        }
+
+        // Threshold setter: valid change, invalid refused,
+        // applies on the next update, not at the setter.
+        {
+            IdleConfig cfg;
+            cfg.away_after_s = 600.0;
+            IdleTracker tracker(cfg);
+            check(tracker.note_activity(0.0),
+                  "idle: activity at 0.0 lands");
+            check(tracker.set_away_after_s(30.0),
+                  "idle: threshold 30 s lands");
+            check(tracker.config().away_after_s == 30.0,
+                  "idle: threshold is 30 s");
+            check(!tracker.set_away_after_s(29.0),
+                  "idle: threshold 29 s refused");
+            check(tracker.config().away_after_s == 30.0,
+                  "idle: refused setter keeps 30 s");
+            check(!tracker.set_away_after_s(3601.0),
+                  "idle: threshold 3601 s refused");
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            check(!tracker.set_away_after_s(nan),
+                  "idle: NaN threshold refused");
+            // Idle 100 s is already past the new 30 s
+            // threshold, but the setter does not transition —
+            // the next update does.
+            check(!tracker.is_away(),
+                  "idle: setter alone does not go away");
+            check(tracker.update(100.0),
+                  "idle: update at 100.0 lands");
+            check(tracker.is_away(),
+                  "idle: next update goes away at 30 s");
+            check(near(tracker.events()[0].idle_s, 100.0),
+                  "idle: away event carries 100 s");
+        }
+
+        // Reset: back to active at the given time, counts
+        // cleared.
+        {
+            IdleConfig cfg;
+            cfg.away_after_s = 60.0;
+            IdleTracker tracker(cfg);
+            check(tracker.note_activity(10.0),
+                  "idle: activity at 10.0 lands");
+            check(tracker.update(100.0),
+                  "idle: update at 100.0 lands");
+            check(tracker.is_away(), "idle: away before reset");
+            check(tracker.reset(200.0),
+                  "idle: reset at 200.0 lands");
+            check(!tracker.is_away(),
+                  "idle: reset returns to active");
+            check(tracker.last_activity_s() == 200.0,
+                  "idle: reset sets last activity");
+            check(tracker.last_seen_s() == 200.0,
+                  "idle: reset sets last seen");
+            check(tracker.activity_count() == 0,
+                  "idle: reset clears activity count");
+            check(tracker.update_count() == 0,
+                  "idle: reset clears update count");
+            check(tracker.away_count() == 0,
+                  "idle: reset clears away count");
+            check(tracker.events().size() == 1,
+                  "idle: reset emits one event");
+            check(tracker.events()[0].kind == IdleEventKind::kReset,
+                  "idle: reset event is kReset");
+            check(tracker.events()[0].idle_s == 0.0,
+                  "idle: reset event carries 0 s");
+            check(tracker.status_line(200.0) == "active, idle 0 s",
+                  "idle: status after reset");
+            check(!tracker.reset(199.0),
+                  "idle: backwards reset refused");
+            check(tracker.last_activity_s() == 200.0,
+                  "idle: refused reset keeps last activity");
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            check(!tracker.reset(nan), "idle: NaN reset refused");
+            check(tracker.update(259.0),
+                  "idle: update at 259.0 lands");
+            check(!tracker.is_away(),
+                  "idle: 59 s after reset stays active");
+            check(tracker.update(260.001),
+                  "idle: update at 260.001 lands");
+            check(tracker.is_away(),
+                  "idle: 60.001 s after reset goes away");
+        }
+
+        // idle_seconds() / status_line() never invent idle
+        // time.
+        {
+            IdleTracker tracker;
+            check(tracker.note_activity(100.0),
+                  "idle: activity at 100.0 lands");
+            check(tracker.idle_seconds(50.0) == 0.0,
+                  "idle: earlier time reads 0 s idle");
+            check(tracker.idle_seconds(
+                      std::numeric_limits<double>::quiet_NaN()) == 0.0,
+                  "idle: NaN time reads 0 s idle");
+            check(tracker.status_line(50.0) == "active, idle 0 s",
+                  "idle: earlier time status reads 0 s");
+            check(tracker.status_line(
+                      std::numeric_limits<double>::infinity()) ==
+                          "active, idle 0 s",
+                  "idle: infinite time status reads 0 s");
+        }
+
+        // A bad config refuses every mutating call until a
+        // valid threshold repairs it.
+        {
+            IdleConfig bad;
+            bad.away_after_s = 5.0;
+            IdleTracker tracker(bad);
+            check(!tracker.note_activity(10.0),
+                  "idle: bad config refuses activity");
+            check(!tracker.update(10.0),
+                  "idle: bad config refuses update");
+            check(!tracker.reset(10.0),
+                  "idle: bad config refuses reset");
+            check(tracker.last_activity_s() == 0.0,
+                  "idle: bad config keeps last activity 0.0");
+            check(tracker.state() == IdleState::kActive,
+                  "idle: bad config keeps active");
+            check(tracker.set_away_after_s(600.0),
+                  "idle: valid threshold repairs the config");
+            check(tracker.note_activity(10.0),
+                  "idle: activity lands after repair");
+            check(tracker.last_activity_s() == 10.0,
+                  "idle: last activity 10.0 after repair");
+        }
+
+        // A fresh tracker with no activity goes away on
+        // schedule — idle since 0.0, honestly.
+        {
+            IdleTracker tracker;
+            check(tracker.update(599.0),
+                  "idle: update at 599.0 lands");
+            check(!tracker.is_away(),
+                  "idle: no activity, 599 s stays active");
+            check(tracker.update(600.001),
+                  "idle: update at 600.001 lands");
+            check(tracker.is_away(),
+                  "idle: no activity, past 600 s goes away");
+            check(near(tracker.events()[0].idle_s, 600.001),
+                  "idle: away event carries 600.001 s");
         }
     }
 
