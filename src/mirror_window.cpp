@@ -12,8 +12,10 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "linkpoint_oculus/diagnostics.h"
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/mirror_window.h"
 
@@ -25,6 +27,8 @@ constexpr int kIdPassword = 102;
 constexpr int kIdGrid = 103;
 constexpr int kIdLogin = 104;
 constexpr int kIdProbe = 105;
+constexpr int kIdReport = 106;
+constexpr int kIdAutoSend = 107;
 
 // Posted by the LoginController callback (worker thread) when a
 // login finishes; lparam owns a heap LoginOutcome, freed by the
@@ -34,13 +38,51 @@ constexpr UINT kMsgLoginDone = WM_APP + 1;
 
 std::string g_probe_summary;
 std::string g_base_summary;
+std::string g_report_dir;
+std::string g_grid_key;
 HWND g_hwnd = nullptr;
 HWND g_status = nullptr;
 HWND g_username = nullptr;
 HWND g_password = nullptr;
 HWND g_grid = nullptr;
 HWND g_login_button = nullptr;
+HWND g_auto_send = nullptr;
 LoginController* g_login = nullptr;  // owned by run_mirror_window
+DiagnosticsReporter* g_reporter = nullptr;  // owned by wWinMain/main
+
+void set_status(const std::string& text);  // defined below, used here
+
+// Flushes the report queue on a background thread and deletes the
+// files of the reports the endpoint accepted. Never called on the
+// UI thread's message path directly — always via std::thread.
+void flush_reports_async() {
+    if (!g_reporter) return;
+    DiagnosticsReporter* reporter = g_reporter;
+    const std::string dir = g_report_dir;
+    std::thread([reporter, dir] {
+        const std::vector<std::string> sent = reporter->flush();
+        for (const std::string& id : sent) remove_report(dir, id);
+    }).detach();
+}
+
+void on_report_clicked() {
+    if (!g_reporter) {
+        set_status("Diagnostics are not initialised in this build.");
+        return;
+    }
+    const std::string id = g_reporter->capture(
+        BugReportKind::kManual, "Manual bug report from the mirror window");
+    if (id.empty()) {
+        set_status("Bug reports are turned off — tick \"Send bug reports "
+                   "automatically\" to send one.");
+        return;
+    }
+    const std::string json = g_reporter->report_json(id);
+    if (!json.empty()) save_report(g_report_dir, id, json);
+    LpLog::i("diagnostics", "manual bug report queued (" + id + ")");
+    set_status("Bug report queued (" + id + ") — sending in the background.");
+    flush_reports_async();
+}
 
 std::wstring widen(const std::string& s) {
     if (s.empty()) return L"";
@@ -112,6 +154,10 @@ void on_login_clicked() {
             : kGridAgni;
     const std::string grid_url =
         std::string(grid_key) == kGridLocal ? "http://127.0.0.1:9000/" : "";
+    g_grid_key = grid_key;
+    // The username and grid go to the log; the password never does.
+    LpLog::i("login", "Login started for " + username + " on grid " +
+                          grid_key);
 
     LpLoginRequest req{};
     req.grid_key = grid_key;
@@ -165,10 +211,24 @@ void on_login_done(LoginOutcome* outcome) {
                    std::to_string(owned->result.region_x) + "," +
                    std::to_string(owned->result.region_y) +
                    " — VR session starts in M2.");
+        LpLog::i("login", "Login succeeded — region " +
+                              std::to_string(owned->result.region_x) + "," +
+                              std::to_string(owned->result.region_y));
+        if (g_reporter) {
+            // Report context is shell-curated and credential-free:
+            // grid + region only. Then flush: a crashed run's queue
+            // goes out right after login (spec duty 3).
+            g_reporter->set_context("grid", g_grid_key);
+            g_reporter->set_context(
+                "region", std::to_string(owned->result.region_x) + "," +
+                              std::to_string(owned->result.region_y));
+            flush_reports_async();
+        }
     } else {
         set_status("Login failed: " + owned->error + " (" +
                    owned->error_code +
                    ") — check the username, password, and grid.");
+        LpLog::w("login", "Login failed (" + owned->error_code + ")");
     }
 }
 
@@ -201,10 +261,20 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                             100, 134, 260, 28, kIdLogin);
             add_control(hwnd, L"BUTTON", L"Re-check headset", 0, 372, 134, 140,
                         28, kIdProbe);
+            add_control(hwnd, L"BUTTON", L"Send bug report now", 0, 372, 168,
+                        140, 28, kIdReport);
+            g_auto_send = add_control(hwnd, L"BUTTON",
+                                      L"Send bug reports automatically",
+                                      BS_AUTOCHECKBOX, 16, 212, 260, 20,
+                                      kIdAutoSend);
+            // Default ON (Joe's order); in-memory for M1 — persisting
+            // the toggle across runs is a follow-up, see
+            // docs/M1-DIAGNOSTICS.md.
+            SendMessageW(g_auto_send, BM_SETCHECK, BST_CHECKED, 0);
             g_status = add_control(hwnd, L"STATIC",
                                    widen(g_probe_summary + "\n" + g_base_summary)
                                        .c_str(),
-                                   0, 16, 176, 496, 60, 0);
+                                   0, 16, 240, 496, 60, 0);
             return 0;
         }
         case WM_COMMAND:
@@ -214,6 +284,21 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             }
             if (LOWORD(wparam) == kIdProbe) {
                 set_status(g_probe_summary + "\n" + g_base_summary);
+                return 0;
+            }
+            if (LOWORD(wparam) == kIdReport) {
+                on_report_clicked();
+                return 0;
+            }
+            if (LOWORD(wparam) == kIdAutoSend &&
+                HIWORD(wparam) == BN_CLICKED && g_reporter) {
+                const bool checked =
+                    SendMessageW(g_auto_send, BM_GETCHECK, 0, 0) ==
+                    BST_CHECKED;
+                g_reporter->set_enabled(checked);
+                LpLog::i("diagnostics",
+                         std::string("automatic bug reports ") +
+                             (checked ? "enabled" : "disabled"));
                 return 0;
             }
             break;
@@ -232,10 +317,13 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
 
 }  // namespace
 
-int run_mirror_window(BaseBridge& base, const std::string& probe_summary,
+int run_mirror_window(BaseBridge& base, DiagnosticsReporter* reporter,
+                      const std::string& probe_summary,
                       const std::string& base_summary) {
     g_probe_summary = probe_summary;
     g_base_summary = base_summary;
+    g_reporter = reporter;
+    g_report_dir = default_report_dir();
     LoginController login(base);
     g_login = &login;
     WNDCLASSW wc = {};
@@ -247,7 +335,7 @@ int run_mirror_window(BaseBridge& base, const std::string& probe_summary,
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName,
                                 L"Linkpoint Oculus — Mirror",
                                 WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                                CW_USEDEFAULT, 540, 300, nullptr, nullptr,
+                                CW_USEDEFAULT, 540, 340, nullptr, nullptr,
                                 wc.hInstance, nullptr);
     if (!hwnd) return 1;
     ShowWindow(hwnd, SW_SHOW);

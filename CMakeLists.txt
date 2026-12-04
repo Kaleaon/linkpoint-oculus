@@ -35,6 +35,7 @@ add_library(lpoculus_core STATIC
     src/xr_probe.cpp
     src/xr_session.cpp
     src/base_bridge.cpp
+    src/diagnostics.cpp
     src/login_controller.cpp)
 target_include_directories(lpoculus_core PUBLIC include)
 if(LPOCULUS_HAVE_OPENXR)
@@ -55,8 +56,9 @@ endif()
 if(WIN32)
     add_executable(linkpoint-oculus WIN32
         src/main.cpp
-        src/mirror_window.cpp)
-    target_link_libraries(linkpoint-oculus PRIVATE lpoculus_core)
+        src/mirror_window.cpp
+        src/http_winhttp.cpp)
+    target_link_libraries(linkpoint-oculus PRIVATE lpoculus_core winhttp)
     if(LINKPOINT_BASE_DIR)
         add_custom_command(TARGET linkpoint-oculus POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -76,8 +78,10 @@ endif()
 # --- M1 probe harness -------------------------------------------------------
 # Platform-independent logic/link check: XR math vs the base seam's
 # test vectors, the session graph, probe honesty, bridge honesty,
-# and the worker-thread login controller (against the mock base
-# library below — no grid, no network, no sockets).
+# the worker-thread login controller (against the mock base
+# library below — no grid, no network, no sockets), and the
+# diagnostics module (buffer/redactor/reporter/queue/crash marker
+# against a fake HTTP post — no network).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

@@ -1,16 +1,28 @@
 // main.cpp — linkpoint-oculus entry point (M1 skeleton).
 //
 // Startup order (never crash, always tell the truth on the mirror):
-//   1. Probe for an OpenXR runtime / headset (xr_probe).
-//   2. Try to load the linkpoint-base DLL (base_bridge) — absence is
+//   1. Diagnostics first: log file + crash handlers + restore the
+//      previous run's queued reports and crash marker, flush at
+//      launch. A crash in step 2 or 3 must still leave evidence.
+//   2. Probe for an OpenXR runtime / headset (xr_probe).
+//   3. Try to load the linkpoint-base DLL (base_bridge) — absence is
 //      reported, not hidden.
-//   3. Open the desktop mirror window with both results in the
+//   4. Open the desktop mirror window with both results in the
 //      status area. On non-Windows builds (the Linux harness) the
 //      same two results are printed to stdout instead.
+//
+// Diagnostics transport: on Windows the reporter POSTs through
+// WinHTTP (src/http_winhttp.cpp); on the Linux console build there
+// is no HTTP client, so flush keeps reports queued on-device —
+// capture + queue work, delivery starts when the ingest endpoint
+// is live and the Windows leg runs.
 #include <cstdio>
+#include <memory>
 #include <string>
+#include <thread>
 
 #include "linkpoint_oculus/base_bridge.h"
+#include "linkpoint_oculus/diagnostics.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_session.h"
 
@@ -21,6 +33,8 @@
 #endif
 
 namespace {
+
+constexpr const char* kAppVersion = "0.1.0";
 
 std::string probe_summary(const lpoculus::ProbeResult& probe,
                           const lpoculus::XrSession& session) {
@@ -42,27 +56,92 @@ std::string base_summary(const lpoculus::BaseBridge& base) {
            ") — login is unavailable in this build.";
 }
 
+// Flushes the report queue and deletes the files of the reports
+// that were accepted (2xx). Runs on a background thread at launch
+// and after login, never on the UI thread or the crash path.
+void flush_and_prune(const std::string& report_dir,
+                     lpoculus::DiagnosticsReporter* reporter) {
+    if (!reporter) return;
+    const std::vector<std::string> sent = reporter->flush();
+    for (const std::string& id : sent) lpoculus::remove_report(report_dir, id);
+    if (!sent.empty())
+        lpoculus::LpLog::i("diagnostics", "sent " +
+                           std::to_string(sent.size()) + " queued report(s)");
+}
+
+// Diagnostics setup shared by both entries: log file, crash
+// handlers, restore of the previous run's queue + crash marker.
+// Returns the reporter (never null) and the report dir.
+std::unique_ptr<lpoculus::DiagnosticsReporter> init_diagnostics(
+    std::string* report_dir_out) {
+    const std::string report_dir = lpoculus::default_report_dir();
+    const std::string log_file = lpoculus::default_log_file();
+    *report_dir_out = report_dir;
+    lpoculus::ensure_report_dir(report_dir);
+    lpoculus::LpLog::set_log_file(log_file);
+    lpoculus::install_crash_handlers(report_dir);
+#if defined(_WIN32)
+    lpoculus::HttpPostFn http = &lpoculus::winhttp_post;
+#else
+    lpoculus::HttpPostFn http;  // no HTTP client in the console build
+#endif
+    auto reporter = std::make_unique<lpoculus::DiagnosticsReporter>(
+        http, lpoculus::DiagnosticsReporter::kDefaultEndpoint,
+        lpoculus::DiagnosticsReporter::kPlatform, kAppVersion);
+    reporter->restore_pending(lpoculus::load_pending_reports(report_dir));
+    if (lpoculus::restore_crash_marker(report_dir, log_file, *reporter))
+        lpoculus::LpLog::w("diagnostics",
+                           "previous run crashed — CRASH report queued");
+    if (reporter->pending_count() > 0)
+        lpoculus::LpLog::i("diagnostics",
+                           std::to_string(reporter->pending_count()) +
+                               " queued report(s) restored");
+    return reporter;
+}
+
 }  // namespace
 
 #if defined(_WIN32)
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    std::string report_dir;
+    auto reporter = init_diagnostics(&report_dir);
     lpoculus::BaseBridge base;
     base.load("");
     lpoculus::XrSession session;
     const lpoculus::ProbeResult probe = lpoculus::probe_openxr_runtime();
     session.probe_runtime(probe);
-    return lpoculus::run_mirror_window(base, probe_summary(probe, session),
-                                       base_summary(base));
+    const std::string probe_text = probe_summary(probe, session);
+    const std::string base_text = base_summary(base);
+    lpoculus::LpLog::i("startup", probe_text);
+    lpoculus::LpLog::i("startup", base_text);
+    // Flush at launch on a background thread: a crashed run's queue
+    // goes out first, without blocking the mirror window.
+    lpoculus::DiagnosticsReporter* reporter_ptr = reporter.get();
+    std::thread([report_dir, reporter_ptr] {
+        flush_and_prune(report_dir, reporter_ptr);
+    }).detach();
+    return lpoculus::run_mirror_window(base, reporter_ptr, probe_text,
+                                       base_text);
 }
 #else
 int main() {
+    std::string report_dir;
+    auto reporter = init_diagnostics(&report_dir);
     lpoculus::BaseBridge base;
     base.load("");
     lpoculus::XrSession session;
     const lpoculus::ProbeResult probe = lpoculus::probe_openxr_runtime();
     session.probe_runtime(probe);
-    std::printf("%s\n%s\n", probe_summary(probe, session).c_str(),
-                base_summary(base).c_str());
+    const std::string probe_text = probe_summary(probe, session);
+    const std::string base_text = base_summary(base);
+    lpoculus::LpLog::i("startup", probe_text);
+    lpoculus::LpLog::i("startup", base_text);
+    // Console build: no HTTP client, so this keeps everything
+    // queued (and prints the count) instead of pretending to send.
+    flush_and_prune(report_dir, reporter.get());
+    std::printf("%s\n%s\n", probe_text.c_str(), base_text.c_str());
+    std::printf("diagnostics: %zu queued report(s) in %s\n",
+                reporter->pending_count(), report_dir.c_str());
     return 0;
 }
 #endif

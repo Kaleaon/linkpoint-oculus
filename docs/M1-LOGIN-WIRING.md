@@ -75,5 +75,6 @@ thread on a grid round-trip.
 - ToS / critical-message acceptance UI: the wiring passes 0 for
   both until the user accepts in-app; the base's refusal, if any,
   is surfaced verbatim in the status line.
-- Diagnostics wiring per the family spec (log buffer + redacted
-  queued reports) — next M1 item in docs/SCOPE.md.
+- Diagnostics wiring landed Dec 3, 2026 — see docs/M1-DIAGNOSTICS.md.
+  M1 is done except the hardware-gated items above; the next run
+  starts M2 (stereo in-world).

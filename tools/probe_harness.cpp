@@ -19,7 +19,13 @@
 #include <mutex>
 #include <thread>
 
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <vector>
+
 #include "linkpoint_oculus/base_bridge.h"
+#include "linkpoint_oculus/diagnostics.h"
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_probe.h"
@@ -332,6 +338,263 @@ int main(int argc, char** argv) {
             check(!waiter.fired, "not-linked run fires no callback");
         }
     }
+
+    // --- Diagnostics (family spec: buffer/redactor/reporter/queue) --
+    // No network: the reporter posts through a fake HttpPostFn.
+    const std::filesystem::path diag_tmp =
+        std::filesystem::temp_directory_path() / "lpoculus_diag_harness";
+    std::filesystem::remove_all(diag_tmp);
+    std::filesystem::create_directories(diag_tmp);
+    {
+        // LogBuffer: capacity wrap, tail order.
+        LogBuffer buf;
+        for (int i = 0; i < 305; ++i) buf.add("L" + std::to_string(i));
+        check(buf.size() == 300, "diag: buffer caps at 300");
+        const std::vector<std::string> tail = buf.tail(200);
+        check(tail.size() == 200, "diag: tail(200) returns 200");
+        check(tail.front() == "L105", "diag: tail starts at L105");
+        check(tail.back() == "L304", "diag: tail ends at L304");
+        check(buf.tail(0).empty(), "diag: tail(0) is empty");
+        check(buf.tail(500).size() == 300, "diag: tail(500) returns all 300");
+        buf.clear();
+        check(buf.size() == 0, "diag: clear empties the buffer");
+    }
+    {
+        // LpLog format, file mirror, file tail.
+        const std::filesystem::path dir = diag_tmp / "log";
+        std::filesystem::create_directories(dir);
+        const std::string log_file = (dir / "test.log").string();
+        LpLog::set_log_file(log_file);
+        LpLog::i("tag", "hello");
+        LpLog::w("tag", "careful");
+        LpLog::e("tag", "boom");
+        const std::vector<std::string> tail = LpLog::buffer().tail(10);
+        check(tail.size() == 3, "diag: LpLog writes 3 lines");
+        check(tail[0] == "I/tag: hello", "diag: LpLog info format");
+        check(tail[1] == "W/tag: careful", "diag: LpLog warn format");
+        check(tail[2] == "E/tag: boom", "diag: LpLog error format");
+        const std::vector<std::string> file_tail =
+            LpLog::tail_from_log_file(log_file, 2);
+        check(file_tail.size() == 2 && file_tail[0] == "W/tag: careful" &&
+                  file_tail[1] == "E/tag: boom",
+              "diag: log-file tail reads last lines");
+        check(LpLog::tail_from_log_file((dir / "missing.log").string())
+                  .empty(),
+              "diag: missing log file gives empty tail");
+        LpLog::set_log_file("");
+        LpLog::buffer().clear();
+    }
+    {
+        // Redactor: every shape from the Kotlin core, plus the
+        // quoted-value form the core's verification caught.
+        check(ReportRedactor::redact("password=hunter2") ==
+                  "password=REDACTED",
+              "diag: redact password=");
+        check(ReportRedactor::redact("token: abc123") == "token: REDACTED",
+              "diag: redact token:");
+        check(ReportRedactor::redact("api_key \"sk-live-123\"") ==
+                  "api_key \"REDACTED\"",
+              "diag: redact api_key quoted value");
+        check(ReportRedactor::redact("session-id = abc") ==
+                  "session-id = REDACTED",
+              "diag: redact session-id =");
+        check(ReportRedactor::redact("secure-session-id=abc") ==
+                  "secure-session-id=REDACTED",
+              "diag: redact secure-session-id");
+        check(ReportRedactor::redact("PASSWORD=Hunter2") ==
+                  "PASSWORD=REDACTED",
+              "diag: redact is case-insensitive");
+        check(ReportRedactor::redact("Authorization: Bearer abc.def.ghi") ==
+                  "Authorization: REDACTED",
+              "diag: redact Authorization Bearer");
+        check(ReportRedactor::redact("Authorization: Basic dXNlcjpwYXNz") ==
+                  "Authorization: REDACTED",
+              "diag: redact Authorization Basic");
+        check(ReportRedactor::redact("ordinary log line, nothing secret") ==
+                  "ordinary log line, nothing secret",
+              "diag: ordinary text untouched");
+        const std::map<std::string, std::string> m = {
+            {"grid", "agni"}, {"password", "hunter2"}, {"session_id", "abc"}};
+        const std::map<std::string, std::string> rm =
+            ReportRedactor::redact_map(m);
+        check(rm.at("grid") == "agni" && rm.at("password") == "REDACTED" &&
+                  rm.at("session_id") == "REDACTED",
+              "diag: redact_map secret keys");
+        check(ReportRedactor::redact_map({{"note", "token=abc"}})
+                      .at("note") == "token=REDACTED",
+              "diag: redact_map redacts values too");
+    }
+    {
+        // Report JSON: schema, kind, escaping, id extraction.
+        BugReport r;
+        r.id = "123-windows-1-abc";
+        r.epoch_ms = 1700000000000LL;
+        r.platform = "windows";
+        r.app_version = "0.1.0";
+        r.kind = BugReportKind::kCrash;
+        r.title = "crash \"quoted\"\nnewline";
+        r.detail = "back\\slash";
+        r.log_tail = {"I/x: a", "E/y: b"};
+        r.context = {{"grid", "agni"}};
+        const std::string json = bug_report_json(r);
+        check(json.find("\"schema\":1") != std::string::npos,
+              "diag: JSON carries schema 1");
+        check(json.find("\"kind\":\"CRASH\"") != std::string::npos,
+              "diag: JSON carries kind CRASH");
+        check(json.find("\\\"quoted\\\"") != std::string::npos,
+              "diag: JSON escapes quotes");
+        check(json.find("\\n") != std::string::npos,
+              "diag: JSON escapes newline");
+        check(bug_report_id_from_json(json) == "123-windows-1-abc",
+              "diag: id round-trips through JSON");
+        check(bug_report_id_from_json("not json").empty(),
+              "diag: malformed JSON gives empty id");
+        check(bug_report_id_from_json("{}").empty(),
+              "diag: JSON without id gives empty id");
+    }
+    {
+        // Reporter: capture redacts, context redacts, disable
+        // queues nothing, restore dedupes, flush drops only on 2xx
+        // and stops at the first failure, null HTTP keeps queued.
+        bool fake_ok = true;
+        int fake_posts = 0;
+        HttpPostFn fake = [&](const std::string& url,
+                              const std::string& body) {
+            ++fake_posts;
+            (void)url;
+            (void)body;
+            return fake_ok;
+        };
+        DiagnosticsReporter rep(fake, "https://example.invalid/report",
+                                "windows", "0.1.0");
+        LpLog::i("net", "login url has token=abc123");
+        rep.set_context("grid", "agni");
+        rep.set_context("password", "hunter2");
+        const std::string id = rep.capture(
+            BugReportKind::kError, "login failed: password=hunter2",
+            "detail token=abc");
+        check(!id.empty(), "diag: capture returns an id");
+        check(rep.pending_count() == 1, "diag: capture queues one report");
+        const std::string json = rep.report_json(id);
+        check(json.find("abc123") == std::string::npos &&
+                  json.find("hunter2") == std::string::npos,
+              "diag: captured report carries no secret");
+        check(json.find("REDACTED") != std::string::npos,
+              "diag: captured report shows REDACTED");
+        check(json.find("\"password\":\"REDACTED\"") != std::string::npos,
+              "diag: context secret key redacted");
+        check(json.find("\"grid\":\"agni\"") != std::string::npos,
+              "diag: context grid kept");
+        rep.set_enabled(false);
+        check(rep.capture(BugReportKind::kManual, "off").empty(),
+              "diag: disabled capture returns empty id");
+        check(rep.pending_count() == 1,
+              "diag: disabled capture queues nothing");
+        rep.set_enabled(true);
+        const std::vector<std::string> saved = rep.pending_json();
+        rep.restore_pending(saved);
+        check(rep.pending_count() == 1, "diag: restore dedupes by id");
+        rep.restore_pending({"garbage"});
+        check(rep.pending_count() == 1, "diag: restore skips malformed");
+        const std::vector<std::string> sent = rep.flush();
+        check(sent.size() == 1 && sent[0] == id,
+              "diag: flush sends and returns the id");
+        check(rep.pending_count() == 0, "diag: flush empties the queue");
+        check(fake_posts == 1, "diag: flush posted once");
+        // Failure keeps queued; a second failure stops the flush.
+        const std::string id2 =
+            rep.capture(BugReportKind::kError, "second");
+        const std::string id3 =
+            rep.capture(BugReportKind::kError, "third");
+        fake_ok = false;
+        check(rep.flush().empty(), "diag: failed flush sends nothing");
+        check(rep.pending_count() == 2, "diag: failed flush keeps queued");
+        fake_ok = true;
+        check(rep.flush().size() == 2, "diag: retry flush sends both");
+        (void)id2;
+        (void)id3;
+        // Null HTTP: capture works, flush never sends.
+        DiagnosticsReporter nohttp(nullptr, "https://example.invalid/report",
+                                   "windows", "0.1.0");
+        check(!nohttp.capture(BugReportKind::kError, "x").empty(),
+              "diag: null-HTTP capture still queues");
+        check(nohttp.flush().empty() && nohttp.pending_count() == 1,
+              "diag: null-HTTP flush keeps queued");
+        LpLog::buffer().clear();
+    }
+    {
+        // On-disk queue: save / load / remove, .json only.
+        const std::string store_dir = (diag_tmp / "reports").string();
+        check(save_report(store_dir, "1-windows-1-aaa",
+                          "{\"id\":\"1-windows-1-aaa\"}"),
+              "diag: save_report writes");
+        check(save_report(store_dir, "2-windows-1-bbb",
+                          "{\"id\":\"2-windows-1-bbb\"}"),
+              "diag: save_report writes a second");
+        {
+            std::ofstream junk(store_dir + "/notes.txt");
+            junk << "hi";
+        }
+        const std::vector<std::string> loaded =
+            load_pending_reports(store_dir);
+        check(loaded.size() == 2, "diag: load reads only .json files");
+        check(bug_report_id_from_json(loaded[0]) == "1-windows-1-aaa",
+              "diag: load order is capture order");
+        check(remove_report(store_dir, "1-windows-1-aaa"),
+              "diag: remove_report deletes");
+        check(load_pending_reports(store_dir).size() == 1,
+              "diag: one report left after remove");
+        check(load_pending_reports((diag_tmp / "nope").string()).empty(),
+              "diag: missing dir loads empty");
+    }
+    {
+        // Crash marker: write, restore into a CRASH report from
+        // the log-file tail, marker gone, second restore no-op.
+        const std::string dir = (diag_tmp / "crash").string();
+        std::filesystem::create_directories(dir);
+        check(write_crash_marker(dir, "SIGSEGV"),
+              "diag: crash marker writes");
+        check(std::filesystem::exists(
+                  std::filesystem::path(dir) / "crash-marker.txt"),
+              "diag: marker file exists");
+        DiagnosticsReporter rep(nullptr, "https://example.invalid/report",
+                                "windows", "0.1.0");
+        const std::string log_file = (diag_tmp / "log" / "test.log").string();
+        check(restore_crash_marker(dir, log_file, rep),
+              "diag: marker restores a CRASH report");
+        check(rep.pending_count() == 1,
+              "diag: restored CRASH report queued");
+        check(!std::filesystem::exists(
+                  std::filesystem::path(dir) / "crash-marker.txt"),
+              "diag: marker removed after restore");
+        const std::string json = rep.pending_json().front();
+        check(json.find("\"kind\":\"CRASH\"") != std::string::npos,
+              "diag: restored report is CRASH");
+        check(json.find("SIGSEGV") != std::string::npos,
+              "diag: restored report carries the signal");
+        check(json.find("I/tag: hello") != std::string::npos,
+              "diag: restored report carries the log-file tail");
+        check(!restore_crash_marker(dir, log_file, rep),
+              "diag: second restore is a no-op");
+    }
+    {
+        // Concurrent logging caps at the buffer size, no crash.
+        LogBuffer buf;
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; ++t)
+            threads.emplace_back([&buf, t] {
+                for (int i = 0; i < 100; ++i)
+                    buf.add("t" + std::to_string(t) + "-" +
+                            std::to_string(i));
+            });
+        for (std::thread& th : threads) th.join();
+        check(buf.size() == 300, "diag: concurrent adds cap at 300");
+    }
+    check(!default_report_dir().empty(), "diag: default report dir set");
+    check(default_log_file().find("linkpoint-oculus.log") !=
+              std::string::npos,
+          "diag: default log file named");
+    std::filesystem::remove_all(diag_tmp);
 
     std::printf("probe_harness: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
