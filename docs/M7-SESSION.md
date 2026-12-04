@@ -1,0 +1,80 @@
+# M7 session continuity & integration (Dec 4, 2026)
+
+M1–M4 landed the shell, M5 landed viewer-feature parity,
+M6 landed comfort, settings, and session polish. M7 is
+the integration pass: the pieces M1–M6 built start working
+together — the settings the panel changes, the session the
+login controller holds, the status the mirror window
+shows — and the session survives the things that
+interrupt it (a dropped connection, a closed panel, a
+headset taken off). Each item follows the same split as
+M1–M6 — the harness-provable logic half lands here
+first, the Filament / Win32 leg and any `lp_*` core
+surface follow when their gates clear. The shell never
+reimplements protocol: anything that needs the grid waits
+on linkpoint-base.
+
+## Queue (in order)
+
+- [x] **M7.1 in-VR settings panel** (Dec 4, 2026):
+  `SettingsPanel` — the M6 comfort settings wired to the
+  M3 laser-pointer UI: seven clickable rows on one panel
+  (turn mode toggle, snap angle cycle, locomotion toggle,
+  posture toggle, walk speed step, vignette cycle, reset
+  to defaults), `handle_ui_event()` taking a UiPointer
+  click straight off the aim ray, `row_label()` for the
+  Filament leg and the mirror window — see
+  docs/M7-SETTINGS-PANEL.md. Pure shell preferences, no
+  `lp_*` surface involved. The Filament leg drawing the
+  panel and where it floats in the world are
+  Windows-gated; where the panel lives is Joe's call
+  when work reaches it.
+- [ ] **M7.2 session resume / reconnect** — the login
+  controller extended: a dropped session reconnects
+  (backed-off retries, state machine, the mirror window
+  showing reconnecting vs failed), the session's
+  settings and roster survive the drop. Base-gated
+  where it needs a reconnect surface; the retry policy
+  itself is pure shell logic.
+- [ ] **M7.3 mirror-window status consolidation** — one
+  status block for the mirror window: login state +
+  frame timing + boundary proximity + idle / away +
+  a comfort summary, so the desktop view is one glance
+  instead of five lines. Logic half: the string
+  assembly; the Win32 leg is Windows-gated.
+- [ ] **M7.4 in-VR logout / quit flow** — a confirm panel
+  (the M7.1 panel pattern), logout through the base
+  bridge, session teardown order (frame loop stops,
+  session ends, bridge unloads). Base-gated on the
+  logout path; the confirm state machine is pure shell
+  logic.
+- [ ] **M7.5 quick teleport panel** — landmarks + home on
+  one panel (the M5.5 `LandmarkStore` + the M3 rig's
+  teleport), wired to the M7.1 panel pattern. Teleport
+  execution waits on the core; the panel + target
+  selection is pure shell logic.
+- [ ] **M7.6 first-run onboarding in VR** — ToS +
+  comfort defaults as a walkthrough in the headset (the
+  M1 `TosAcceptance` record + the M6 defaults), so a
+  first-time wearer is not stranded at a desktop
+  checkbox. The acceptance record already exists; the
+  walkthrough state machine is the new half.
+
+## Not in M7
+
+- Anything SteamVR-specific; Quest standalone (different
+  model, different repo if Joe ever wants it — see
+  SCOPE.md).
+- The M2 Filament seam and the real `xr*` action reads stay
+  Windows-gated wherever they sit; the M1 first Windows
+  build and first run against a real `linkpoint_base.dll`
+  stay Joe/hardware-gated.
+- M5.6 voice chat transport stays a base/core question —
+  it is not in M7 either; it moves when the core does.
+
+## Labels
+
+Everything in this queue is UNVERIFIED-ON-WINDOWS /
+UNVERIFIED-ON-HEADSET until a Windows + Rift run proves it,
+and UNVERIFIED-AGAINST-REAL-DLL until proven against live
+grid data.

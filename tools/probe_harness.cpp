@@ -105,6 +105,7 @@
 #include "linkpoint_oculus/xr_boundary.h"
 #include "linkpoint_oculus/xr_comfort.h"
 #include "linkpoint_oculus/xr_settings.h"
+#include "linkpoint_oculus/xr_settings_panel.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
@@ -6939,6 +6940,386 @@ int main(int argc, char** argv) {
                   "idle: no activity, past 600 s goes away");
             check(near(tracker.events()[0].idle_s, 600.001),
                   "idle: away event carries 600.001 s");
+        }
+    }
+
+    // --- M7.1 in-VR settings panel --------------------------------------
+    {
+        // Default panel geometry + validity.
+        {
+            UiPanel def = default_settings_panel();
+            check(valid_ui_panel(def), "panel: default panel valid");
+            check(def.id == 0, "panel: default panel id 0");
+            check(near3(def.center, 1.5, 0.0, 1.6),
+                  "panel: default centre 1.5 m out at 1.6 m");
+            check(near(def.width_m, 0.9), "panel: default width 0.9 m");
+            check(near(def.height_m, 0.7), "panel: default height 0.7 m");
+            check(near(def.height_m / kSettingsPanelRowCount, 0.1),
+                  "panel: rows are 0.1 m high");
+            check(kSettingsPanelRowCount == 7, "panel: seven rows");
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            check(panel.is_valid(), "panel: default panel valid");
+            check(panel.visible(), "panel: visible by default");
+            check(panel.settings() == &settings,
+                  "panel: settings pointer kept");
+            check(panel.panel().id == 0, "panel: panel id 0");
+        }
+        // Null settings / invalid panel refuse.
+        {
+            ComfortSettings settings;
+            SettingsPanel null_panel(nullptr);
+            check(!null_panel.is_valid(), "panel: null settings invalid");
+            check(!null_panel.handle_click(0.5, 0.5),
+                  "panel: null settings refuses clicks");
+            UiPanel bad = default_settings_panel();
+            bad.width_m = 0.0;
+            SettingsPanel bad_panel(&settings, bad);
+            check(!bad_panel.is_valid(),
+                  "panel: zero-width panel invalid");
+            check(!bad_panel.handle_click(0.5, 0.5),
+                  "panel: invalid panel refuses clicks");
+            check(bad_panel.row_label(0).empty(),
+                  "panel: invalid panel has no labels");
+            UiPanel bad_id = default_settings_panel(-3);
+            SettingsPanel bad_id_panel(&settings, bad_id);
+            check(!bad_id_panel.is_valid(),
+                  "panel: negative panel id invalid");
+        }
+        // row_at mapping: v runs 1 (top) to 0 (bottom).
+        {
+            check(SettingsPanel::row_at(1.0) == 0,
+                  "panel: v 1.0 is row 0");
+            check(SettingsPanel::row_at(0.0) == 6,
+                  "panel: v 0.0 is row 6");
+            check(SettingsPanel::row_at(0.5) == 3,
+                  "panel: v 0.5 is row 3");
+            check(SettingsPanel::row_at(0.93) == 0,
+                  "panel: v 0.93 is row 0");
+            check(SettingsPanel::row_at(0.85) == 1,
+                  "panel: v 0.85 is row 1");
+            check(SettingsPanel::row_at(6.0 / 7.0) == 1,
+                  "panel: boundary v 6/7 belongs to row 1");
+            check(SettingsPanel::row_at(-0.01) == -1,
+                  "panel: v below 0 is no row");
+            check(SettingsPanel::row_at(1.01) == -1,
+                  "panel: v above 1 is no row");
+            check(SettingsPanel::row_at(std::nan("")) == -1,
+                  "panel: NaN v is no row");
+        }
+        // Labels at defaults + names.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            check(panel.row_label(0) == "Turn mode: snap",
+                  "panel: default turn label");
+            check(panel.row_label(1) == "Snap angle: 45 deg",
+                  "panel: default snap label");
+            check(panel.row_label(2) == "Locomotion: smooth",
+                  "panel: default locomotion label");
+            check(panel.row_label(3) == "Posture: standing",
+                  "panel: default posture label");
+            check(panel.row_label(4) == "Walk speed: 3.0 m/s",
+                  "panel: default walk label");
+            check(panel.row_label(5) == "Vignette: 0.00",
+                  "panel: default vignette label");
+            check(panel.row_label(6) == "Reset to defaults",
+                  "panel: reset label");
+            check(panel.row_label(-1).empty(),
+                  "panel: row -1 has no label");
+            check(panel.row_label(7).empty(),
+                  "panel: row 7 has no label");
+            check(std::string(SettingsPanel::row_name(
+                      SettingsPanelRow::kTurnMode)) == "turn_mode",
+                  "panel: row name turn_mode");
+            check(std::string(SettingsPanel::row_name(
+                      SettingsPanelRow::kReset)) == "reset",
+                  "panel: row name reset");
+            check(std::string(SettingsPanel::event_name(
+                      SettingsPanelEventKind::kSettingChanged)) ==
+                      "setting_changed",
+                  "panel: event name setting_changed");
+            check(std::string(SettingsPanel::event_name(
+                      SettingsPanelEventKind::kReset)) == "reset",
+                  "panel: event name reset");
+        }
+        // Row centres: v = 1 - (row + 0.5) / 7.
+        const double row_v[7] = {1.0 - 0.5 / 7.0, 1.0 - 1.5 / 7.0,
+                                 1.0 - 2.5 / 7.0, 1.0 - 3.5 / 7.0,
+                                 1.0 - 4.5 / 7.0, 1.0 - 5.5 / 7.0,
+                                 1.0 - 6.5 / 7.0};
+        // Turn mode toggles snap -> smooth -> snap, forwarding
+        // the settings event each time.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            check(panel.handle_click(0.5, row_v[0]),
+                  "panel: turn row click lands");
+            check(settings.values().turn_mode == TurnMode::kSmooth,
+                  "panel: turn toggles to smooth");
+            check(panel.events().size() == 1,
+                  "panel: turn click emits one event");
+            check(panel.events()[0].kind ==
+                      SettingsPanelEventKind::kSettingChanged,
+                  "panel: turn event is setting_changed");
+            check(panel.events()[0].setting == "turn_mode",
+                  "panel: turn event names turn_mode");
+            check(near(panel.events()[0].value, 1.0),
+                  "panel: turn event value 1.0 (smooth)");
+            check(panel.row_label(0) == "Turn mode: smooth",
+                  "panel: turn label follows the toggle");
+            check(panel.handle_click(0.5, row_v[0]),
+                  "panel: turn row click lands again");
+            check(settings.values().turn_mode == TurnMode::kSnap,
+                  "panel: turn toggles back to snap");
+            check(near(panel.events()[0].value, 0.0),
+                  "panel: turn event value 0.0 (snap)");
+        }
+        // Snap angle cycles 45 -> 90 -> 15 -> 30 -> 45.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            const double expected[4] = {90.0, 15.0, 30.0, 45.0};
+            for (int i = 0; i < 4; ++i) {
+                check(panel.handle_click(0.5, row_v[1]),
+                      "panel: snap row click lands");
+                check(near(settings.values().snap_turn_angle_deg,
+                           expected[i]),
+                      "panel: snap angle cycles");
+                check(panel.events()[0].setting == "snap_turn_angle_deg",
+                      "panel: snap event names the setting");
+                check(near(panel.events()[0].value, expected[i]),
+                      "panel: snap event carries the angle");
+            }
+            check(panel.row_label(1) == "Snap angle: 45 deg",
+                  "panel: snap label back at 45 deg");
+        }
+        // Locomotion + posture toggle.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            check(panel.handle_click(0.5, row_v[2]),
+                  "panel: locomotion row click lands");
+            check(settings.values().locomotion_mode ==
+                      LocomotionMode::kTeleport,
+                  "panel: locomotion toggles to teleport");
+            check(panel.events()[0].setting == "locomotion_mode",
+                  "panel: locomotion event names the setting");
+            check(near(panel.events()[0].value, 1.0),
+                  "panel: locomotion event value 1.0 (teleport)");
+            check(panel.row_label(2) == "Locomotion: teleport",
+                  "panel: locomotion label follows the toggle");
+            check(panel.handle_click(0.5, row_v[3]),
+                  "panel: posture row click lands");
+            check(settings.values().seated,
+                  "panel: posture toggles to seated");
+            check(panel.events()[0].setting == "seated",
+                  "panel: posture event names seated");
+            check(near(panel.events()[0].value, 1.0),
+                  "panel: posture event value 1.0 (seated)");
+            check(panel.row_label(3) == "Posture: seated",
+                  "panel: posture label follows the toggle");
+        }
+        // Walk speed steps +0.5 and wraps 6.0 -> 0.5.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            check(panel.handle_click(0.5, row_v[4]),
+                  "panel: walk row click lands");
+            check(near(settings.values().walk_speed_m_s, 3.5),
+                  "panel: walk speed steps to 3.5");
+            check(panel.events()[0].setting == "walk_speed_m_s",
+                  "panel: walk event names the setting");
+            settings.set_walk_speed_m_s(5.5);
+            check(panel.handle_click(0.5, row_v[4]),
+                  "panel: walk row click lands at 5.5");
+            check(near(settings.values().walk_speed_m_s, 6.0),
+                  "panel: walk speed steps to 6.0");
+            check(panel.handle_click(0.5, row_v[4]),
+                  "panel: walk row click lands at 6.0");
+            check(near(settings.values().walk_speed_m_s, 0.5),
+                  "panel: walk speed wraps 6.0 to 0.5");
+            check(panel.row_label(4) == "Walk speed: 0.5 m/s",
+                  "panel: walk label follows the wrap");
+        }
+        // Vignette cycles 0 -> 0.25 -> 0.5 -> 0.75 -> 1 -> 0.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            const double expected[5] = {0.25, 0.5, 0.75, 1.0, 0.0};
+            for (int i = 0; i < 5; ++i) {
+                check(panel.handle_click(0.5, row_v[5]),
+                      "panel: vignette row click lands");
+                check(near(settings.values().vignette_strength,
+                           expected[i]),
+                      "panel: vignette cycles");
+                check(panel.events()[0].setting == "vignette_strength",
+                      "panel: vignette event names the setting");
+            }
+            check(panel.row_label(5) == "Vignette: 0.00",
+                  "panel: vignette label back at 0.00");
+        }
+        // Reset restores defaults and emits one kReset.
+        {
+            ComfortSettings settings;
+            settings.set_turn_mode(TurnMode::kSmooth);
+            settings.set_walk_speed_m_s(5.0);
+            SettingsPanel panel(&settings);
+            check(panel.handle_click(0.5, row_v[6]),
+                  "panel: reset row click lands");
+            check(settings.is_default(),
+                  "panel: reset restores defaults");
+            check(panel.events().size() == 1,
+                  "panel: reset emits one event");
+            check(panel.events()[0].kind ==
+                      SettingsPanelEventKind::kReset,
+                  "panel: reset event is kReset");
+            check(panel.events()[0].setting.empty(),
+                  "panel: reset event has no setting name");
+            check(near(panel.events()[0].value, 0.0),
+                  "panel: reset event value 0.0");
+        }
+        // u is ignored: the whole row is the button.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            check(panel.handle_click(0.0, row_v[0]),
+                  "panel: click at u 0.0 lands");
+            check(settings.values().turn_mode == TurnMode::kSmooth,
+                  "panel: u 0.0 click toggles turn");
+            check(panel.handle_click(1.0, row_v[0]),
+                  "panel: click at u 1.0 lands");
+            check(settings.values().turn_mode == TurnMode::kSnap,
+                  "panel: u 1.0 click toggles turn back");
+        }
+        // Hidden panel refuses clicks; refused clicks leave
+        // the settings alone and emit nothing.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            panel.set_visible(false);
+            check(!panel.visible(), "panel: hidden after set_visible");
+            check(!panel.handle_click(0.5, row_v[0]),
+                  "panel: hidden panel refuses clicks");
+            check(settings.values().turn_mode == TurnMode::kSnap,
+                  "panel: hidden click leaves turn alone");
+            check(panel.events().empty(),
+                  "panel: hidden click emits nothing");
+            check(!panel.last_error().empty(),
+                  "panel: hidden click sets last_error");
+            panel.set_visible(true);
+            check(panel.handle_click(0.5, row_v[0]),
+                  "panel: shown again, click lands");
+            check(settings.values().turn_mode == TurnMode::kSmooth,
+                  "panel: shown click toggles turn");
+        }
+        // Bad clicks refuse and leave the settings alone.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            check(!panel.handle_click(std::nan(""), row_v[0]),
+                  "panel: NaN u refused");
+            check(!panel.handle_click(0.5, std::nan("")),
+                  "panel: NaN v refused");
+            check(!panel.handle_click(0.5, -0.01),
+                  "panel: v below 0 refused");
+            check(!panel.handle_click(0.5, 1.01),
+                  "panel: v above 1 refused");
+            check(settings.is_default(),
+                  "panel: refused clicks leave defaults");
+            check(panel.events().empty(),
+                  "panel: refused clicks emit nothing");
+        }
+        // handle_ui_event: only a click on this panel's id
+        // applies; other kinds and other ids are ignored.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings, default_settings_panel(7));
+            UiEvent press;
+            press.kind = UiEventKind::kPress;
+            press.panel_id = 7;
+            press.u = 0.5;
+            press.v = row_v[0];
+            check(!panel.handle_ui_event(press),
+                  "panel: press event ignored");
+            check(settings.values().turn_mode == TurnMode::kSnap,
+                  "panel: press leaves turn alone");
+            UiEvent other;
+            other.kind = UiEventKind::kClick;
+            other.panel_id = 8;
+            other.u = 0.5;
+            other.v = row_v[0];
+            check(!panel.handle_ui_event(other),
+                  "panel: click on another panel ignored");
+            check(settings.values().turn_mode == TurnMode::kSnap,
+                  "panel: other-panel click leaves turn alone");
+            UiEvent click;
+            click.kind = UiEventKind::kClick;
+            click.panel_id = 7;
+            click.u = 0.5;
+            click.v = row_v[0];
+            check(panel.handle_ui_event(click),
+                  "panel: click on own panel applies");
+            check(settings.values().turn_mode == TurnMode::kSmooth,
+                  "panel: own click toggles turn");
+        }
+        // End to end: the panel registered in a UiPointer,
+        // aimed at with the ray, clicked with the trigger —
+        // the click event drives the panel and flips posture.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            UiPointer pointer;
+            check(pointer.add_panel(panel.panel()),
+                  "panel: panel registers in the pointer");
+            const double origin[3] = {0.0, 0.0, 1.6};
+            const double dir[3] = {1.0, 0.0, 0.0};
+            check(pointer.update(origin, dir, false),
+                  "panel: first pointer update lands");
+            check(pointer.events().empty(),
+                  "panel: first update is silent");
+            check(pointer.hover().panel_id == 0,
+                  "panel: ray hovers the panel");
+            check(near(pointer.hover().u, 0.5),
+                  "panel: hover u 0.5");
+            check(near(pointer.hover().v, 0.5),
+                  "panel: hover v 0.5 (posture row)");
+            check(pointer.update(origin, dir, true),
+                  "panel: trigger press update lands");
+            bool saw_press = false;
+            for (const UiEvent& e : pointer.events()) {
+                if (e.kind == UiEventKind::kPress) saw_press = true;
+            }
+            check(saw_press, "panel: press event on trigger down");
+            check(pointer.update(origin, dir, false),
+                  "panel: trigger release update lands");
+            const UiEvent* click_event = nullptr;
+            for (const UiEvent& e : pointer.events()) {
+                if (e.kind == UiEventKind::kClick) click_event = &e;
+            }
+            check(click_event != nullptr,
+                  "panel: click event on trigger release");
+            check(click_event != nullptr &&
+                      click_event->panel_id == 0,
+                  "panel: click names the panel");
+            check(panel.handle_ui_event(*click_event),
+                  "panel: pointer click applies");
+            check(settings.values().seated,
+                  "panel: pointer click toggles posture to seated");
+            check(panel.row_label(3) == "Posture: seated",
+                  "panel: posture label follows the pointer click");
+        }
+        // The panel is a view, not a copy: a setting changed
+        // behind its back shows in the labels.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            settings.set_snap_turn_angle_deg(30.0);
+            check(panel.row_label(1) == "Snap angle: 30 deg",
+                  "panel: label follows an outside change");
+            settings.set_vignette_strength(0.5);
+            check(panel.row_label(5) == "Vignette: 0.50",
+                  "panel: vignette label follows an outside change");
         }
     }
 

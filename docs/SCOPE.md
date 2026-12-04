@@ -51,6 +51,17 @@ M5 is complete except M5.6 voice transport (a base/core question). M6 is the pol
 - [x] M6.6 in-VR text entry (laser-pointer keyboard feeding the M4 chat log) — logic half (Dec 4, 2026): `VrKeyboard` (fixed 5-row key map, one-shot shift, edit buffer capped at the chat text cap, submit / dismiss, `submit_to_log()` posts the draft as a local echo) — `include/linkpoint_oculus/xr_keyboard.h` + `src/xr_keyboard.cpp`, harness checks, 0 failures — see docs/M6-KEYBOARD.md. The Filament leg drawing the keyboard is Windows-gated; what the panel looks like is Joe's call when work reaches it.
 - [x] M6.7 idle / auto-away (idle timer, away state; grid reporting is base-gated) — logic half (Dec 4, 2026): `IdleTracker` (idle timer from the last controller input, away after a configurable threshold — default 10 minutes, settable 30–3600 s, exclusive boundary — auto-away clears on the next input, backwards clock refused, reset + mirror-window status line) — `include/linkpoint_oculus/xr_idle.h` + `src/xr_idle.cpp`, harness 1958 checks, 0 failures — see docs/M6-IDLE.md. Whether away is reported to the grid waits on the `lp_*` presence surface (base-gated, follow-up). **The M6 queue is now complete.**
 
+## In scope for M7 (session continuity & integration)
+
+M6 is complete. M7 is the integration pass: the pieces M1–M6 built start working together, and the session survives the things that interrupt it. Full queue in docs/M7-SESSION.md.
+
+- [x] M7.1 in-VR settings panel (Dec 4, 2026): `SettingsPanel` (the M6 comfort settings wired to the M3 laser-pointer UI: seven clickable rows — turn mode toggle, snap angle cycle, locomotion toggle, posture toggle, walk speed step, vignette cycle, reset — `handle_ui_event()` taking a UiPointer click straight off the aim ray, `row_label()` for the Filament leg and the mirror window) — `include/linkpoint_oculus/xr_settings_panel.h` + `src/xr_settings_panel.cpp`, harness 2103 checks, 0 failures — see docs/M7-SETTINGS-PANEL.md. Pure shell preferences, no `lp_*` surface involved. The Filament leg drawing the panel and where it floats are Windows-gated; where the panel lives is Joe's call.
+- [ ] M7.2 session resume / reconnect (login controller extension: backed-off retries, reconnecting vs failed, settings + roster survive the drop).
+- [ ] M7.3 mirror-window status consolidation (one status block: login + frame timing + boundary + idle + comfort summary).
+- [ ] M7.4 in-VR logout / quit flow (confirm panel, logout through the base bridge, session teardown order).
+- [ ] M7.5 quick teleport panel (landmarks + home on one panel, M5.5 store + M3 rig teleport).
+- [ ] M7.6 first-run onboarding in VR (ToS + comfort defaults walkthrough in the headset).
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
