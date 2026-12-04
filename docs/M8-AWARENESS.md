@@ -1,0 +1,80 @@
+# M8 in-VR awareness & navigation (Dec 4, 2026)
+
+M1–M4 landed the shell, M5 landed viewer-feature parity,
+M6 landed comfort, settings, and session polish, M7 landed
+session continuity and integration. M8 is the awareness
+pass: the wearer is in a headset and cannot glance at a
+desktop — the shell has to tell them what is happening
+around them and where they are, in the world, without a
+panel open. Each item follows the same split as M1–M7 —
+the harness-provable logic half lands here first, the
+Filament / Win32 leg and any `lp_*` core surface follow
+when their gates clear. The shell never reimplements
+protocol: anything that needs the grid waits on
+linkpoint-base.
+
+## Queue (in order)
+
+- [x] **M8.1 toast / notification queue** (Dec 4, 2026):
+  `ToastQueue` — transient system messages in the headset
+  (login succeeded / failed, teleport done, a friend
+  arrived, the session is reconnecting, a chat message
+  arrived while the log was closed): four kinds (info /
+  success / warning / error), a 5 s default lifetime,
+  a four-toast cap with the oldest dropping, a repeated
+  kind + text refreshing the live toast instead of
+  stacking, an exclusive expiry boundary, backwards-clock
+  refusal — see docs/M8-TOAST.md. Pure shell presentation,
+  no `lp_*` surface involved. The Filament leg drawing the
+  toasts and where they float are Windows-gated; where
+  they sit is Joe's call when work reaches it.
+- [ ] **M8.2 nearby radar** — the M4 roster + the M5.5
+  landmarks as bearings and distances around the wearer:
+  facing-relative angles from the rig's head pose,
+  distances clamped to a configurable range, nearest
+  ordering, avatars and landmarks in one list. Pure
+  geometry on data the shell already holds; the Filament
+  leg drawing the radar is Windows-gated.
+- [ ] **M8.3 nearby / friends panel** — the roster as
+  clickable rows on the M7.1 panel pattern (distance,
+  speaking indicator, local mute state, click to face the
+  avatar). Pure shell presentation on the M4 roster; the
+  Filament leg drawing the panel is Windows-gated.
+- [ ] **M8.4 teleport history** — back / forward through
+  the rig positions the wearer has actually visited this
+  session (a stack with a cap, a new teleport pushing the
+  old feet, Back retracing it). The rig move is local
+  only, like the M7.5 panel; sending it to the grid waits
+  on the core agent-update path.
+- [ ] **M8.5 region info panel** — region name, parcel,
+  and the wearer's position as a read-only panel (the
+  M7.1 pattern). Display logic only: the region / parcel
+  data waits on an `lp_*` surface in linkpoint-base.
+- [ ] **M8.6 session clock / play-time** — elapsed time
+  in-world this session and total play-time, as a
+  mirror-window line and an in-VR readout. Pure shell
+  timekeeping on the app's clock; no grid traffic.
+- [ ] **M8.7 object context menu** — the M5.1 picker's
+  context action as a real menu (touch / sit / pay / ...)
+  on the M7.1 panel pattern: the menu state machine is
+  pure shell logic; executing touch / sit / pay waits on
+  the `lp_*` object-action surface in linkpoint-base.
+
+## Not in M8
+
+- Anything SteamVR-specific; Quest standalone (different
+  model, different repo if Joe ever wants it — see
+  SCOPE.md).
+- The M2 Filament seam and the real `xr*` action reads stay
+  Windows-gated wherever they sit; the M1 first Windows
+  build and first run against a real `linkpoint_base.dll`
+  stay Joe/hardware-gated.
+- M5.6 voice chat transport stays a base/core question —
+  it is not in M8 either; it moves when the core does.
+
+## Labels
+
+Everything in this queue is UNVERIFIED-ON-WINDOWS /
+UNVERIFIED-ON-HEADSET until a Windows + Rift run proves it,
+and UNVERIFIED-AGAINST-REAL-DLL until proven against live
+grid data.

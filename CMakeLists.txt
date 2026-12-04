@@ -58,6 +58,7 @@ add_library(lpoculus_core STATIC
     src/xr_logout.cpp
     src/xr_teleport_panel.cpp
     src/xr_onboarding.cpp
+    src/xr_toast.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -208,7 +209,13 @@ endif()
 # panel pattern, the M1 ToS record + the M6 defaults, the
 # Terms step skipped when the grid is already accepted, the
 # completion persisted — no OpenXR calls, no rendering, no
-# grid traffic).
+# grid traffic), and the M8 toast / notification queue
+# (transient system messages in the headset — four kinds,
+# 5 s default lifetime, a four-toast cap with the oldest
+# dropping, a repeated kind + text refreshing the live toast
+# instead of stacking, an exclusive expiry boundary,
+# backwards-clock refusal — no OpenXR calls, no rendering,
+# no grid traffic).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

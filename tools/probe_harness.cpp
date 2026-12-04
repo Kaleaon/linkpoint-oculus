@@ -79,6 +79,12 @@
 //     stop cancelling a run in flight — the login replay
 //     runs against the mock base library, no grid, no
 //     network, no sockets).
+//   * the M8 toast / notification queue follows the toast
+//     rules (four kinds, 5 s default lifetime, a four-toast
+//     cap with the oldest dropping, a repeated kind + text
+//     refreshing the live toast instead of stacking, an
+//     exclusive expiry boundary, backwards-clock refusal —
+//     no OpenXR calls, no rendering, no grid traffic).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -116,6 +122,7 @@
 #include "linkpoint_oculus/xr_session_resume.h"
 #include "linkpoint_oculus/xr_logout.h"
 #include "linkpoint_oculus/xr_onboarding.h"
+#include "linkpoint_oculus/xr_toast.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
@@ -9132,6 +9139,287 @@ int main(int argc, char** argv) {
                   "onboarding: in-memory completion does not persist");
         }
         std::filesystem::remove_all(onb_tmp);
+    }
+
+    // --- M8.1 toast / notification queue ------------------------------
+    {
+        // Kind names.
+        check(std::string(toast_kind_name(ToastKind::kInfo)) == "info",
+              "toast: kind name info");
+        check(std::string(toast_kind_name(ToastKind::kSuccess)) ==
+                  "success",
+              "toast: kind name success");
+        check(std::string(toast_kind_name(ToastKind::kWarning)) ==
+                  "warning",
+              "toast: kind name warning");
+        check(std::string(toast_kind_name(ToastKind::kError)) ==
+                  "error",
+              "toast: kind name error");
+        check(std::string(toast_kind_name(
+                  static_cast<ToastKind>(99))) == "unknown",
+              "toast: kind name unknown");
+
+        // A fresh queue is empty.
+        {
+            ToastQueue queue;
+            check(queue.count() == 0, "toast: fresh queue empty");
+            check(queue.visible().empty(),
+                  "toast: fresh visible empty");
+        }
+        // Post basics: kind, text, posted time, default lifetime.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kSuccess, "Logged in", 10.0),
+                  "toast: post runs");
+            check(queue.count() == 1, "toast: one post counts one");
+            const std::vector<Toast> seen = queue.visible();
+            check(seen.size() == 1, "toast: visible holds the post");
+            check(seen[0].kind == ToastKind::kSuccess,
+                  "toast: kind kept");
+            check(seen[0].text == "Logged in", "toast: text kept");
+            check(near(seen[0].posted_at_s, 10.0),
+                  "toast: posted time kept");
+            check(near(seen[0].lifetime_s, kDefaultToastLifetimeS),
+                  "toast: default lifetime 5 s");
+            check(near(kDefaultToastLifetimeS, 5.0),
+                  "toast: default lifetime is 5 s");
+        }
+        // A custom lifetime is kept.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kWarning, "Low battery", 0.0,
+                             2.5),
+                  "toast: custom lifetime post runs");
+            check(near(queue.visible()[0].lifetime_s, 2.5),
+                  "toast: custom lifetime kept");
+        }
+        // Oldest-first order.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kInfo, "A", 0.0),
+                  "toast: order post A runs");
+            check(queue.post(ToastKind::kInfo, "B", 1.0),
+                  "toast: order post B runs");
+            check(queue.post(ToastKind::kInfo, "C", 2.0),
+                  "toast: order post C runs");
+            const std::vector<Toast> seen = queue.visible();
+            check(seen.size() == 3, "toast: order holds three");
+            check(seen[0].text == "A" && seen[1].text == "B" &&
+                      seen[2].text == "C",
+                  "toast: oldest first");
+            check(near(seen[0].posted_at_s, 0.0) &&
+                      near(seen[1].posted_at_s, 1.0) &&
+                      near(seen[2].posted_at_s, 2.0),
+                  "toast: order keeps posted times");
+        }
+        // The cap drops the oldest.
+        {
+            ToastQueue queue;
+            for (int i = 1; i <= 5; ++i) {
+                check(queue.post(ToastKind::kInfo,
+                                 "T" + std::to_string(i),
+                                 static_cast<double>(i)),
+                      "toast: cap post runs");
+            }
+            check(queue.count() == 4, "toast: cap holds four");
+            const std::vector<Toast> seen = queue.visible();
+            check(seen.size() == 4, "toast: cap visible four");
+            check(seen[0].text == "T2" && seen[3].text == "T5",
+                  "toast: cap drops the oldest");
+        }
+        // A repeated kind + text refreshes instead of stacking.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kInfo, "Hi", 0.0),
+                  "toast: refresh first post runs");
+            check(queue.post(ToastKind::kInfo, "Hi", 1.0, 9.0),
+                  "toast: refresh re-post runs");
+            check(queue.count() == 1,
+                  "toast: refresh does not duplicate");
+            check(near(queue.visible()[0].posted_at_s, 1.0),
+                  "toast: refresh moves the posted time");
+            check(near(queue.visible()[0].lifetime_s, 9.0),
+                  "toast: refresh moves the lifetime");
+        }
+        // Same text, different kind is a separate toast; same
+        // kind, different text is a separate toast.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kInfo, "Same", 0.0),
+                  "toast: kind-split first post runs");
+            check(queue.post(ToastKind::kWarning, "Same", 0.0),
+                  "toast: kind-split second post runs");
+            check(queue.count() == 2,
+                  "toast: different kind is separate");
+            check(queue.post(ToastKind::kInfo, "Other", 0.0),
+                  "toast: text-split post runs");
+            check(queue.count() == 3,
+                  "toast: different text is separate");
+        }
+        // A refresh after expiry is a fresh post.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kInfo, "X", 0.0),
+                  "toast: expiry-refresh first post runs");
+            check(queue.tick(5.0), "toast: expiry-refresh tick runs");
+            check(queue.count() == 0,
+                  "toast: expiry-refresh first post expired");
+            check(queue.post(ToastKind::kInfo, "X", 5.0),
+                  "toast: expiry-refresh re-post runs");
+            check(queue.count() == 1,
+                  "toast: expiry-refresh is a fresh post");
+            check(near(queue.visible()[0].posted_at_s, 5.0),
+                  "toast: expiry-refresh new posted time");
+        }
+        // The expiry boundary is exclusive: live 1 ms before
+        // the lifetime, gone at exactly the lifetime.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kInfo, "Edge", 0.0),
+                  "toast: boundary post runs");
+            check(queue.tick(4.999), "toast: boundary tick runs");
+            check(queue.count() == 1,
+                  "toast: live just before the lifetime");
+            check(queue.tick(5.0), "toast: boundary expiry tick runs");
+            check(queue.count() == 0,
+                  "toast: gone at exactly the lifetime");
+        }
+        // Mixed lifetimes prune independently.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kInfo, "Short", 0.0, 2.0),
+                  "toast: mixed short post runs");
+            check(queue.post(ToastKind::kInfo, "Long", 0.0, 10.0),
+                  "toast: mixed long post runs");
+            check(queue.tick(2.0), "toast: mixed tick runs");
+            check(queue.count() == 1,
+                  "toast: mixed short expired, long live");
+            check(queue.visible()[0].text == "Long",
+                  "toast: mixed survivor is the long one");
+            check(queue.tick(10.0), "toast: mixed expiry tick runs");
+            check(queue.count() == 0,
+                  "toast: mixed both gone at the long lifetime");
+        }
+        // Backwards clock refused on tick and on post.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kInfo, "Clock", 10.0),
+                  "toast: clock post runs");
+            check(!queue.tick(9.0), "toast: backwards tick refused");
+            check(queue.count() == 1,
+                  "toast: backwards tick leaves the queue alone");
+            check(!queue.post(ToastKind::kInfo, "Late", 9.0),
+                  "toast: backwards post refused");
+            check(queue.count() == 1,
+                  "toast: backwards post leaves the queue alone");
+            check(!queue.last_error().empty(),
+                  "toast: backwards clock sets an error");
+            // The same clock value is fine.
+            check(queue.post(ToastKind::kInfo, "Same clock", 10.0),
+                  "toast: equal clock post runs");
+            check(queue.count() == 2,
+                  "toast: equal clock post counts");
+        }
+        // Invalid posts are refused and leave the queue alone.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kInfo, "Kept", 0.0),
+                  "toast: invalid-setup post runs");
+            check(!queue.post(ToastKind::kInfo, "", 1.0),
+                  "toast: empty text refused");
+            check(!queue.post(ToastKind::kInfo, "NaN now", std::numeric_limits<double>::quiet_NaN()),
+                  "toast: NaN now refused");
+            check(!queue.post(ToastKind::kInfo, "Inf now", std::numeric_limits<double>::infinity()),
+                  "toast: +inf now refused");
+            check(!queue.post(ToastKind::kInfo, "Zero life", 1.0,
+                              0.0),
+                  "toast: zero lifetime refused");
+            check(!queue.post(ToastKind::kInfo, "Negative life", 1.0,
+                              -1.0),
+                  "toast: negative lifetime refused");
+            check(!queue.post(ToastKind::kInfo, "NaN life", 1.0, std::numeric_limits<double>::quiet_NaN()),
+                  "toast: NaN lifetime refused");
+            check(!queue.post(ToastKind::kInfo, "Inf life", 1.0, std::numeric_limits<double>::infinity()),
+                  "toast: +inf lifetime refused");
+            check(queue.count() == 1,
+                  "toast: invalid posts leave the queue alone");
+            check(!queue.last_error().empty(),
+                  "toast: invalid post sets an error");
+            check(!queue.tick(std::numeric_limits<double>::quiet_NaN()),
+                  "toast: NaN tick refused");
+            check(!queue.tick(std::numeric_limits<double>::infinity()),
+                  "toast: +inf tick refused");
+            check(queue.count() == 1,
+                  "toast: invalid ticks leave the queue alone");
+        }
+        // dismiss_all clears; dismissing an empty queue is fine.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kInfo, "One", 0.0),
+                  "toast: dismiss setup post one runs");
+            check(queue.post(ToastKind::kInfo, "Two", 0.0),
+                  "toast: dismiss setup post two runs");
+            queue.dismiss_all();
+            check(queue.count() == 0, "toast: dismiss_all clears");
+            check(queue.visible().empty(),
+                  "toast: dismiss_all visible empty");
+            queue.dismiss_all();
+            check(queue.count() == 0,
+                  "toast: dismiss_all on empty is fine");
+        }
+        // A refresh keeps its slot in oldest-first order.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kInfo, "A", 0.0),
+                  "toast: slot post A runs");
+            check(queue.post(ToastKind::kInfo, "B", 1.0),
+                  "toast: slot post B runs");
+            check(queue.post(ToastKind::kInfo, "A", 2.0),
+                  "toast: slot refresh runs");
+            const std::vector<Toast> seen = queue.visible();
+            check(seen.size() == 2, "toast: slot holds two");
+            check(seen[0].text == "A" && seen[1].text == "B",
+                  "toast: refresh keeps its slot");
+            check(near(seen[0].posted_at_s, 2.0),
+                  "toast: refreshed slot has the new time");
+        }
+        // A refresh at the cap drops nothing.
+        {
+            ToastQueue queue;
+            for (int i = 1; i <= 4; ++i) {
+                check(queue.post(ToastKind::kInfo,
+                                 "C" + std::to_string(i),
+                                 static_cast<double>(i)),
+                      "toast: cap-refresh setup runs");
+            }
+            check(queue.post(ToastKind::kInfo, "C2", 5.0),
+                  "toast: cap-refresh re-post runs");
+            check(queue.count() == 4,
+                  "toast: refresh at the cap drops nothing");
+            check(queue.visible()[0].text == "C1",
+                  "toast: cap-refresh oldest survives");
+        }
+        // Expired toasts do not count against the cap.
+        {
+            ToastQueue queue;
+            check(queue.post(ToastKind::kInfo, "Old", 0.0, 1.0),
+                  "toast: cap-count old post runs");
+            check(queue.post(ToastKind::kInfo, "B", 0.0),
+                  "toast: cap-count post B runs");
+            check(queue.post(ToastKind::kInfo, "C", 0.0),
+                  "toast: cap-count post C runs");
+            check(queue.post(ToastKind::kInfo, "D", 0.0),
+                  "toast: cap-count post D runs");
+            check(queue.tick(1.0), "toast: cap-count tick runs");
+            check(queue.count() == 3,
+                  "toast: cap-count expired toast pruned");
+            check(queue.post(ToastKind::kInfo, "E", 1.0),
+                  "toast: cap-count post E runs");
+            check(queue.count() == 4,
+                  "toast: cap-count new post fits");
+            check(queue.visible()[0].text == "B",
+                  "toast: cap-count no live toast dropped");
+        }
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

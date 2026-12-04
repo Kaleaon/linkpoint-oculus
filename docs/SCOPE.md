@@ -62,6 +62,18 @@ M6 is complete. M7 is the integration pass: the pieces M1–M6 built start worki
 - [x] M7.5 quick teleport panel (landmarks + home on one panel, M5.5 store + M3 rig teleport) — logic half (Dec 4, 2026): `TeleportPanel` (Home row + one row per landmark in name order + Close, `refresh()` grows the panel height with the store, rig move is local only) — `include/linkpoint_oculus/xr_teleport_panel.h` + `src/xr_teleport_panel.cpp`, harness 2511 checks, 0 failures — see docs/M7-TELEPORT.md. Base-gated: sending the move to the grid waits on the core agent-update path. The Filament leg drawing the panel is Windows-gated.
 - [x] M7.6 first-run onboarding in VR (Dec 4, 2026): `OnboardingFlow` (Welcome / Terms / Comfort / Done on the M7.1 panel pattern, the M1 `TosAcceptance` record + the M6 defaults, the Terms step skipped when the grid is already accepted, Back retracing the path actually walked, completion persisted as `done=1`) — `include/linkpoint_oculus/xr_onboarding.h` + `src/xr_onboarding.cpp`, harness 2682 checks, 0 failures — see docs/M7-ONBOARDING.md. The Filament leg drawing the panel and showing the terms text is Windows-gated. **The M7 queue is now complete.**
 
+## In scope for M8 (in-VR awareness & navigation)
+
+M7 is complete. M8 is the awareness pass: the wearer is in a headset and cannot glance at a desktop — the shell has to tell them what is happening around them and where they are, in the world, without a panel open. Full queue in docs/M8-AWARENESS.md.
+
+- [x] M8.1 toast / notification queue (Dec 4, 2026): `ToastQueue` (transient system messages — four kinds, 5 s default lifetime, four-toast cap with the oldest dropping, a repeated kind + text refreshing the live toast instead of stacking, an exclusive expiry boundary, backwards-clock refusal) — `include/linkpoint_oculus/xr_toast.h` + `src/xr_toast.cpp`, harness 2794 checks, 0 failures — see docs/M8-TOAST.md. Pure shell presentation, no `lp_*` surface involved. The Filament leg drawing the toasts and where they float are Windows-gated.
+- [ ] M8.2 nearby radar (roster + landmarks as bearings / distances around the wearer).
+- [ ] M8.3 nearby / friends panel (roster rows: distance, speaking, mute; click to face).
+- [ ] M8.4 teleport history (back / forward through visited rig positions).
+- [ ] M8.5 region info panel (region / parcel / position display; data base-gated).
+- [ ] M8.6 session clock / play-time (elapsed in-world time, mirror line + in-VR readout).
+- [ ] M8.7 object context menu (M5.1 picker's context action as a menu; execution base-gated).
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
