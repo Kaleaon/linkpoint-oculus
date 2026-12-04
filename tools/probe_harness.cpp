@@ -122,6 +122,7 @@
 #include "linkpoint_oculus/xr_session_resume.h"
 #include "linkpoint_oculus/xr_logout.h"
 #include "linkpoint_oculus/xr_onboarding.h"
+#include "linkpoint_oculus/xr_radar.h"
 #include "linkpoint_oculus/xr_toast.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_input.h"
@@ -9419,6 +9420,429 @@ int main(int argc, char** argv) {
                   "toast: cap-count new post fits");
             check(queue.visible()[0].text == "B",
                   "toast: cap-count no live toast dropped");
+        }
+    }
+
+    // --- M8.2 nearby radar ----------------------------------------------
+    {
+        const double kPi = 3.141592653589793;
+        const double kHalfPi = 1.5707963267948966;
+        const double kHead[3] = {0.0, 0.0, 1.6};
+        const double kIdent[4] = {0.0, 0.0, 0.0, 1.0};  // looks along +X
+        auto make_presence = [](const char* id, const char* name, double x,
+                                double y, double z, double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        auto make_landmark = [](const char* id, const char* name,
+                                const char* region, double x, double y,
+                                double z) {
+            Landmark lm;
+            lm.id = id;
+            lm.name = name;
+            lm.region = region;
+            lm.position[0] = x;
+            lm.position[1] = y;
+            lm.position[2] = z;
+            return lm;
+        };
+
+        // Kind names.
+        check(std::string(radar_contact_kind_name(
+                  RadarContactKind::kAvatar)) == "avatar",
+              "radar: kind name avatar");
+        check(std::string(radar_contact_kind_name(
+                  RadarContactKind::kLandmark)) == "landmark",
+              "radar: kind name landmark");
+        check(std::string(radar_contact_kind_name(
+                  static_cast<RadarContactKind>(99))) == "unknown",
+              "radar: kind name unknown");
+
+        // Config validation.
+        check(valid_radar_config(RadarConfig()),
+              "radar: default config valid");
+        check(near(RadarConfig().max_range_m, 64.0),
+              "radar: default range 64 m");
+        check(RadarConfig().max_contacts == 32,
+              "radar: default cap 32 contacts");
+        RadarConfig bad_cfg;
+        bad_cfg.max_range_m = 0.0;
+        check(!valid_radar_config(bad_cfg), "radar: range 0 refused");
+        bad_cfg = RadarConfig();
+        bad_cfg.max_range_m = 1001.0;
+        check(!valid_radar_config(bad_cfg), "radar: range 1001 refused");
+        bad_cfg = RadarConfig();
+        bad_cfg.max_range_m = 1000.0;
+        check(valid_radar_config(bad_cfg), "radar: range 1000 allowed");
+        bad_cfg = RadarConfig();
+        bad_cfg.max_contacts = 0;
+        check(!valid_radar_config(bad_cfg), "radar: cap 0 refused");
+        bad_cfg = RadarConfig();
+        bad_cfg.max_contacts = 513;
+        check(!valid_radar_config(bad_cfg), "radar: cap 513 refused");
+        bad_cfg = RadarConfig();
+        bad_cfg.max_contacts = 512;
+        check(valid_radar_config(bad_cfg), "radar: cap 512 allowed");
+
+        // Invalid radars refuse every refresh.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            NearbyRadar no_roster(nullptr, &store);
+            check(!no_roster.is_valid(), "radar: null roster invalid");
+            check(!no_roster.refresh(kHead, kIdent),
+                  "radar: null roster refresh refused");
+            check(no_roster.count() == 0, "radar: null roster empty");
+            NearbyRadar no_store(&roster, nullptr);
+            check(!no_store.is_valid(), "radar: null store invalid");
+            check(!no_store.refresh(kHead, kIdent),
+                  "radar: null store refresh refused");
+            RadarConfig zero_range;
+            zero_range.max_range_m = 0.0;
+            NearbyRadar bad_range(&roster, &store, zero_range);
+            check(!bad_range.is_valid(), "radar: bad config invalid");
+            check(!bad_range.refresh(kHead, kIdent),
+                  "radar: bad config refresh refused");
+            NearbyRadar good(&roster, &store);
+            check(good.is_valid(), "radar: live roster+store valid");
+            check(good.count() == 0, "radar: fresh radar empty");
+            check(good.contacts().empty(), "radar: fresh contacts empty");
+            check(good.refresh(kHead, kIdent),
+                  "radar: empty sources refresh runs");
+            check(good.count() == 0, "radar: empty sources stay empty");
+        }
+        // One avatar straight ahead: bearing 0, distance kept.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            NearbyRadar radar(&roster, &store);
+            check(roster.update_presence(
+                      make_presence("a1", "Ada", 10.0, 0.0, 0.0, 0.0), 0.0),
+                  "radar: ahead add runs");
+            check(radar.refresh(kHead, kIdent), "radar: ahead refresh runs");
+            check(radar.count() == 1, "radar: ahead counts one");
+            const RadarContact& c = radar.contacts()[0];
+            check(c.kind == RadarContactKind::kAvatar,
+                  "radar: ahead kind avatar");
+            check(c.id == "a1", "radar: ahead id kept");
+            check(c.name == "Ada", "radar: ahead name kept");
+            check(near(c.bearing_rad, 0.0), "radar: ahead bearing 0");
+            check(near(c.distance_m, 10.0), "radar: ahead distance 10");
+            check(!c.speaking, "radar: silent avatar not speaking");
+            check(!c.muted, "radar: unmuted avatar not muted");
+        }
+        // The four cardinal bearings from the identity head pose.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            NearbyRadar radar(&roster, &store);
+            check(roster.update_presence(
+                      make_presence("r", "Right", 0.0, 10.0, 0.0, 0.0), 0.0),
+                  "radar: right add runs");
+            check(radar.refresh(kHead, kIdent), "radar: right refresh runs");
+            check(near(radar.contacts()[0].bearing_rad, kHalfPi),
+                  "radar: +Y is +pi/2 (right)");
+            check(roster.update_presence(
+                      make_presence("l", "Left", 0.0, -10.0, 0.0, 0.0), 0.0),
+                  "radar: left add runs");
+            check(radar.refresh(kHead, kIdent), "radar: left refresh runs");
+            // Two contacts at the same distance: id order ("l" first).
+            check(radar.contacts()[0].id == "l",
+                  "radar: tie orders by id");
+            check(near(radar.contacts()[0].bearing_rad, -kHalfPi),
+                  "radar: -Y is -pi/2 (left)");
+            check(near(radar.contacts()[1].bearing_rad, kHalfPi),
+                  "radar: tie keeps right at +pi/2");
+            check(roster.update_presence(
+                      make_presence("b", "Back", -10.0, 0.0, 0.0, 0.0), 0.0),
+                  "radar: behind add runs");
+            check(radar.refresh(kHead, kIdent),
+                  "radar: behind refresh runs");
+            check(radar.count() == 3, "radar: three cardinals count");
+            // "b" sorts first by id among the three tied contacts.
+            check(radar.contacts()[0].id == "b",
+                  "radar: behind sorts first by id");
+            check(near(radar.contacts()[0].bearing_rad, kPi),
+                  "radar: -X is +pi (behind)");
+        }
+        // Bearings follow the head yaw: at yaw +90 the wearer
+        // faces +Y, so +Y is ahead and +X is to the left.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            NearbyRadar radar(&roster, &store);
+            const double kYaw90[4] = {0.0, 0.0, 0.7071067811865476,
+                                      0.7071067811865476};
+            check(roster.update_presence(
+                      make_presence("n", "North", 0.0, 10.0, 0.0, 0.0), 0.0),
+                  "radar: yaw90 add runs");
+            check(radar.refresh(kHead, kYaw90), "radar: yaw90 refresh runs");
+            check(near(radar.contacts()[0].bearing_rad, 0.0),
+                  "radar: yaw90 +Y is ahead");
+            check(roster.update_presence(
+                      make_presence("e", "East", 10.0, 0.0, 0.0, 0.0), 0.0),
+                  "radar: yaw90 east add runs");
+            check(radar.refresh(kHead, kYaw90),
+                  "radar: yaw90 east refresh runs");
+            check(radar.contacts()[0].id == "e",
+                  "radar: yaw90 east sorts first by id");
+            check(near(radar.contacts()[0].bearing_rad, -kHalfPi),
+                  "radar: yaw90 +X is -pi/2 (left)");
+            check(near(radar.contacts()[1].bearing_rad, 0.0),
+                  "radar: yaw90 +Y still ahead");
+        }
+        // Distance is ground-plane only: height does not count.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            NearbyRadar radar(&roster, &store);
+            check(roster.update_presence(
+                      make_presence("h", "High", 10.0, 0.0, 100.0, 0.0),
+                      0.0),
+                  "radar: high add runs");
+            check(radar.refresh(kHead, kIdent), "radar: high refresh runs");
+            check(near(radar.contacts()[0].distance_m, 10.0),
+                  "radar: height ignored in distance");
+            check(near(radar.contacts()[0].bearing_rad, 0.0),
+                  "radar: height ignored in bearing");
+            check(roster.update_presence(
+                      make_presence("o", "Overhead", 0.0, 0.0, 50.0, 0.0),
+                      0.0),
+                  "radar: overhead add runs");
+            check(radar.refresh(kHead, kIdent),
+                  "radar: overhead refresh runs");
+            check(radar.contacts()[0].id == "o",
+                  "radar: overhead is nearest at distance 0");
+            check(near(radar.contacts()[0].distance_m, 0.0),
+                  "radar: overhead distance 0");
+            check(near(radar.contacts()[0].bearing_rad, 0.0),
+                  "radar: overhead bearing 0");
+        }
+        // Distance clamps at the range; ordering still uses the
+        // true distance, so a 100 m contact sorts after a 70 m
+        // one even though both read 64 m.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            NearbyRadar radar(&roster, &store);
+            check(roster.update_presence(
+                      make_presence("far", "Far", 100.0, 0.0, 0.0, 0.0),
+                      0.0),
+                  "radar: clamp far add runs");
+            check(roster.update_presence(
+                      make_presence("mid", "Mid", 70.0, 0.0, 0.0, 0.0),
+                      0.0),
+                  "radar: clamp mid add runs");
+            check(radar.refresh(kHead, kIdent), "radar: clamp refresh runs");
+            check(radar.count() == 2, "radar: clamp counts two");
+            check(radar.contacts()[0].id == "mid",
+                  "radar: clamp orders by true distance");
+            check(near(radar.contacts()[0].distance_m, 64.0),
+                  "radar: 70 m clamps to 64");
+            check(near(radar.contacts()[1].distance_m, 64.0),
+                  "radar: 100 m clamps to 64");
+            RadarConfig wide;
+            wide.max_range_m = 200.0;
+            NearbyRadar wide_radar(&roster, &store, wide);
+            check(wide_radar.refresh(kHead, kIdent),
+                  "radar: wide refresh runs");
+            check(near(wide_radar.contacts()[0].distance_m, 70.0),
+                  "radar: wide range keeps 70");
+            check(near(wide_radar.contacts()[1].distance_m, 100.0),
+                  "radar: wide range keeps 100");
+        }
+        // Nearest-first ordering across avatars and landmarks,
+        // with landmarks carrying no speaking / mute state.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            NearbyRadar radar(&roster, &store);
+            check(roster.update_presence(
+                      make_presence("a30", "Thirty", 30.0, 0.0, 0.0, 0.0),
+                      0.0),
+                  "radar: mixed avatar add runs");
+            check(store.add_landmark(make_landmark(
+                      "lm5", "Home Base", "Home", 5.0, 0.0, 0.0)),
+                  "radar: mixed landmark add runs");
+            check(store.add_landmark(make_landmark(
+                      "lm20", "Club", "Downtown", 0.0, 20.0, 0.0)),
+                  "radar: mixed landmark 2 add runs");
+            check(roster.update_presence(
+                      make_presence("a10", "Ten", 0.0, 10.0, 0.0, 0.0),
+                      0.0),
+                  "radar: mixed avatar 2 add runs");
+            check(radar.refresh(kHead, kIdent),
+                  "radar: mixed refresh runs");
+            check(radar.count() == 4, "radar: mixed counts four");
+            check(radar.contacts()[0].id == "lm5",
+                  "radar: mixed nearest is the 5 m landmark");
+            check(radar.contacts()[0].kind == RadarContactKind::kLandmark,
+                  "radar: mixed nearest kind landmark");
+            check(radar.contacts()[0].name == "Home Base",
+                  "radar: mixed landmark name kept");
+            check(!radar.contacts()[0].speaking,
+                  "radar: landmark never speaking");
+            check(!radar.contacts()[0].muted,
+                  "radar: landmark never muted");
+            check(near(radar.contacts()[0].bearing_rad, 0.0),
+                  "radar: mixed landmark bearing 0");
+            check(radar.contacts()[1].id == "a10",
+                  "radar: mixed second is the 10 m avatar");
+            check(radar.contacts()[2].id == "lm20",
+                  "radar: mixed third is the 20 m landmark");
+            check(near(radar.contacts()[2].bearing_rad, kHalfPi),
+                  "radar: mixed landmark +Y bearing +pi/2");
+            check(radar.contacts()[3].id == "a30",
+                  "radar: mixed last is the 30 m avatar");
+        }
+        // Speaking and mute state ride through from the roster.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            NearbyRadar radar(&roster, &store);
+            check(roster.update_presence(
+                      make_presence("talk", "Talker", 5.0, 0.0, 0.0, 0.9),
+                      0.0),
+                  "radar: speaking add runs");
+            check(roster.update_presence(
+                      make_presence("quiet", "Quiet", 6.0, 0.0, 0.0, 0.0),
+                      0.0),
+                  "radar: quiet add runs");
+            check(radar.refresh(kHead, kIdent),
+                  "radar: speaking refresh runs");
+            check(radar.contacts()[0].speaking,
+                  "radar: loud avatar speaking");
+            check(!radar.contacts()[1].speaking,
+                  "radar: silent avatar not speaking");
+            check(roster.mute("talk"), "radar: mute runs");
+            check(radar.refresh(kHead, kIdent),
+                  "radar: muted refresh runs");
+            check(radar.contacts()[0].muted,
+                  "radar: muted avatar flagged muted");
+            check(!radar.contacts()[0].speaking,
+                  "radar: muted avatar forced silent");
+        }
+        // The contact cap keeps the nearest; refresh rebuilds
+        // from the live roster and store, so moves and removals
+        // show up on the next refresh.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            RadarConfig capped;
+            capped.max_contacts = 2;
+            NearbyRadar radar(&roster, &store, capped);
+            check(roster.update_presence(
+                      make_presence("a1", "One", 1.0, 0.0, 0.0, 0.0), 0.0),
+                  "radar: cap add 1 runs");
+            check(roster.update_presence(
+                      make_presence("a2", "Two", 2.0, 0.0, 0.0, 0.0), 0.0),
+                  "radar: cap add 2 runs");
+            check(roster.update_presence(
+                      make_presence("a3", "Three", 3.0, 0.0, 0.0, 0.0),
+                      0.0),
+                  "radar: cap add 3 runs");
+            check(radar.refresh(kHead, kIdent), "radar: cap refresh runs");
+            check(radar.count() == 2, "radar: cap holds two");
+            check(radar.contacts()[0].id == "a1",
+                  "radar: cap keeps nearest");
+            check(radar.contacts()[1].id == "a2",
+                  "radar: cap keeps second nearest");
+            check(roster.update_presence(
+                      make_presence("a3", "Three", 0.5, 0.0, 0.0, 0.0),
+                      1.0),
+                  "radar: cap move runs");
+            check(radar.refresh(kHead, kIdent),
+                  "radar: cap move refresh runs");
+            check(radar.contacts()[0].id == "a3",
+                  "radar: moved avatar becomes nearest");
+            check(near(radar.contacts()[0].distance_m, 0.5),
+                  "radar: moved avatar distance updated");
+            check(roster.remove_presence("a3"), "radar: cap remove runs");
+            check(radar.refresh(kHead, kIdent),
+                  "radar: cap remove refresh runs");
+            check(radar.count() == 2, "radar: cap refills after remove");
+            check(radar.contacts()[0].id == "a1",
+                  "radar: a1 nearest after remove");
+            check(radar.contacts()[1].id == "a2",
+                  "radar: a2 second after remove");
+        }
+        // Refusals leave the contact list alone.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            NearbyRadar radar(&roster, &store);
+            check(roster.update_presence(
+                      make_presence("a1", "Ada", 10.0, 0.0, 0.0, 0.0), 0.0),
+                  "radar: refusal add runs");
+            check(radar.refresh(kHead, kIdent),
+                  "radar: refusal first refresh runs");
+            check(radar.count() == 1, "radar: refusal list has one");
+            double bad_head[3] = {0.0, 0.0, std::nan("")};
+            check(!radar.refresh(bad_head, kIdent),
+                  "radar: NaN head position refused");
+            check(radar.count() == 1, "radar: NaN head leaves list alone");
+            check(radar.contacts()[0].id == "a1",
+                  "radar: NaN head keeps the contact");
+            double bad_quat[4] = {0.0, 0.0, 0.0, std::nan("")};
+            check(!radar.refresh(kHead, bad_quat),
+                  "radar: NaN head orientation refused");
+            check(radar.count() == 1,
+                  "radar: NaN orientation leaves list alone");
+            check(!radar.refresh(nullptr, kIdent),
+                  "radar: null head position refused");
+            check(!radar.refresh(kHead, nullptr),
+                  "radar: null head orientation refused");
+            check(radar.count() == 1,
+                  "radar: null head args leave list alone");
+        }
+        // Looking straight down or up has no ground-plane
+        // facing, so there is no bearing to measure.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            NearbyRadar radar(&roster, &store);
+            check(roster.update_presence(
+                      make_presence("a1", "Ada", 10.0, 0.0, 0.0, 0.0), 0.0),
+                  "radar: pitch add runs");
+            // +90 deg about +Y: forward (1,0,0) -> (0,0,-1).
+            const double kDown[4] = {0.0, 0.7071067811865476, 0.0,
+                                     0.7071067811865476};
+            check(!radar.refresh(kHead, kDown),
+                  "radar: looking straight down refused");
+            check(radar.count() == 0,
+                  "radar: down refusal leaves list empty");
+            // -90 deg about +Y: forward (1,0,0) -> (0,0,+1).
+            const double kUp[4] = {0.0, -0.7071067811865476, 0.0,
+                                   0.7071067811865476};
+            check(!radar.refresh(kHead, kUp),
+                  "radar: looking straight up refused");
+            check(radar.count() == 0,
+                  "radar: up refusal leaves list empty");
+            check(radar.refresh(kHead, kIdent),
+                  "radar: level refresh runs after pitch refusals");
+            check(radar.count() == 1,
+                  "radar: level refresh rebuilds after pitch refusals");
+        }
+        // A zero-norm quaternion reads as the identity (the
+        // xr_math seam rule), so the radar still works.
+        {
+            SocialRoster roster;
+            LandmarkStore store;
+            NearbyRadar radar(&roster, &store);
+            check(roster.update_presence(
+                      make_presence("a1", "Ada", 10.0, 0.0, 0.0, 0.0), 0.0),
+                  "radar: zero-quat add runs");
+            const double kZero[4] = {0.0, 0.0, 0.0, 0.0};
+            check(radar.refresh(kHead, kZero),
+                  "radar: zero quaternion refresh runs");
+            check(near(radar.contacts()[0].bearing_rad, 0.0),
+                  "radar: zero quaternion faces +X");
         }
     }
 

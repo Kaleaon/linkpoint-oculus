@@ -67,7 +67,7 @@ M6 is complete. M7 is the integration pass: the pieces M1–M6 built start worki
 M7 is complete. M8 is the awareness pass: the wearer is in a headset and cannot glance at a desktop — the shell has to tell them what is happening around them and where they are, in the world, without a panel open. Full queue in docs/M8-AWARENESS.md.
 
 - [x] M8.1 toast / notification queue (Dec 4, 2026): `ToastQueue` (transient system messages — four kinds, 5 s default lifetime, four-toast cap with the oldest dropping, a repeated kind + text refreshing the live toast instead of stacking, an exclusive expiry boundary, backwards-clock refusal) — `include/linkpoint_oculus/xr_toast.h` + `src/xr_toast.cpp`, harness 2794 checks, 0 failures — see docs/M8-TOAST.md. Pure shell presentation, no `lp_*` surface involved. The Filament leg drawing the toasts and where they float are Windows-gated.
-- [ ] M8.2 nearby radar (roster + landmarks as bearings / distances around the wearer).
+- [x] M8.2 nearby radar (Dec 4, 2026): `NearbyRadar` (roster + landmarks as facing-relative bearings / ground-plane distances from the rig's head pose, nearest first, distances clamped to a configurable 64 m range, speaking + mute state carried for avatars) — `include/linkpoint_oculus/xr_radar.h` + `src/xr_radar.cpp`, harness 2930 checks, 0 failures — see docs/M8-RADAR.md. Pure shell geometry on data the shell already holds. The Filament leg drawing the radar ring is Windows-gated.
 - [ ] M8.3 nearby / friends panel (roster rows: distance, speaking, mute; click to face).
 - [ ] M8.4 teleport history (back / forward through visited rig positions).
 - [ ] M8.5 region info panel (region / parcel / position display; data base-gated).

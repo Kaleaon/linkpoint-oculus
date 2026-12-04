@@ -28,13 +28,13 @@ linkpoint-base.
   no `lp_*` surface involved. The Filament leg drawing the
   toasts and where they float are Windows-gated; where
   they sit is Joe's call when work reaches it.
-- [ ] **M8.2 nearby radar** — the M4 roster + the M5.5
-  landmarks as bearings and distances around the wearer:
-  facing-relative angles from the rig's head pose,
-  distances clamped to a configurable range, nearest
-  ordering, avatars and landmarks in one list. Pure
-  geometry on data the shell already holds; the Filament
-  leg drawing the radar is Windows-gated.
+- [x] **M8.2 nearby radar** (Dec 4, 2026): `NearbyRadar` —
+  the M4 roster + the M5.5 landmarks as facing-relative
+  bearings and ground-plane distances from the rig's head
+  pose, nearest first, distances clamped to a configurable
+  range — see docs/M8-RADAR.md. Pure geometry on data the
+  shell already holds; the Filament leg drawing the radar
+  is Windows-gated.
 - [ ] **M8.3 nearby / friends panel** — the roster as
   clickable rows on the M7.1 panel pattern (distance,
   speaking indicator, local mute state, click to face the

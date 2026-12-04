@@ -59,6 +59,7 @@ add_library(lpoculus_core STATIC
     src/xr_teleport_panel.cpp
     src/xr_onboarding.cpp
     src/xr_toast.cpp
+    src/xr_radar.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -215,7 +216,11 @@ endif()
 # dropping, a repeated kind + text refreshing the live toast
 # instead of stacking, an exclusive expiry boundary,
 # backwards-clock refusal — no OpenXR calls, no rendering,
-# no grid traffic).
+# no grid traffic), and the M8 nearby radar (the M4 roster
+# + the M5.5 landmarks as facing-relative bearings and
+# ground-plane distances from the rig's head pose, nearest
+# first, distances clamped to a configurable range — no
+# OpenXR calls, no rendering, no grid traffic).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)
