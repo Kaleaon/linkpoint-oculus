@@ -39,6 +39,7 @@ add_library(lpoculus_core STATIC
     src/xr_input.cpp
     src/xr_rig.cpp
     src/xr_ui.cpp
+    src/xr_social.cpp
     src/base_bridge.cpp
     src/diagnostics.cpp
     src/diagnostics_prefs.cpp
@@ -106,7 +107,9 @@ endif()
 # the frame loop — no OpenXR calls, no grid traffic), and the M3
 # laser-pointer UI interaction (ray/panel hit test, hover + press /
 # release / click events on the aim ray — no OpenXR calls, no
-# rendering).
+# rendering), and the M4 social presence roster (nearby avatars,
+# speaking hysteresis, name-tag geometry, local mute — no OpenXR
+# calls, no grid traffic).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

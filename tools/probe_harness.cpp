@@ -46,6 +46,7 @@
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_rig.h"
+#include "linkpoint_oculus/xr_social.h"
 #include "linkpoint_oculus/xr_ui.h"
 #include "linkpoint_oculus/xr_scene.h"
 #include "linkpoint_oculus/xr_session.h"
@@ -2197,6 +2198,287 @@ int main(int argc, char** argv) {
                   std::string(UiPointer::event_name(UiEventKind::kHoverEnter)) ==
                       "hover_enter",
               "ui: event names resolve");
+    }
+
+    // --- M4 social presence -------------------------------------------
+    {
+        auto make_presence = [](const char* id, const char* name, double x,
+                                double y, double z, double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        const double kHead[3] = {0.0, 0.0, 1.6};
+        const double kIdent[4] = {0.0, 0.0, 0.0, 1.0};  // looks along +X
+
+        // Config validation.
+        SocialConfig bad_cfg;
+        bad_cfg.speaking_off_level = 0.3;  // == on level: invalid
+        check(!valid_social_config(bad_cfg), "social: off >= on refused");
+        bad_cfg = SocialConfig();
+        bad_cfg.speaking_release_frames = 0;
+        check(!valid_social_config(bad_cfg), "social: release 0 refused");
+        bad_cfg = SocialConfig();
+        bad_cfg.max_avatars = 0;
+        check(!valid_social_config(bad_cfg), "social: max 0 refused");
+        bad_cfg = SocialConfig();
+        bad_cfg.nametag_half_fov_rad = 2.0;
+        check(!valid_social_config(bad_cfg), "social: half-FOV >= pi/2 refused");
+        check(valid_social_config(SocialConfig()),
+              "social: default config valid");
+
+        // Presence validation.
+        check(!valid_avatar_presence(make_presence("", "A", 0, 0, 0, 0)),
+              "social: empty id refused");
+        check(!valid_avatar_presence(make_presence("a", "", 0, 0, 0, 0)),
+              "social: empty name refused");
+        AvatarPresence nan_p = make_presence("a", "A", 0, 0, 0, 0);
+        nan_p.position[0] = std::nan("");
+        check(!valid_avatar_presence(nan_p), "social: NaN position refused");
+        check(!valid_avatar_presence(make_presence("a", "A", 0, 0, 0, 1.5)),
+              "social: voice level > 1 refused");
+        check(valid_avatar_presence(make_presence("a", "A", 1, 2, 0, 0.5)),
+              "social: good presence valid");
+
+        SocialRoster roster;
+        // Arrival + refresh.
+        check(roster.update_presence(make_presence("aaa", "Alice", 3, 0, 0, 0),
+                                     0.0) &&
+                  roster.count() == 1 && roster.has("aaa") &&
+                  roster.events().size() == 1 &&
+                  roster.events()[0].kind == SocialEventKind::kAvatarArrived &&
+                  roster.events()[0].agent_id == "aaa",
+              "social: arrival emits arrived");
+        AvatarPresence got;
+        check(roster.get("aaa", &got) && got.display_name == "Alice" &&
+                  near3(got.position, 3, 0, 0) && !got.speaking &&
+                  near(got.last_seen_s, 0.0),
+              "social: get returns the record");
+        check(!roster.get("missing", &got), "social: get unknown fails");
+        // Refresh updates name/position and stamps the clock.
+        check(roster.update_presence(make_presence("aaa", "Alice2", 4, 1, 0, 0),
+                                     2.0) &&
+                  roster.get("aaa", &got) && got.display_name == "Alice2" &&
+                  near3(got.position, 4, 1, 0) && near(got.last_seen_s, 2.0) &&
+                  roster.events().empty(),
+              "social: silent refresh updates the record");
+        // Backwards clock refuses and leaves the record alone.
+        check(!roster.update_presence(make_presence("aaa", "Alice3", 9, 9, 0, 0),
+                                      1.0) &&
+                  !roster.last_error().empty() &&
+                  roster.get("aaa", &got) && near3(got.position, 4, 1, 0),
+              "social: backwards clock refused");
+        // Bad updates refuse.
+        check(!roster.update_presence(make_presence("aaa", "Alice", 0, 0, 0, 0),
+                                      -1.0) &&
+                  !roster.update_presence(make_presence("", "X", 0, 0, 0, 0),
+                                          3.0),
+              "social: bad now / bad record refused");
+        SocialConfig bad_roster_cfg;
+        bad_roster_cfg.stale_after_s = 0.0;
+        SocialRoster bad_roster(bad_roster_cfg);
+        check(!bad_roster.update_presence(make_presence("x", "X", 0, 0, 0, 0),
+                                          0.0) &&
+                  !bad_roster.last_error().empty(),
+              "social: bad config refuses updates");
+
+        // Speaking hysteresis: on at >= 0.3, off only after 5
+        // consecutive updates below 0.1.
+        check(roster.update_presence(make_presence("aaa", "Alice2", 4, 1, 0, 0.29),
+                                     3.0) &&
+                  roster.get("aaa", &got) && !got.speaking &&
+                  roster.events().empty(),
+              "social: 0.29 does not start speaking");
+        check(roster.update_presence(make_presence("aaa", "Alice2", 4, 1, 0, 0.3),
+                                     4.0) &&
+                  roster.get("aaa", &got) && got.speaking &&
+                  roster.events().size() == 1 &&
+                  roster.events()[0].kind == SocialEventKind::kSpeakingStarted,
+              "social: 0.30 starts speaking");
+        // Four below-off updates: still speaking.
+        bool still_speaking = true;
+        for (int i = 0; i < 4; ++i) {
+            still_speaking = still_speaking &&
+                roster.update_presence(
+                    make_presence("aaa", "Alice2", 4, 1, 0, 0.05), 5.0 + i) &&
+                roster.get("aaa", &got) && got.speaking &&
+                roster.events().empty();
+        }
+        check(still_speaking, "social: 4 below-off frames keep speaking");
+        // One at-off-level update resets the count; four more
+        // below-off still do not stop it.
+        check(roster.update_presence(make_presence("aaa", "Alice2", 4, 1, 0, 0.1),
+                                     9.0) &&
+                  roster.get("aaa", &got) && got.speaking,
+              "social: at-off-level update resets release count");
+        for (int i = 0; i < 4; ++i) {
+            still_speaking = still_speaking &&
+                roster.update_presence(
+                    make_presence("aaa", "Alice2", 4, 1, 0, 0.0), 10.0 + i) &&
+                roster.get("aaa", &got) && got.speaking;
+        }
+        check(still_speaking, "social: release count restarts after reset");
+        check(roster.update_presence(make_presence("aaa", "Alice2", 4, 1, 0, 0.0),
+                                     14.0) &&
+                  roster.get("aaa", &got) && !got.speaking &&
+                  roster.events().size() == 1 &&
+                  roster.events()[0].kind == SocialEventKind::kSpeakingStopped,
+              "social: 5th consecutive below-off stops speaking");
+
+        // Roster cap.
+        SocialConfig tiny_cfg;
+        tiny_cfg.max_avatars = 2;
+        SocialRoster tiny(tiny_cfg);
+        check(tiny.update_presence(make_presence("a", "A", 0, 0, 0, 0), 0.0) &&
+                  tiny.update_presence(make_presence("b", "B", 1, 0, 0, 0), 0.0) &&
+                  !tiny.update_presence(make_presence("c", "C", 2, 0, 0, 0), 0.0) &&
+                  !tiny.last_error().empty() && tiny.count() == 2 &&
+                  tiny.update_presence(make_presence("a", "A", 0, 0, 0, 0), 1.0),
+              "social: cap refuses new ids, refresh still works");
+
+        // Nearest ordering (distance ties break by id).
+        SocialRoster near_roster;
+        near_roster.update_presence(make_presence("far", "Far", 10, 0, 0, 0), 0.0);
+        near_roster.update_presence(make_presence("mid", "Mid", 5, 0, 0, 0), 0.0);
+        near_roster.update_presence(make_presence("near", "Near", 1, 0, 0, 0), 0.0);
+        near_roster.update_presence(make_presence("tie-b", "TB", 0, 3, 0, 0), 0.0);
+        near_roster.update_presence(make_presence("tie-a", "TA", 3, 0, 0, 0), 0.0);
+        std::vector<std::string> ids;
+        const double kOrigin[3] = {0.0, 0.0, 0.0};
+        check(near_roster.nearest(3, kOrigin, &ids) && ids.size() == 3 &&
+                  ids[0] == "near" && ids[1] == "tie-a" && ids[2] == "tie-b",
+              "social: nearest sorts by distance, ties by id");
+        check(near_roster.nearest(99, kOrigin, &ids) && ids.size() == 5 &&
+                  ids[4] == "far",
+              "social: nearest limit above count returns all");
+        check(!near_roster.nearest(0, kOrigin, &ids) &&
+                  !near_roster.nearest(1, nullptr, &ids),
+              "social: nearest refuses limit 0 / NULL from");
+
+        // Name-tag anchor + visibility.
+        double anchor[3];
+        check(near_roster.nametag_anchor("near", anchor) &&
+                  near3(anchor, 1, 0, 0.35),
+              "social: tag anchor is feet + head height");
+        check(!near_roster.nametag_anchor("missing", anchor),
+              "social: tag anchor unknown id fails");
+        bool visible = false;
+        check(near_roster.nametag_visible("near", kHead, kIdent, &visible) &&
+                  visible,
+              "social: tag ahead of the wearer is visible");
+        check(near_roster.nametag_visible("far", kHead, kIdent, &visible) &&
+                  visible,
+              "social: tag at 10 m is visible");
+        // Behind the wearer: not visible.
+        SocialRoster behind_roster;
+        behind_roster.update_presence(make_presence("back", "Back", -5, 0, 0, 0),
+                                      0.0);
+        check(behind_roster.nametag_visible("back", kHead, kIdent, &visible) &&
+                  !visible,
+              "social: tag behind the wearer is hidden");
+        // Past the max tag distance: hidden.
+        SocialRoster far_roster;
+        far_roster.update_presence(make_presence("gone", "Gone", 40, 0, 0, 0),
+                                   0.0);
+        check(far_roster.nametag_visible("gone", kHead, kIdent, &visible) &&
+                  !visible,
+              "social: tag past max distance is hidden");
+        // Bad head args refuse.
+        const double kNanHead[3] = {0.0, 0.0, std::nan("")};
+        check(!near_roster.nametag_visible("near", kNanHead, kIdent, &visible) &&
+                  !near_roster.nametag_visible("near", kHead, nullptr, &visible) &&
+                  !near_roster.nametag_visible("missing", kHead, kIdent, &visible),
+              "social: tag visibility refuses bad args / unknown id");
+
+        // Local mute.
+        SocialRoster mute_roster;
+        mute_roster.update_presence(make_presence("m1", "M1", 2, 0, 0, 0.9),
+                                    0.0);
+        check(mute_roster.events().size() == 2 &&
+                  mute_roster.events()[1].kind ==
+                      SocialEventKind::kSpeakingStarted,
+              "social: loud arrival speaks");
+        check(mute_roster.mute("m1") && mute_roster.is_muted("m1") &&
+                  mute_roster.muted_count() == 1 &&
+                  mute_roster.events().size() == 1 &&
+                  mute_roster.events()[0].kind ==
+                      SocialEventKind::kSpeakingStopped,
+              "social: muting a speaker stops speaking");
+        check(!mute_roster.mute("m1"), "social: double mute refuses");
+        // Muted avatar's voice is ignored.
+        check(mute_roster.update_presence(make_presence("m1", "M1", 2, 0, 0, 0.9),
+                                          1.0) &&
+                  mute_roster.get("m1", &got) && !got.speaking &&
+                  mute_roster.events().empty(),
+              "social: muted avatar never speaks");
+        check(mute_roster.unmute("m1") && !mute_roster.is_muted("m1") &&
+                  mute_roster.muted_count() == 0 &&
+                  mute_roster.update_presence(make_presence("m1", "M1", 2, 0, 0, 0.9),
+                                              2.0) &&
+                  mute_roster.get("m1", &got) && got.speaking,
+              "social: unmute lets speaking resume");
+        check(!mute_roster.unmute("m1"), "social: double unmute refuses");
+        check(!mute_roster.mute(""), "social: mute empty id refuses");
+        // Muting an absent id is recorded, so a later arrival is
+        // already muted.
+        check(mute_roster.mute("ghost") && mute_roster.is_muted("ghost") &&
+                  mute_roster.update_presence(make_presence("ghost", "G", 1, 0, 0, 0.9),
+                                              3.0) &&
+                  mute_roster.get("ghost", &got) && !got.speaking,
+              "social: pre-muted arrival stays silent");
+
+        // Remove: speaking avatar emits stopped then left; mute
+        // survives the removal.
+        SocialRoster rm_roster;
+        rm_roster.update_presence(make_presence("r1", "R1", 1, 0, 0, 0.9), 0.0);
+        rm_roster.mute("r1");  // stops speaking, then unmute to re-speak
+        rm_roster.unmute("r1");
+        rm_roster.update_presence(make_presence("r1", "R1", 1, 0, 0, 0.9), 1.0);
+        rm_roster.mute("r1");
+        check(rm_roster.remove_presence("r1") && rm_roster.count() == 0 &&
+                  rm_roster.events().size() == 1 &&
+                  rm_roster.events()[0].kind == SocialEventKind::kAvatarLeft &&
+                  rm_roster.is_muted("r1"),
+              "social: remove of a muted avatar is a bare left, mute kept");
+        check(!rm_roster.remove_presence("r1"),
+              "social: remove unknown returns false");
+        SocialRoster rm2;
+        rm2.update_presence(make_presence("s1", "S1", 1, 0, 0, 0.9), 0.0);
+        check(rm2.remove_presence("s1") && rm2.events().size() == 2 &&
+                  rm2.events()[0].kind == SocialEventKind::kSpeakingStopped &&
+                  rm2.events()[1].kind == SocialEventKind::kAvatarLeft,
+              "social: remove of a speaker stops then leaves");
+
+        // Prune: stale records leave (speaking first), fresh ones
+        // stay; boundary is exclusive (exactly stale_after stays).
+        SocialRoster prune_roster;
+        prune_roster.update_presence(make_presence("p1", "P1", 1, 0, 0, 0.9), 0.0);
+        prune_roster.update_presence(make_presence("p2", "P2", 2, 0, 0, 0.0), 0.0);
+        prune_roster.update_presence(make_presence("p3", "P3", 3, 0, 0, 0.0), 5.0);
+        check(prune_roster.prune_stale(10.0) == 0 && prune_roster.count() == 3,
+              "social: exactly-stale is not pruned");
+        check(prune_roster.prune_stale(10.01) == 2 &&
+                  prune_roster.count() == 1 && prune_roster.has("p3") &&
+                  prune_roster.events().size() == 3 &&
+                  prune_roster.events()[0].kind ==
+                      SocialEventKind::kSpeakingStopped &&
+                  prune_roster.events()[1].kind == SocialEventKind::kAvatarLeft &&
+                  prune_roster.events()[2].kind == SocialEventKind::kAvatarLeft,
+              "social: prune drops stale, speaking first");
+        check(prune_roster.prune_stale(-1.0) == 0 &&
+                  !prune_roster.last_error().empty(),
+              "social: prune refuses negative now");
+        // Event names.
+        check(std::string(SocialRoster::event_name(
+                    SocialEventKind::kAvatarArrived)) == "avatar_arrived" &&
+                  std::string(SocialRoster::event_name(
+                      SocialEventKind::kSpeakingStopped)) == "speaking_stopped",
+              "social: event names resolve");
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
