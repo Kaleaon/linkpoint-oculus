@@ -48,6 +48,7 @@ add_library(lpoculus_core STATIC
     src/xr_comfort.cpp
     src/xr_frame_timing.cpp
     src/xr_recenter.cpp
+    src/xr_boundary.cpp
     src/xr_settings.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
@@ -157,6 +158,10 @@ endif()
 # performance HUD (rolling mean / p95 frame time over the
 # last 120 frames, dropped-frame count past 2x the target
 # interval, the one-line HUD string — statistics only, no
+# OpenXR calls, no grid traffic, no rendering), and the M6
+# boundary / guardian proximity (play-space rectangle,
+# signed distance to the nearest edge, three-level proximity
+# with hysteresis so the warning does not flicker — no
 # OpenXR calls, no grid traffic, no rendering).
 add_executable(probe_harness
     tools/probe_harness.cpp)

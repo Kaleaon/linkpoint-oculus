@@ -58,6 +58,11 @@
 //     height clamped to [-1, +1] m, identity before any
 //     recenter, refusals leave the calibration untouched —
 //     no OpenXR calls, no grid traffic, no rendering).
+//   * the M6 boundary / guardian proximity follows the
+//     boundary rules (play-space rectangle, signed distance
+//     to the nearest edge, three-level proximity with
+//     hysteresis so the warning does not flicker — no
+//     OpenXR calls, no grid traffic, no rendering).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -87,6 +92,7 @@
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/tos_acceptance.h"
 #include "linkpoint_oculus/xr_appearance.h"
+#include "linkpoint_oculus/xr_boundary.h"
 #include "linkpoint_oculus/xr_comfort.h"
 #include "linkpoint_oculus/xr_settings.h"
 #include "linkpoint_oculus/xr_media.h"
@@ -5637,6 +5643,469 @@ int main(int argc, char** argv) {
                   "frame: reset restores the empty HUD");
             check(near(ft.target_interval_s(), 1.0 / 90.0),
                   "frame: reset keeps the target interval");
+        }
+    }
+
+    // --- M6.5 boundary / guardian proximity ----------------------
+    {
+        // Empty before any bounds: unknown state, no warning,
+        // update refused.
+        {
+            BoundaryGuard guard;
+            check(!guard.has_bounds(),
+                  "boundary: no bounds before set_bounds");
+            check(guard.width_m() == 0.0,
+                  "boundary: width 0 before set_bounds");
+            check(guard.depth_m() == 0.0,
+                  "boundary: depth 0 before set_bounds");
+            check(guard.state() == BoundaryState::kUnknown,
+                  "boundary: unknown state before bounds");
+            check(!guard.updated(),
+                  "boundary: not updated before any update");
+            check(guard.distance_to_edge_m() == 0.0,
+                  "boundary: distance 0 before any update");
+            check(guard.update_count() == 0,
+                  "boundary: update count 0 before any update");
+            check(!guard.warning_active(),
+                  "boundary: no warning before bounds");
+            check(guard.status_line() == "no bounds yet",
+                  "boundary: status line is 'no bounds yet'");
+            check(!guard.update(0.0, 0.0),
+                  "boundary: update refused with no bounds");
+            check(guard.state() == BoundaryState::kUnknown,
+                  "boundary: refused update keeps unknown state");
+            check(!guard.last_error().empty(),
+                  "boundary: refused update sets last_error");
+            check(std::string(BoundaryGuard::state_name(
+                      BoundaryState::kUnknown)) == "unknown",
+                  "boundary: state_name unknown");
+            check(std::string(BoundaryGuard::state_name(
+                      BoundaryState::kClear)) == "clear",
+                  "boundary: state_name clear");
+            check(std::string(BoundaryGuard::state_name(
+                      BoundaryState::kNear)) == "near",
+                  "boundary: state_name near");
+            check(std::string(BoundaryGuard::state_name(
+                      BoundaryState::kAtEdge)) == "at_edge",
+                  "boundary: state_name at_edge");
+            check(std::string(BoundaryGuard::event_name(
+                      BoundaryEventKind::kBoundsSet)) == "bounds_set",
+                  "boundary: event_name bounds_set");
+            check(std::string(BoundaryGuard::event_name(
+                      BoundaryEventKind::kStateChanged)) ==
+                      "state_changed",
+                  "boundary: event_name state_changed");
+            check(std::string(BoundaryGuard::event_name(
+                      BoundaryEventKind::kReset)) == "reset",
+                  "boundary: event_name reset");
+        }
+
+        // set_bounds refusals leave everything untouched.
+        {
+            BoundaryGuard guard;
+            check(!guard.set_bounds(0.0, 3.0),
+                  "boundary: zero width refused");
+            check(!guard.set_bounds(4.0, 0.0),
+                  "boundary: zero depth refused");
+            check(!guard.set_bounds(-4.0, 3.0),
+                  "boundary: negative width refused");
+            check(!guard.set_bounds(4.0, -3.0),
+                  "boundary: negative depth refused");
+            check(!guard.set_bounds(std::nan(""), 3.0),
+                  "boundary: NaN width refused");
+            check(!guard.set_bounds(4.0, std::nan("")),
+                  "boundary: NaN depth refused");
+            check(!guard.set_bounds(0.4, 3.0),
+                  "boundary: width below 0.5 m refused");
+            check(!guard.set_bounds(4.0, 0.4),
+                  "boundary: depth below 0.5 m refused");
+            check(!guard.set_bounds(21.0, 3.0),
+                  "boundary: width past 20 m refused");
+            check(!guard.set_bounds(4.0, 21.0),
+                  "boundary: depth past 20 m refused");
+            check(!guard.has_bounds(),
+                  "boundary: refusals set no bounds");
+            check(guard.width_m() == 0.0,
+                  "boundary: refusals keep width 0");
+            check(!guard.last_error().empty(),
+                  "boundary: refused set_bounds sets last_error");
+        }
+
+        // A refused set_bounds after a good one keeps the old
+        // rectangle and the old state.
+        {
+            BoundaryGuard guard;
+            check(guard.set_bounds(4.0, 3.0),
+                  "boundary: good set_bounds setup succeeds");
+            check(guard.update(0.0, 0.0),
+                  "boundary: good set_bounds update setup succeeds");
+            check(!guard.set_bounds(0.0, 3.0),
+                  "boundary: bad re-set refused");
+            check(near(guard.width_m(), 4.0),
+                  "boundary: refused re-set keeps the width");
+            check(near(guard.depth_m(), 3.0),
+                  "boundary: refused re-set keeps the depth");
+            check(guard.state() == BoundaryState::kClear,
+                  "boundary: refused re-set keeps the state");
+            check(near(guard.distance_to_edge_m(), 1.5),
+                  "boundary: refused re-set keeps the distance");
+        }
+
+        // set_bounds success: the rectangle reads back, the
+        // state is unknown until the first update, two
+        // kBoundsSet events fire in order.
+        {
+            BoundaryGuard guard;
+            check(guard.set_bounds(4.0, 3.0),
+                  "boundary: set_bounds succeeds");
+            check(guard.has_bounds(),
+                  "boundary: has_bounds after set_bounds");
+            check(near(guard.width_m(), 4.0),
+                  "boundary: width reads back");
+            check(near(guard.depth_m(), 3.0),
+                  "boundary: depth reads back");
+            check(guard.state() == BoundaryState::kUnknown,
+                  "boundary: unknown state until first update");
+            check(!guard.updated(),
+                  "boundary: not updated until first update");
+            check(guard.status_line() ==
+                      "boundary unknown, no head pose yet",
+                  "boundary: status line before first update");
+            check(guard.events().size() == 2,
+                  "boundary: set_bounds emits two events");
+            check(guard.events()[0].kind ==
+                      BoundaryEventKind::kBoundsSet,
+                  "boundary: first event is kBoundsSet");
+            check(guard.events()[0].setting == "width_m",
+                  "boundary: first event names width_m");
+            check(near(guard.events()[0].value, 4.0),
+                  "boundary: first event carries the width");
+            check(guard.events()[1].setting == "depth_m",
+                  "boundary: second event names depth_m");
+            check(near(guard.events()[1].value, 3.0),
+                  "boundary: second event carries the depth");
+        }
+
+        // Distance geometry on a 4 x 3 m rectangle (half
+        // extents 2.0 / 1.5): the nearest edge wins, each
+        // axis is symmetric, outside is negative, on an
+        // edge is 0.
+        {
+            BoundaryGuard guard;
+            check(guard.set_bounds(4.0, 3.0),
+                  "boundary: geometry setup succeeds");
+            check(guard.update(0.0, 0.0),
+                  "boundary: geometry centre update succeeds");
+            check(near(guard.distance_to_edge_m(), 1.5),
+                  "boundary: centre distance is the nearer half-depth");
+            check(guard.update(1.9, 0.0),
+                  "boundary: geometry near-x update succeeds");
+            check(near(guard.distance_to_edge_m(), 0.1),
+                  "boundary: 0.1 m from the x edge");
+            check(guard.update(0.0, 1.4),
+                  "boundary: geometry near-y update succeeds");
+            check(near(guard.distance_to_edge_m(), 0.1),
+                  "boundary: 0.1 m from the y edge");
+            check(guard.update(1.9, 1.4),
+                  "boundary: geometry corner update succeeds");
+            check(near(guard.distance_to_edge_m(), 0.1),
+                  "boundary: corner distance is the nearer edge");
+            check(guard.update(-1.9, -1.4),
+                  "boundary: geometry opposite corner succeeds");
+            check(near(guard.distance_to_edge_m(), 0.1),
+                  "boundary: opposite corner is symmetric");
+            check(guard.update(2.0, 0.0),
+                  "boundary: geometry on-edge update succeeds");
+            check(near(guard.distance_to_edge_m(), 0.0),
+                  "boundary: on the edge the distance is 0");
+            check(guard.update(2.5, 0.0),
+                  "boundary: geometry outside update succeeds");
+            check(near(guard.distance_to_edge_m(), -0.5),
+                  "boundary: 0.5 m past the edge is -0.5");
+            check(guard.update(2.5, 2.0),
+                  "boundary: geometry outside corner succeeds");
+            check(near(guard.distance_to_edge_m(), -0.5),
+                  "boundary: outside corner distance is the nearer edge");
+            check(guard.update_count() == 8,
+                  "boundary: geometry counts its updates");
+        }
+
+        // State transitions with hysteresis on a 4 x 3 m
+        // rectangle: enter near below 0.5, leave it only
+        // past 0.65; enter at-edge below 0.15, leave it
+        // only past 0.30. The first update can jump straight
+        // to at-edge.
+        {
+            BoundaryGuard guard;
+            check(guard.set_bounds(4.0, 3.0),
+                  "boundary: hysteresis setup succeeds");
+            check(guard.update(0.0, 0.0),
+                  "boundary: hysteresis centre update succeeds");
+            check(guard.state() == BoundaryState::kClear,
+                  "boundary: centre is clear");
+            check(guard.events().size() == 1,
+                  "boundary: first update emits one state event");
+            check(guard.events()[0].kind ==
+                      BoundaryEventKind::kStateChanged,
+                  "boundary: first event is kStateChanged");
+            check(guard.events()[0].setting == "clear",
+                  "boundary: first event names the clear state");
+            check(near(guard.events()[0].value, 1.5),
+                  "boundary: first event carries the distance");
+            check(!guard.warning_active(),
+                  "boundary: clear has no warning");
+            // Exactly 0.5 m stays clear — the enter
+            // threshold is exclusive (0.5 is dyadic, so this
+            // is exact in binary floating point).
+            check(guard.update(1.5, 0.0),
+                  "boundary: exactly-0.5 update succeeds");
+            check(near(guard.distance_to_edge_m(), 0.5),
+                  "boundary: distance is exactly 0.5 m");
+            check(guard.state() == BoundaryState::kClear,
+                  "boundary: exactly 0.5 m stays clear");
+            check(guard.events().empty(),
+                  "boundary: staying clear emits no event");
+            check(guard.update(1.51, 0.0),
+                  "boundary: 0.49 m update succeeds");
+            check(guard.state() == BoundaryState::kNear,
+                  "boundary: 0.49 m enters near");
+            check(guard.warning_active(),
+                  "boundary: near warns");
+            check(guard.events().size() == 1,
+                  "boundary: entering near emits one event");
+            check(guard.events()[0].setting == "near",
+                  "boundary: near event names the near state");
+            // 0.55 m is inside the hysteresis band: still
+            // near, no event.
+            check(guard.update(1.45, 0.0),
+                  "boundary: 0.55 m update succeeds");
+            check(guard.state() == BoundaryState::kNear,
+                  "boundary: 0.55 m stays near (hysteresis)");
+            check(guard.events().empty(),
+                  "boundary: staying near emits no event");
+            // Just below the exit: still near.
+            check(guard.update(1.36, 0.0),
+                  "boundary: 0.64 m update succeeds");
+            check(guard.state() == BoundaryState::kNear,
+                  "boundary: 0.64 m stays near");
+            // Past the exit: clear again.
+            check(guard.update(1.34, 0.0),
+                  "boundary: 0.66 m update succeeds");
+            check(guard.state() == BoundaryState::kClear,
+                  "boundary: 0.66 m leaves near for clear");
+            check(!guard.warning_active(),
+                  "boundary: clear again has no warning");
+            // Just above the edge enter: still near.
+            check(guard.update(1.51, 0.0),
+                  "boundary: back to near setup succeeds");
+            check(guard.state() == BoundaryState::kNear,
+                  "boundary: back in near");
+            check(guard.update(1.84, 0.0),
+                  "boundary: 0.16 m update succeeds");
+            check(guard.state() == BoundaryState::kNear,
+                  "boundary: 0.16 m stays near");
+            // Below the edge enter: at-edge.
+            check(guard.update(1.86, 0.0),
+                  "boundary: 0.14 m update succeeds");
+            check(guard.state() == BoundaryState::kAtEdge,
+                  "boundary: 0.14 m enters at-edge");
+            check(guard.warning_active(),
+                  "boundary: at-edge warns");
+            check(guard.events()[0].setting == "at_edge",
+                  "boundary: at-edge event names the state");
+            // 0.2 m is inside the edge hysteresis band.
+            check(guard.update(1.8, 0.0),
+                  "boundary: 0.2 m update succeeds");
+            check(guard.state() == BoundaryState::kAtEdge,
+                  "boundary: 0.2 m stays at-edge (hysteresis)");
+            // Just below the edge exit: still at-edge.
+            check(guard.update(1.71, 0.0),
+                  "boundary: 0.29 m update succeeds");
+            check(guard.state() == BoundaryState::kAtEdge,
+                  "boundary: 0.29 m stays at-edge");
+            // Past the edge exit: back to near, not clear.
+            check(guard.update(1.69, 0.0),
+                  "boundary: 0.31 m update succeeds");
+            check(guard.state() == BoundaryState::kNear,
+                  "boundary: 0.31 m leaves at-edge for near");
+            check(guard.update(0.0, 0.0),
+                  "boundary: return to centre succeeds");
+            check(guard.state() == BoundaryState::kClear,
+                  "boundary: centre clears again");
+        }
+
+        // The first update can jump straight to at-edge.
+        {
+            BoundaryGuard guard;
+            check(guard.set_bounds(4.0, 3.0),
+                  "boundary: direct at-edge setup succeeds");
+            check(guard.update(1.9, 0.0),
+                  "boundary: direct at-edge update succeeds");
+            check(guard.state() == BoundaryState::kAtEdge,
+                  "boundary: first update at 0.1 m is at-edge");
+            check(guard.warning_active(),
+                  "boundary: direct at-edge warns");
+            check(guard.events().size() == 1,
+                  "boundary: direct at-edge emits one event");
+            check(guard.events()[0].setting == "at_edge",
+                  "boundary: direct at-edge event names the state");
+        }
+
+        // Outside the bounds the distance is negative, the
+        // state is at-edge, and coming back inside re-enters
+        // near only past the 0.30 m exit — not the moment
+        // the head crosses the line.
+        {
+            BoundaryGuard guard;
+            check(guard.set_bounds(4.0, 3.0),
+                  "boundary: outside setup succeeds");
+            check(guard.update(2.5, 0.0),
+                  "boundary: outside update succeeds");
+            check(near(guard.distance_to_edge_m(), -0.5),
+                  "boundary: outside distance is -0.5 m");
+            check(guard.state() == BoundaryState::kAtEdge,
+                  "boundary: outside is at-edge");
+            check(guard.update(2.0, 0.0),
+                  "boundary: back on the edge succeeds");
+            check(near(guard.distance_to_edge_m(), 0.0),
+                  "boundary: on the edge the distance is 0");
+            check(guard.state() == BoundaryState::kAtEdge,
+                  "boundary: on the edge stays at-edge");
+            check(guard.update(1.75, 0.0),
+                  "boundary: 0.25 m inside update succeeds");
+            check(guard.state() == BoundaryState::kAtEdge,
+                  "boundary: 0.25 m inside stays at-edge");
+            check(guard.update(1.6, 0.0),
+                  "boundary: 0.4 m inside update succeeds");
+            check(guard.state() == BoundaryState::kNear,
+                  "boundary: 0.4 m inside re-enters near");
+            check(guard.update(0.0, 0.0),
+                  "boundary: centre after outside succeeds");
+            check(guard.state() == BoundaryState::kClear,
+                  "boundary: centre clears after outside");
+        }
+
+        // Non-finite updates are refused and leave the
+        // state, the distance, and the count untouched.
+        {
+            BoundaryGuard guard;
+            check(guard.set_bounds(4.0, 3.0),
+                  "boundary: refusal setup succeeds");
+            check(guard.update(0.0, 0.0),
+                  "boundary: refusal setup update succeeds");
+            check(!guard.update(std::nan(""), 0.0),
+                  "boundary: NaN x refused");
+            check(!guard.update(0.0, std::nan("")),
+                  "boundary: NaN y refused");
+            check(!guard.update(
+                      std::numeric_limits<double>::infinity(), 0.0),
+                  "boundary: infinite x refused");
+            check(guard.state() == BoundaryState::kClear,
+                  "boundary: refusals keep the state");
+            check(near(guard.distance_to_edge_m(), 1.5),
+                  "boundary: refusals keep the distance");
+            check(guard.update_count() == 1,
+                  "boundary: refusals do not bump the count");
+            check(guard.events().empty(),
+                  "boundary: refusals emit no events");
+        }
+
+        // A new set_bounds resets the evaluation: unknown
+        // state, no head pose, count back to 0, and the new
+        // rectangle governs the next update.
+        {
+            BoundaryGuard guard;
+            check(guard.set_bounds(4.0, 3.0),
+                  "boundary: re-set setup succeeds");
+            check(guard.update(1.9, 0.0),
+                  "boundary: re-set setup update succeeds");
+            check(guard.state() == BoundaryState::kAtEdge,
+                  "boundary: re-set setup is at-edge");
+            check(guard.set_bounds(3.0, 3.0),
+                  "boundary: re-set bounds succeeds");
+            check(guard.state() == BoundaryState::kUnknown,
+                  "boundary: re-set returns to unknown");
+            check(!guard.updated(),
+                  "boundary: re-set forgets the head pose");
+            check(guard.distance_to_edge_m() == 0.0,
+                  "boundary: re-set forgets the distance");
+            check(guard.update_count() == 0,
+                  "boundary: re-set clears the count");
+            check(guard.status_line() ==
+                      "boundary unknown, no head pose yet",
+                  "boundary: re-set status line");
+            check(guard.update(0.0, 0.0),
+                  "boundary: update under new bounds succeeds");
+            check(near(guard.distance_to_edge_m(), 1.5),
+                  "boundary: new bounds govern the distance");
+            check(guard.state() == BoundaryState::kClear,
+                  "boundary: centre is clear under new bounds");
+        }
+
+        // The status line names the state and the distance.
+        {
+            BoundaryGuard guard;
+            check(guard.set_bounds(4.0, 3.0),
+                  "boundary: status line setup succeeds");
+            check(guard.update(0.0, 0.0),
+                  "boundary: status line clear update succeeds");
+            check(guard.status_line() ==
+                      "boundary clear, 1.50 m to edge",
+                  "boundary: status line for clear");
+            check(guard.update(1.6, 0.0),
+                  "boundary: status line near update succeeds");
+            check(guard.status_line() ==
+                      "boundary near, 0.40 m to edge",
+                  "boundary: status line for near");
+            check(guard.update(1.9, 0.0),
+                  "boundary: status line at-edge update succeeds");
+            check(guard.status_line() ==
+                      "boundary at_edge, 0.10 m to edge",
+                  "boundary: status line for at-edge");
+            check(guard.update(2.5, 0.0),
+                  "boundary: status line outside update succeeds");
+            check(guard.status_line() ==
+                      "boundary at_edge, -0.50 m to edge",
+                  "boundary: status line for outside");
+        }
+
+        // Reset clears everything and emits one kReset.
+        {
+            BoundaryGuard guard;
+            check(guard.set_bounds(4.0, 3.0),
+                  "boundary: reset setup succeeds");
+            check(guard.update(1.9, 0.0),
+                  "boundary: reset setup update succeeds");
+            check(guard.state() == BoundaryState::kAtEdge,
+                  "boundary: reset setup is at-edge");
+            guard.reset();
+            check(!guard.has_bounds(),
+                  "boundary: reset clears the bounds");
+            check(guard.width_m() == 0.0,
+                  "boundary: reset clears the width");
+            check(guard.depth_m() == 0.0,
+                  "boundary: reset clears the depth");
+            check(guard.state() == BoundaryState::kUnknown,
+                  "boundary: reset clears the state");
+            check(!guard.updated(),
+                  "boundary: reset clears updated");
+            check(guard.distance_to_edge_m() == 0.0,
+                  "boundary: reset clears the distance");
+            check(guard.update_count() == 0,
+                  "boundary: reset clears the count");
+            check(!guard.warning_active(),
+                  "boundary: reset clears the warning");
+            check(guard.status_line() == "no bounds yet",
+                  "boundary: reset restores the empty status");
+            check(guard.events().size() == 1,
+                  "boundary: reset emits one event");
+            check(guard.events()[0].kind ==
+                      BoundaryEventKind::kReset,
+                  "boundary: reset event is kReset");
+            check(guard.events()[0].setting.empty(),
+                  "boundary: reset event carries no setting");
+            check(!guard.update(0.0, 0.0),
+                  "boundary: update refused after reset");
         }
     }
 

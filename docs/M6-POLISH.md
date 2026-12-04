@@ -43,13 +43,16 @@ needs the grid waits on linkpoint-base.
   window can print — see docs/M6-FRAME-TIMING.md. Logic
   half: statistics only, no rendering — the Filament leg
   drawing the HUD is Windows-gated.
-- [ ] **M6.5 boundary / guardian proximity**: play-space
-  bounds (rectangle, metres), distance from the head pose
-  to the nearest edge, and a three-level proximity state
-  (clear / near / at-edge) with hysteresis so the warning
-  does not flicker. Logic half: geometry only — the real
-  OpenXR boundary reads (`xrGetReferenceSpaceBoundsRect`)
-  are Windows-gated.
+- [x] **M6.5 boundary / guardian proximity** (Dec 4, 2026):
+  `BoundaryGuard` — play-space rectangle (0.5–20.0 m per
+  side), signed distance to the nearest edge (positive
+  inside, negative outside), three-level proximity
+  (clear / near / at-edge) with hysteresis (near enter
+  0.5 m / exit 0.65 m, edge enter 0.15 m / exit 0.30 m,
+  all thresholds exclusive), status line for the mirror
+  window — see docs/M6-BOUNDARY.md. Logic half: geometry
+  only — the real OpenXR boundary reads
+  (`xrGetReferenceSpaceBoundsRect`) are Windows-gated.
 - [ ] **M6.6 in-VR text entry**: the missing leg from M4
   chat — a laser-pointer keyboard panel (keys, shift,
   backspace, submit / dismiss) feeding the chat log's
