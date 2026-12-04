@@ -124,6 +124,7 @@
 #include "linkpoint_oculus/xr_onboarding.h"
 #include "linkpoint_oculus/xr_radar.h"
 #include "linkpoint_oculus/xr_friends_panel.h"
+#include "linkpoint_oculus/xr_region_panel.h"
 #include "linkpoint_oculus/xr_teleport_history.h"
 #include "linkpoint_oculus/xr_toast.h"
 #include "linkpoint_oculus/xr_media.h"
@@ -10674,6 +10675,301 @@ int main(int argc, char** argv) {
             check(near3(rig.feet(), 10.0, 0.0, 0.0),
                   "history: clear rig still at A");
             check(!history.back(), "history: clear back refused");
+        }
+    }
+
+    // --- M8.5 region info panel -------------------------------------------
+    {
+        // The panel is six fixed rows: region / parcel / owner /
+        // position / facing / Close. The first three read the
+        // RegionInfo the app fed in ("—" until then); position
+        // and facing read live from the rig; only Close does
+        // anything when clicked.
+        auto row_v = [](int row) {
+            // v at the middle of `row` (row 0 is the top row).
+            return 1.0 - (static_cast<double>(row) + 0.5) / 6.0;
+        };
+
+        // Default geometry + RegionInfo::has_data.
+        check(near(default_region_panel().width_m, 0.9),
+              "region: default panel 0.9 m wide");
+        check(near(default_region_panel().height_m, 0.6),
+              "region: default panel 0.6 m high");
+        check(near3(default_region_panel().center, 1.5, 0.0, 1.6),
+              "region: default panel centre 1.5 m out, 1.6 m up");
+        check(default_region_panel().id == 0,
+              "region: default panel id 0");
+        check(!RegionInfo().has_data(), "region: empty info has no data");
+        RegionInfo named;
+        named.region_name = "Home Island";
+        check(named.has_data(), "region: named info has data");
+
+        // Invalid construction refuses every call.
+        {
+            AvatarRig rig;
+            RegionInfoPanel null_rig(nullptr);
+            check(!null_rig.is_valid(), "region: null rig invalid");
+            check(null_rig.row_count() == 0, "region: null rig 0 rows");
+            check(null_rig.row_label(0).empty(),
+                  "region: null rig empty label");
+            check(null_rig.summary_line() == "region: no data",
+                  "region: null rig summary no data");
+            check(!null_rig.set_region_info(named),
+                  "region: null rig set refused");
+            check(!null_rig.handle_click(0.5, row_v(5)),
+                  "region: null rig click refused");
+            UiPanel bad = default_region_panel();
+            bad.width_m = 0.0;
+            RegionInfoPanel bad_panel(&rig, bad);
+            check(!bad_panel.is_valid(), "region: bad panel invalid");
+            check(!bad_panel.handle_click(0.5, row_v(5)),
+                  "region: bad panel click refused");
+        }
+
+        // No data yet: the name rows read "—" and the position
+        // / facing rows still show where the wearer stands.
+        {
+            AvatarRig rig;
+            RegionInfoPanel panel(&rig);
+            check(panel.is_valid(), "region: empty valid");
+            check(panel.row_count() == 6, "region: empty 6 rows");
+            check(panel.row_kind(0) == RegionPanelRowKind::kRegion,
+                  "region: row 0 region");
+            check(panel.row_kind(1) == RegionPanelRowKind::kParcel,
+                  "region: row 1 parcel");
+            check(panel.row_kind(2) == RegionPanelRowKind::kOwner,
+                  "region: row 2 owner");
+            check(panel.row_kind(3) == RegionPanelRowKind::kPosition,
+                  "region: row 3 position");
+            check(panel.row_kind(4) == RegionPanelRowKind::kFacing,
+                  "region: row 4 facing");
+            check(panel.row_kind(5) == RegionPanelRowKind::kClose,
+                  "region: row 5 close");
+            check(panel.row_kind(-1) == RegionPanelRowKind::kInvalid,
+                  "region: row -1 invalid");
+            check(panel.row_kind(6) == RegionPanelRowKind::kInvalid,
+                  "region: row 6 invalid");
+            check(panel.row_label(0) == "Region: —",
+                  "region: empty region label dash");
+            check(panel.row_label(1) == "Parcel: —",
+                  "region: empty parcel label dash");
+            check(panel.row_label(2) == "Owner: —",
+                  "region: empty owner label dash");
+            check(panel.row_label(3) == "Position: (0.0, 0.0, 0.0)",
+                  "region: empty position at origin");
+            check(panel.row_label(4) == "Facing: 0.0 deg",
+                  "region: empty facing 0 deg");
+            check(panel.row_label(5) == "Close",
+                  "region: empty close label");
+            check(panel.row_label(-1).empty(),
+                  "region: label -1 empty");
+            check(panel.row_label(6).empty(), "region: label 6 empty");
+            check(panel.summary_line() == "region: no data",
+                  "region: empty summary no data");
+            check(std::string(RegionInfoPanel::event_name(
+                      RegionPanelEventKind::kClosed)) == "closed",
+                  "region: event name closed");
+            check(std::string(RegionInfoPanel::row_kind_name(
+                      RegionPanelRowKind::kRegion)) == "region",
+                  "region: row kind name region");
+            check(std::string(RegionInfoPanel::row_kind_name(
+                      RegionPanelRowKind::kInvalid)) == "invalid",
+                  "region: row kind name invalid");
+        }
+
+        // row_at: boundaries belong to the row below, and the
+        // 5/6 boundary is the epsilon case (1.0 - 5.0/6.0 is
+        // 0.16666666666666663, so (1.0 - 5.0/6.0) * 6 lands
+        // just under 1.0 without the epsilon).
+        {
+            AvatarRig rig;
+            RegionInfoPanel panel(&rig);
+            check(panel.row_at(1.0) == 0, "region: v 1.0 row 0");
+            check(panel.row_at(0.0) == 5, "region: v 0.0 row 5");
+            check(panel.row_at(5.0 / 6.0) == 1,
+                  "region: v 5/6 boundary row 1");
+            check(panel.row_at(4.0 / 6.0) == 2,
+                  "region: v 4/6 boundary row 2");
+            check(panel.row_at(1.0 / 6.0) == 5,
+                  "region: v 1/6 boundary row 5");
+            check(panel.row_at(0.5) == 3, "region: v 0.5 row 3");
+            check(panel.row_at(-0.1) == -1, "region: v -0.1 no row");
+            check(panel.row_at(1.1) == -1, "region: v 1.1 no row");
+            check(panel.row_at(std::numeric_limits<double>::quiet_NaN()) == -1,
+                  "region: v NaN no row");
+        }
+
+        // Feeding in region data updates the name rows, and
+        // the position / facing rows follow the rig live.
+        {
+            AvatarRig rig;
+            RegionInfoPanel panel(&rig);
+            RegionInfo info;
+            info.region_name = "Home Island";
+            info.parcel_name = "My Parcel";
+            info.parcel_owner = "Ada Lovelace";
+            check(panel.set_region_info(info), "region: set runs");
+            check(panel.region_info().region_name == "Home Island",
+                  "region: stored region name");
+            check(panel.region_info().parcel_name == "My Parcel",
+                  "region: stored parcel name");
+            check(panel.row_label(0) == "Region: Home Island",
+                  "region: region label set");
+            check(panel.row_label(1) == "Parcel: My Parcel",
+                  "region: parcel label set");
+            check(panel.row_label(2) == "Owner: Ada Lovelace",
+                  "region: owner label set");
+            check(panel.summary_line() ==
+                      "region: Home Island — My Parcel (0.0, 0.0, 0.0)",
+                  "region: summary at origin");
+            const double feet[3] = {128.0, 64.0, 21.5};
+            check(rig.reset(feet, 135.0), "region: rig moved runs");
+            check(panel.row_label(3) == "Position: (128.0, 64.0, 21.5)",
+                  "region: position follows the rig");
+            check(panel.row_label(4) == "Facing: 135.0 deg",
+                  "region: facing follows the rig");
+            check(panel.summary_line() ==
+                      "region: Home Island — My Parcel (128.0, 64.0, 21.5)",
+                  "region: summary follows the rig");
+            // A region with no parcel: the summary still
+            // reads, with a dash for the parcel.
+            info.parcel_name.clear();
+            info.parcel_owner.clear();
+            check(panel.set_region_info(info),
+                  "region: set without parcel runs");
+            check(panel.row_label(1) == "Parcel: —",
+                  "region: cleared parcel label dash");
+            check(panel.summary_line() ==
+                      "region: Home Island — — (128.0, 64.0, 21.5)",
+                  "region: summary without parcel");
+            // clear() forgets the data; the position rows
+            // keep reading the rig.
+            panel.clear();
+            check(!panel.region_info().has_data(),
+                  "region: cleared info has no data");
+            check(panel.row_label(0) == "Region: —",
+                  "region: cleared region label dash");
+            check(panel.summary_line() == "region: no data",
+                  "region: cleared summary no data");
+            check(panel.row_label(3) == "Position: (128.0, 64.0, 21.5)",
+                  "region: cleared position still live");
+        }
+
+        // Clicks: the info rows are read-only and refused
+        // with the rig untouched; only Close hides the panel.
+        {
+            AvatarRig rig;
+            const double feet[3] = {10.0, 20.0, 5.0};
+            check(rig.reset(feet, 90.0), "region: click rig set runs");
+            RegionInfoPanel panel(&rig);
+            check(!panel.handle_click(0.5, row_v(0)),
+                  "region: click region row refused");
+            check(!panel.last_error().empty(),
+                  "region: click region row sets error");
+            check(panel.visible(), "region: refused click stays visible");
+            check(panel.events().empty(),
+                  "region: refused click emits nothing");
+            check(near3(rig.feet(), 10.0, 20.0, 5.0),
+                  "region: refused click rig untouched");
+            check(near(rig.yaw_degrees(), 90.0),
+                  "region: refused click yaw untouched");
+            check(!panel.handle_click(0.5, row_v(3)),
+                  "region: click position row refused");
+            check(!panel.handle_click(0.5, row_v(4)),
+                  "region: click facing row refused");
+            check(!panel.handle_click(0.5, -0.1),
+                  "region: click v outside refused");
+            check(!panel.handle_click(
+                      std::numeric_limits<double>::quiet_NaN(), 0.5),
+                  "region: click u NaN refused");
+            check(panel.handle_click(0.5, row_v(5)),
+                  "region: click Close runs");
+            check(!panel.visible(), "region: Close hides the panel");
+            check(panel.events().size() == 1,
+                  "region: Close emits one event");
+            check(panel.events()[0].kind == RegionPanelEventKind::kClosed,
+                  "region: Close event is kClosed");
+            check(!panel.handle_click(0.5, row_v(5)),
+                  "region: click while hidden refused");
+        }
+
+        // handle_ui_event: only a click on this panel's id
+        // applies; other kinds and other ids are ignored.
+        {
+            AvatarRig rig;
+            RegionInfoPanel panel(&rig, default_region_panel(9));
+            UiEvent press;
+            press.kind = UiEventKind::kPress;
+            press.panel_id = 9;
+            press.u = 0.5;
+            press.v = row_v(5);
+            check(!panel.handle_ui_event(press),
+                  "region: press event ignored");
+            check(panel.visible(), "region: press leaves panel visible");
+            UiEvent other;
+            other.kind = UiEventKind::kClick;
+            other.panel_id = 10;
+            other.u = 0.5;
+            other.v = row_v(5);
+            check(!panel.handle_ui_event(other),
+                  "region: click on another panel ignored");
+            check(panel.visible(),
+                  "region: other-panel click leaves panel visible");
+            UiEvent info_click;
+            info_click.kind = UiEventKind::kClick;
+            info_click.panel_id = 9;
+            info_click.u = 0.5;
+            info_click.v = row_v(1);
+            check(!panel.handle_ui_event(info_click),
+                  "region: ui click on info row refused");
+            check(panel.visible(),
+                  "region: info-row ui click leaves panel visible");
+            UiEvent close_click;
+            close_click.kind = UiEventKind::kClick;
+            close_click.panel_id = 9;
+            close_click.u = 0.5;
+            close_click.v = row_v(5);
+            check(panel.handle_ui_event(close_click),
+                  "region: ui click on Close applies");
+            check(!panel.visible(), "region: ui Close hides the panel");
+        }
+
+        // End to end: the panel registered in a UiPointer,
+        // aimed at with the ray, clicked with the trigger —
+        // the click event drives the panel and hides it.
+        {
+            AvatarRig rig;
+            RegionInfoPanel panel(&rig);
+            UiPointer pointer;
+            check(pointer.add_panel(panel.panel()),
+                  "region: panel registers in the pointer");
+            const double origin[3] = {0.0, 0.0, 1.6};
+            const double dir[3] = {1.0, 0.0, 0.0};
+            check(pointer.update(origin, dir, false),
+                  "region: first pointer update lands");
+            check(pointer.events().empty(),
+                  "region: first update is silent");
+            check(pointer.hover().panel_id == 0,
+                  "region: ray hovers the panel");
+            check(near(pointer.hover().u, 0.5), "region: hover u 0.5");
+            check(near(pointer.hover().v, 0.5),
+                  "region: hover v 0.5 (position row)");
+            check(pointer.update(origin, dir, true),
+                  "region: trigger press update lands");
+            check(pointer.update(origin, dir, false),
+                  "region: trigger release update lands");
+            const UiEvent* click_event = nullptr;
+            for (const UiEvent& event : pointer.events()) {
+                if (event.kind == UiEventKind::kClick) click_event = &event;
+            }
+            check(click_event != nullptr,
+                  "region: pointer click event exists");
+            if (click_event != nullptr) {
+                check(!panel.handle_ui_event(*click_event),
+                      "region: pointer click on info row refused");
+                check(panel.visible(),
+                      "region: pointer info click leaves panel visible");
+            }
         }
     }
 

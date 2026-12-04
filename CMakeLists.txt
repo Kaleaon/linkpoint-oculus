@@ -62,6 +62,7 @@ add_library(lpoculus_core STATIC
     src/xr_radar.cpp
     src/xr_friends_panel.cpp
     src/xr_teleport_history.cpp
+    src/xr_region_panel.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -232,7 +233,12 @@ endif()
 # session — a capped stack, a new teleport pushing the old
 # feet and clearing the forward path — no OpenXR calls, no
 # rendering, no grid traffic; the rig move is local only
-# until the core agent-update path exists).
+# until the core agent-update path exists), and the M8 region
+# info panel (region / parcel / owner as a read-only panel on
+# the M7.1 pattern, position and facing read live from the
+# rig — no OpenXR calls, no rendering, no grid traffic; the
+# region / parcel data itself waits on an lp_* surface in
+# linkpoint-base).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

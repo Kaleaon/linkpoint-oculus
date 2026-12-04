@@ -47,10 +47,11 @@ linkpoint-base.
   clearing the forward path) — see docs/M8-HISTORY.md. Pure
   shell state on data the shell already holds; the rig move is
   local only until the core agent-update path exists.
-- [ ] **M8.5 region info panel** — region name, parcel,
-  and the wearer's position as a read-only panel (the
-  M7.1 pattern). Display logic only: the region / parcel
-  data waits on an `lp_*` surface in linkpoint-base.
+- [x] **M8.5 region info panel** (Dec 4, 2026): `RegionInfoPanel` —
+  region name, parcel, and owner as a read-only panel on the
+  M7.1 pattern, position and facing read live from the rig —
+  see docs/M8-REGION.md. Display logic only: the region /
+  parcel data waits on an `lp_*` surface in linkpoint-base.
 - [ ] **M8.6 session clock / play-time** — elapsed time
   in-world this session and total play-time, as a
   mirror-window line and an in-VR readout. Pure shell
