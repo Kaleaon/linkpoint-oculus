@@ -24,12 +24,13 @@ on linkpoint-base.
   the M9.4 player; sending a gesture to the grid waits on the
   `lp_*` animation surface. The Filament leg drawing the
   panel is Windows-gated.
-- [ ] **M10.2 push-to-talk / mic mute** — the local half of
-  voice chat: a mic mute toggle and a push-to-talk hold state
-  (mute wins over hold, the state survives a session drop),
-  as the shell state the M5.6 transport will read once it
-  exists. No audio capture here; transport stays a base/core
-  question.
+- [x] **M10.2 push-to-talk / mic mute** (Dec 4, 2026):
+  `MicState` — the local half of voice chat: a mic mute
+  toggle and a push-to-talk hold state (mute wins over
+  hold, the state survives a session drop), as the shell
+  state the M5.6 transport will read once it exists — see
+  docs/M10-MIC.md. No audio capture here; transport stays
+  a base/core question.
 - [ ] **M10.3 canned chat phrases** — quick replies on the
   M7.1 panel pattern ("Hello!", "Follow me", "Thank you",
   "BRB", …) that drop the phrase into the M6 keyboard draft

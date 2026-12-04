@@ -73,6 +73,7 @@ add_library(lpoculus_core STATIC
     src/xr_typing.cpp
     src/xr_chat_scope.cpp
     src/xr_voice_levels.cpp
+    src/xr_mic.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -303,7 +304,12 @@ endif()
 # click to start / stop a gesture from inside the headset — no
 # OpenXR calls, no rendering, no grid traffic; sending a
 # gesture to the grid waits on the lp_* animation surface in
-# linkpoint-base).
+# linkpoint-base), and the M10 push-to-talk / mic mute (the
+# local half of voice chat — mic mute toggle + push-to-talk
+# hold, mute wins over hold, the state survives a session
+# drop, as the shell state the M5.6 transport will read — no
+# OpenXR calls, no audio capture, no rendering, no grid
+# traffic; the transport stays a base/core question).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

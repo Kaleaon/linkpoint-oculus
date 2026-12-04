@@ -185,6 +185,7 @@
 #include "linkpoint_oculus/xr_typing.h"
 #include "linkpoint_oculus/xr_chat_scope.h"
 #include "linkpoint_oculus/xr_voice_levels.h"
+#include "linkpoint_oculus/xr_mic.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -15348,6 +15349,269 @@ int main(int argc, char** argv) {
                           GesturePickerEventKind::kGestureStarted &&
                       panel.events()[0].gesture == GestureKind::kWave,
                   "picker: pointer click event");
+        }
+    }
+
+    // --- M10.2 push-to-talk / mic mute -----------------------------------
+    {
+        check(std::string(mic_mode_name(MicMode::kOpen)) == "open mic",
+              "mic: open mode name");
+        check(std::string(mic_mode_name(MicMode::kPushToTalk)) ==
+                  "push-to-talk",
+              "mic: push-to-talk mode name");
+        check(std::string(mic_mode_name(
+                  static_cast<MicMode>(99))) == "",
+              "mic: invalid mode name empty");
+        check(std::string(MicState::event_name(MicEventKind::kMuted)) ==
+                  "muted",
+              "mic: muted event name");
+        check(std::string(MicState::event_name(MicEventKind::kUnmuted)) ==
+                  "unmuted",
+              "mic: unmuted event name");
+        check(std::string(
+                  MicState::event_name(MicEventKind::kTalkStarted)) ==
+                  "talk started",
+              "mic: talk started event name");
+        check(std::string(
+                  MicState::event_name(MicEventKind::kTalkStopped)) ==
+                  "talk stopped",
+              "mic: talk stopped event name");
+        check(std::string(
+                  MicState::event_name(MicEventKind::kModeChanged)) ==
+                  "mode changed",
+              "mic: mode changed event name");
+        check(std::string(MicState::event_name(
+                  static_cast<MicEventKind>(99))) == "",
+              "mic: invalid event name empty");
+
+        // Defaults: open mic, unmuted, not held, live.
+        {
+            MicState mic;
+            check(mic.mode() == MicMode::kOpen, "mic: default open mode");
+            check(!mic.is_muted(), "mic: default unmuted");
+            check(!mic.is_talk_held(), "mic: default not held");
+            check(mic.is_live(), "mic: default live");
+            check(mic.events().empty(), "mic: default no events");
+            check(mic.last_error().empty(), "mic: default no error");
+            check(mic.summary_line() == "Mic: live (open mic)",
+                  "mic: default summary line");
+        }
+
+        // Mute / unmute in open mode, with the live flip and
+        // the event order (action first, then the live change).
+        {
+            MicState mic;
+            check(mic.set_muted(true), "mic: mute runs");
+            check(mic.is_muted(), "mic: muted after set");
+            check(!mic.is_live(), "mic: not live while muted");
+            check(mic.events().size() == 2 &&
+                      mic.events()[0].kind == MicEventKind::kMuted &&
+                      mic.events()[1].kind == MicEventKind::kTalkStopped,
+                  "mic: mute events");
+            check(mic.summary_line() == "Mic: muted",
+                  "mic: muted summary line");
+            check(mic.set_muted(true), "mic: re-mute runs");
+            check(mic.events().empty(), "mic: re-mute is a no-op");
+            check(mic.is_muted(), "mic: re-mute stays muted");
+            check(mic.set_muted(false), "mic: unmute runs");
+            check(!mic.is_muted(), "mic: unmuted after clear");
+            check(mic.is_live(), "mic: live again after unmute");
+            check(mic.events().size() == 2 &&
+                      mic.events()[0].kind == MicEventKind::kUnmuted &&
+                      mic.events()[1].kind == MicEventKind::kTalkStarted,
+                  "mic: unmute events");
+            check(mic.toggle_muted(), "mic: toggle mutes");
+            check(mic.is_muted(), "mic: toggle muted");
+            check(mic.events().size() == 2 &&
+                      mic.events()[0].kind == MicEventKind::kMuted &&
+                      mic.events()[1].kind == MicEventKind::kTalkStopped,
+                  "mic: toggle mute events");
+            check(mic.toggle_muted(), "mic: toggle unmutes");
+            check(!mic.is_muted(), "mic: toggle unmuted");
+        }
+
+        // Push-to-talk: press / release, with the live flip.
+        {
+            MicState mic;
+            check(mic.set_mode(MicMode::kPushToTalk),
+                  "mic: switch to push-to-talk runs");
+            check(mic.mode() == MicMode::kPushToTalk,
+                  "mic: push-to-talk mode set");
+            check(!mic.is_live(), "mic: not live in ptt unheld");
+            check(mic.events().size() == 2 &&
+                      mic.events()[0].kind == MicEventKind::kModeChanged &&
+                      mic.events()[1].kind == MicEventKind::kTalkStopped,
+                  "mic: open to ptt events");
+            check(mic.summary_line() ==
+                      "Mic: push-to-talk (not talking)",
+                  "mic: ptt unheld summary line");
+            check(mic.set_mode(MicMode::kPushToTalk),
+                  "mic: re-set ptt runs");
+            check(mic.events().empty(), "mic: re-set mode is a no-op");
+            check(mic.press_talk(), "mic: press talk runs");
+            check(mic.is_talk_held(), "mic: held after press");
+            check(mic.is_live(), "mic: live while held");
+            check(mic.events().size() == 1 &&
+                      mic.events()[0].kind == MicEventKind::kTalkStarted,
+                  "mic: press events");
+            check(mic.summary_line() == "Mic: live (push-to-talk)",
+                  "mic: ptt held summary line");
+            check(mic.press_talk(), "mic: re-press runs");
+            check(mic.events().empty(), "mic: re-press is a no-op");
+            check(mic.release_talk(), "mic: release runs");
+            check(!mic.is_talk_held(), "mic: not held after release");
+            check(!mic.is_live(), "mic: not live after release");
+            check(mic.events().size() == 1 &&
+                      mic.events()[0].kind == MicEventKind::kTalkStopped,
+                  "mic: release events");
+            check(mic.release_talk(), "mic: re-release runs");
+            check(mic.events().empty(), "mic: re-release is a no-op");
+        }
+
+        // set_talk_held() feeds the raw button state: repeated
+        // calls with the same value are no-ops.
+        {
+            MicState mic;
+            check(mic.set_mode(MicMode::kPushToTalk),
+                  "mic: held test ptt runs");
+            check(mic.set_talk_held(true), "mic: set held runs");
+            check(mic.is_live(), "mic: set held live");
+            check(mic.events().size() == 1 &&
+                      mic.events()[0].kind == MicEventKind::kTalkStarted,
+                  "mic: set held events");
+            check(mic.set_talk_held(true), "mic: set held again runs");
+            check(mic.events().empty(), "mic: set held again is a no-op");
+            check(mic.set_talk_held(false), "mic: set released runs");
+            check(!mic.is_live(), "mic: set released not live");
+            check(mic.events().size() == 1 &&
+                      mic.events()[0].kind == MicEventKind::kTalkStopped,
+                  "mic: set released events");
+            check(mic.set_talk_held(false),
+                  "mic: set released again runs");
+            check(mic.events().empty(),
+                  "mic: set released again is a no-op");
+        }
+
+        // Mute wins over hold, and the hold is remembered:
+        // unmuting while still holding starts transmitting
+        // again with no fresh press.
+        {
+            MicState mic;
+            check(mic.set_mode(MicMode::kPushToTalk),
+                  "mic: mute-hold ptt runs");
+            check(mic.press_talk(), "mic: mute-hold press runs");
+            check(mic.is_live(), "mic: mute-hold live before mute");
+            check(mic.set_muted(true), "mic: mute-hold mute runs");
+            check(!mic.is_live(), "mic: mute-hold not live while muted");
+            check(mic.is_talk_held(), "mic: mute keeps the hold");
+            check(mic.events().size() == 2 &&
+                      mic.events()[0].kind == MicEventKind::kMuted &&
+                      mic.events()[1].kind == MicEventKind::kTalkStopped,
+                  "mic: mute-hold mute events");
+            check(mic.set_muted(false), "mic: mute-hold unmute runs");
+            check(mic.is_live(), "mic: hold remembered across mute");
+            check(mic.events().size() == 2 &&
+                      mic.events()[0].kind == MicEventKind::kUnmuted &&
+                      mic.events()[1].kind == MicEventKind::kTalkStarted,
+                  "mic: mute-hold unmute events");
+            check(mic.release_talk(), "mic: mute-hold release runs");
+            check(!mic.is_live(), "mic: mute-hold silent after release");
+        }
+
+        // Pressing talk while muted in push-to-talk records
+        // the hold without going live; the unmute then
+        // starts transmitting on the remembered hold.
+        {
+            MicState mic;
+            check(mic.set_mode(MicMode::kPushToTalk),
+                  "mic: muted press ptt runs");
+            check(mic.set_muted(true), "mic: muted press mute runs");
+            check(mic.press_talk(), "mic: press while muted runs");
+            check(mic.is_talk_held(), "mic: muted press records hold");
+            check(!mic.is_live(), "mic: muted press stays silent");
+            check(mic.events().empty(), "mic: muted press no events");
+            check(mic.set_muted(false), "mic: muted press unmute runs");
+            check(mic.is_live(), "mic: muted press hold goes live");
+            check(mic.events().size() == 2 &&
+                      mic.events()[0].kind == MicEventKind::kUnmuted &&
+                      mic.events()[1].kind == MicEventKind::kTalkStarted,
+                  "mic: muted press unmute events");
+        }
+
+        // Press / release in open mode are no-ops: the mic is
+        // already live, holding means nothing there and is
+        // not recorded.
+        {
+            MicState mic;
+            check(mic.press_talk(), "mic: open press runs");
+            check(!mic.is_talk_held(), "mic: open press records nothing");
+            check(mic.is_live(), "mic: open press stays live");
+            check(mic.events().empty(), "mic: open press no events");
+            check(mic.release_talk(), "mic: open release runs");
+            check(mic.events().empty(), "mic: open release no events");
+        }
+
+        // A mode switch clears the hold and flips live only
+        // when the live state actually changes.
+        {
+            MicState mic;
+            check(mic.set_mode(MicMode::kPushToTalk),
+                  "mic: switch clears hold ptt runs");
+            check(mic.press_talk(), "mic: switch clears hold press runs");
+            check(mic.is_live(), "mic: switch clears hold live");
+            check(mic.set_mode(MicMode::kOpen),
+                  "mic: switch back to open runs");
+            check(!mic.is_talk_held(), "mic: switch clears the hold");
+            check(mic.is_live(), "mic: open stays live after switch");
+            check(mic.events().size() == 1 &&
+                      mic.events()[0].kind == MicEventKind::kModeChanged,
+                  "mic: switch to open events");
+            check(mic.set_mode(MicMode::kPushToTalk),
+                  "mic: switch to ptt again runs");
+            check(!mic.is_talk_held(),
+                  "mic: no stale hold after switching back");
+            check(!mic.is_live(), "mic: ptt silent without a hold");
+            check(mic.events().size() == 2 &&
+                      mic.events()[0].kind == MicEventKind::kModeChanged &&
+                      mic.events()[1].kind == MicEventKind::kTalkStopped,
+                  "mic: switch to ptt again events");
+        }
+
+        // A mode switch while muted changes no live state:
+        // only kModeChanged, nothing else.
+        {
+            MicState mic;
+            check(mic.set_muted(true), "mic: muted switch mute runs");
+            check(mic.set_mode(MicMode::kPushToTalk),
+                  "mic: muted switch to ptt runs");
+            check(mic.events().size() == 1 &&
+                      mic.events()[0].kind == MicEventKind::kModeChanged,
+                  "mic: muted switch events");
+            check(!mic.is_live(), "mic: muted switch stays silent");
+            check(mic.set_mode(MicMode::kOpen),
+                  "mic: muted switch back runs");
+            check(mic.events().size() == 1 &&
+                      mic.events()[0].kind == MicEventKind::kModeChanged,
+                  "mic: muted switch back events");
+            check(!mic.is_live(), "mic: muted switch back stays silent");
+        }
+
+        // An invalid mode is refused: the state is untouched
+        // and last_error names it.
+        {
+            MicState mic;
+            check(!mic.set_mode(static_cast<MicMode>(99)),
+                  "mic: invalid mode refused");
+            check(mic.last_error() == "invalid mic mode",
+                  "mic: invalid mode error");
+            check(mic.mode() == MicMode::kOpen,
+                  "mic: invalid mode leaves mode alone");
+            check(mic.is_live(), "mic: invalid mode leaves live alone");
+            check(mic.events().empty(), "mic: invalid mode no events");
+            check(!mic.set_mode(static_cast<MicMode>(-1)),
+                  "mic: negative mode refused");
+            check(mic.mode() == MicMode::kOpen,
+                  "mic: negative mode leaves mode alone");
         }
     }
 
