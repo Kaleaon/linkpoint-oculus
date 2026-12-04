@@ -37,6 +37,7 @@ add_library(lpoculus_core STATIC
     src/xr_swapchain.cpp
     src/base_bridge.cpp
     src/diagnostics.cpp
+    src/tos_acceptance.cpp
     src/login_controller.cpp)
 target_include_directories(lpoculus_core PUBLIC include)
 if(LPOCULUS_HAVE_OPENXR)
@@ -80,7 +81,10 @@ endif()
 # Platform-independent logic/link check: XR math vs the base seam's
 # test vectors, the session graph, probe honesty, bridge honesty,
 # the worker-thread login controller (against the mock base
-# library below — no grid, no network, no sockets), the
+# library below — no grid, no network, no sockets), the ToS /
+# critical-message acceptance gate (terms-URL table, per-grid
+# persisted acceptance, session-only critical record, controller
+# refusal — no UI, no network), the
 # diagnostics module (buffer/redactor/reporter/queue/crash marker
 # against a fake HTTP post — no network), and the M2 stereo
 # swapchain spike (format negotiation, per-eye frames, frame-loop

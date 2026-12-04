@@ -108,13 +108,14 @@ evidence at all.
 - A C ABI diagnostics surface in linkpoint-base (the base half of
   the spec) so C++ shells can share the core instead of carrying
   this translation — base route, not a shell reimplementation.
-- ToS / critical-message acceptance UI: wiring still passes 0
-  until the user accepts in-app.
+- ToS / critical-message acceptance UI LANDED Dec 3, 2026 — see
+  docs/M1-TOS-ACCEPTANCE.md (the wiring no longer passes 0; it
+  passes what the user accepted in-app).
 - First Windows build + first run against a real DLL
   (Joe / hardware-gated).
 
 ## M1 status after this run
 
 M1 is done except the hardware-gated items: first Windows build,
-first run against a real DLL, ToS/critical-message UI. The next
-run starts M2 (stereo in-world) — see docs/SCOPE.md.
+first run against a real DLL. The next run continues M2
+(stereo in-world) — see docs/SCOPE.md.

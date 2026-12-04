@@ -18,6 +18,7 @@
 #include "linkpoint_oculus/diagnostics.h"
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/mirror_window.h"
+#include "linkpoint_oculus/tos_acceptance.h"
 
 namespace lpoculus {
 namespace {
@@ -29,6 +30,9 @@ constexpr int kIdLogin = 104;
 constexpr int kIdProbe = 105;
 constexpr int kIdReport = 106;
 constexpr int kIdAutoSend = 107;
+constexpr int kIdTos = 108;
+constexpr int kIdTerms = 109;
+constexpr int kIdDisclosure = 110;
 
 // Posted by the LoginController callback (worker thread) when a
 // login finishes; lparam owns a heap LoginOutcome, freed by the
@@ -47,7 +51,10 @@ HWND g_password = nullptr;
 HWND g_grid = nullptr;
 HWND g_login_button = nullptr;
 HWND g_auto_send = nullptr;
+HWND g_tos = nullptr;
+HWND g_terms = nullptr;
 LoginController* g_login = nullptr;  // owned by run_mirror_window
+TosAcceptance* g_tos_acceptance = nullptr;  // owned by run_mirror_window
 DiagnosticsReporter* g_reporter = nullptr;  // owned by wWinMain/main
 
 void set_status(const std::string& text);  // defined below, used here
@@ -125,6 +132,50 @@ void set_login_enabled(bool enabled) {
     if (g_grid) EnableWindow(g_grid, enabled ? TRUE : FALSE);
 }
 
+// Grid keys match the order the combo box is filled in WM_CREATE.
+const char* current_grid_key() {
+    static const char* kGridKeys[] = {kGridAgni, kGridAditi, kGridOsgrid,
+                                      kGridKitely, kGridLocal};
+    const LRESULT sel = SendMessageW(g_grid, CB_GETCURSEL, 0, 0);
+    return (sel >= 0 && sel < static_cast<LRESULT>(std::size(kGridKeys)))
+               ? kGridKeys[sel]
+               : kGridAgni;
+}
+
+// Re-reads the ToS state for the selected grid: the checkbox shows
+// that grid's persisted acceptance, the terms line shows the grid's
+// ToS link (or the fallback line when it has none), and the Log in
+// button is enabled only when the box is ticked for THIS grid —
+// the first half of the login gate (LoginController's
+// kTosNotAccepted refusal is the second). Never re-enables the
+// button while a login is running.
+void refresh_tos_ui() {
+    if (!g_tos_acceptance || !g_tos || !g_terms) return;
+    const char* grid_key = current_grid_key();
+    const bool accepted = g_tos_acceptance->tos_accepted(grid_key);
+    SendMessageW(g_tos, BM_SETCHECK, accepted ? BST_CHECKED : BST_UNCHECKED,
+                 0);
+    const char* url = terms_url(grid_key);
+    if (url && *url) {
+        SetWindowTextW(g_terms,
+                       widen(std::string("Terms of Service: ") + url).c_str());
+    } else {
+        SetWindowTextW(
+            g_terms,
+            widen("Before logging in, read the Terms of Service published by " +
+                  control_text(g_grid) + " on its website.")
+                .c_str());
+    }
+    if (g_login_button && g_login &&
+        g_login->state() != LoginController::State::kRunning) {
+        EnableWindow(g_login_button, accepted ? TRUE : FALSE);
+    }
+    if (!accepted) {
+        set_status("Tick \"I have read and accept the Terms of Service\" "
+                   "for this grid to enable Log in.");
+    }
+}
+
 HWND add_control(HWND parent, const wchar_t* cls, const wchar_t* text,
                  DWORD style, int x, int y, int w, int h, int id) {
     return CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w,
@@ -145,13 +196,7 @@ void on_login_clicked() {
         return;
     }
     // Grid keys match the order the combo box is filled in WM_CREATE.
-    static const char* kGridKeys[] = {kGridAgni, kGridAditi, kGridOsgrid,
-                                      kGridKitely, kGridLocal};
-    const LRESULT sel = SendMessageW(g_grid, CB_GETCURSEL, 0, 0);
-    const char* grid_key =
-        (sel >= 0 && sel < static_cast<LRESULT>(std::size(kGridKeys)))
-            ? kGridKeys[sel]
-            : kGridAgni;
+    const char* grid_key = current_grid_key();
     const std::string grid_url =
         std::string(grid_key) == kGridLocal ? "http://127.0.0.1:9000/" : "";
     g_grid_key = grid_key;
@@ -171,11 +216,23 @@ void on_login_clicked() {
     req.platform = "Windows";
     req.platform_version = "10";
     req.viewer_version = "0.1.0";
-    // 0 until the user accepts this grid's ToS / reads its critical
-    // message in-app — the controller never sets these itself, and
-    // the base reports the refusal honestly if it needs them.
-    req.tos_accepted = 0;
-    req.critical_read = 0;
+    // From real in-app user action only, never hardcoded: the ToS
+    // box ticked for THIS grid (persisted), and the grid's critical
+    // message shown this session (after a `critical` refusal).
+    // The controller refuses the start outright when
+    // tos_accepted == 0 — the button is already disabled then, so
+    // this is the backstop, not the gate.
+    const bool tos_ok =
+        g_tos_acceptance && g_tos_acceptance->tos_accepted(grid_key);
+    const bool critical_ok =
+        g_tos_acceptance && g_tos_acceptance->critical_shown(grid_key);
+    if (!tos_ok) {
+        set_status("Please read and accept this grid's Terms of Service "
+                   "on the login screen before logging in.");
+        return;
+    }
+    req.tos_accepted = 1;
+    req.critical_read = critical_ok ? 1 : 0;
 
     // start() copies every string, so these locals may die here.
     const bool started = g_login->start(
@@ -189,6 +246,10 @@ void on_login_clicked() {
         if (g_login->state() == LoginController::State::kNotLinked) {
             set_status("Login unavailable: linkpoint-base DLL is not "
                        "linked — copy linkpoint_base.dll beside the exe.");
+        } else if (g_login->state() ==
+                   LoginController::State::kTosNotAccepted) {
+            set_status("Please read and accept this grid's Terms of "
+                       "Service on the login screen before logging in.");
         } else {
             set_status("A login is already running.");
         }
@@ -224,6 +285,26 @@ void on_login_done(LoginOutcome* outcome) {
                               std::to_string(owned->result.region_y));
             flush_reports_async();
         }
+    } else if (owned->error_code == "critical_message") {
+        // The grid has a critical message that must be read before
+        // logging in. The base's error text IS the message (TPV fix:
+        // label + " " + the grid's text verbatim), so showing it
+        // here is the read — record the grid for this session and
+        // the retry may assert critical_read = 1.
+        if (g_tos_acceptance) {
+            g_tos_acceptance->mark_critical_shown(g_grid_key.c_str());
+        }
+        set_status(owned->error +
+                   " — Log in again to continue.");
+        LpLog::w("login", "critical message shown for grid " + g_grid_key);
+    } else if (owned->error_code == "terms") {
+        // Should not happen — the button is disabled and the
+        // controller refuses until the box is ticked — but the grid
+        // can still refuse (e.g. its terms changed), so say so
+        // plainly instead of the generic failure line.
+        set_status("The grid requires you to accept its Terms of "
+                   "Service — tick the box above and try again.");
+        LpLog::w("login", "grid refused login: terms not accepted");
     } else {
         set_status("Login failed: " + owned->error + " (" +
                    owned->error_code +
@@ -263,9 +344,20 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                         28, kIdProbe);
             add_control(hwnd, L"BUTTON", L"Send bug report now", 0, 372, 168,
                         140, 28, kIdReport);
+            // ToS acceptance (TPV rule): the Log in button stays
+            // disabled until this box is ticked for the selected
+            // grid. The terms line shows the grid's ToS link, or
+            // the fallback line when the grid publishes none.
+            g_tos = add_control(hwnd, L"BUTTON",
+                                L"I have read and accept the Terms of Service",
+                                BS_AUTOCHECKBOX, 16, 168, 340, 20, kIdTos);
+            g_terms = add_control(hwnd, L"STATIC", L"", 0, 16, 192, 496, 32,
+                                  kIdTerms);
+            add_control(hwnd, L"STATIC", widen(kNotLindenLabDisclosure).c_str(),
+                        0, 16, 228, 496, 32, kIdDisclosure);
             g_auto_send = add_control(hwnd, L"BUTTON",
                                       L"Send bug reports automatically",
-                                      BS_AUTOCHECKBOX, 16, 212, 260, 20,
+                                      BS_AUTOCHECKBOX, 16, 264, 260, 20,
                                       kIdAutoSend);
             // Default ON (Joe's order); in-memory for M1 — persisting
             // the toggle across runs is a follow-up, see
@@ -274,12 +366,34 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
             g_status = add_control(hwnd, L"STATIC",
                                    widen(g_probe_summary + "\n" + g_base_summary)
                                        .c_str(),
-                                   0, 16, 240, 496, 60, 0);
+                                   0, 16, 288, 496, 60, 0);
+            refresh_tos_ui();
             return 0;
         }
         case WM_COMMAND:
             if (LOWORD(wparam) == kIdLogin) {
                 on_login_clicked();
+                return 0;
+            }
+            if (LOWORD(wparam) == kIdGrid &&
+                HIWORD(wparam) == CBN_SELCHANGE) {
+                // Switching grids re-reads that grid's acceptance —
+                // the dialog never shows Agni's acceptance while
+                // Aditi is selected.
+                refresh_tos_ui();
+                return 0;
+            }
+            if (LOWORD(wparam) == kIdTos && HIWORD(wparam) == BN_CLICKED &&
+                g_tos_acceptance) {
+                const bool checked =
+                    SendMessageW(g_tos, BM_GETCHECK, 0, 0) == BST_CHECKED;
+                g_tos_acceptance->set_tos_accepted(current_grid_key(),
+                                                   checked);
+                LpLog::i("login",
+                         std::string("ToS acceptance for grid ") +
+                             current_grid_key() +
+                             (checked ? " accepted" : " cleared"));
+                refresh_tos_ui();
                 return 0;
             }
             if (LOWORD(wparam) == kIdProbe) {
@@ -326,6 +440,11 @@ int run_mirror_window(BaseBridge& base, DiagnosticsReporter* reporter,
     g_report_dir = default_report_dir();
     LoginController login(base);
     g_login = &login;
+    // Per-grid persisted ToS acceptance + the session-only
+    // critical-message record. The file lives beside the
+    // diagnostics dir in the per-user app-data dir.
+    TosAcceptance tos(TosAcceptance::default_tos_accepted_path());
+    g_tos_acceptance = &tos;
     WNDCLASSW wc = {};
     wc.lpfnWndProc = window_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
@@ -335,7 +454,7 @@ int run_mirror_window(BaseBridge& base, DiagnosticsReporter* reporter,
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName,
                                 L"Linkpoint Oculus — Mirror",
                                 WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                                CW_USEDEFAULT, 540, 340, nullptr, nullptr,
+                                CW_USEDEFAULT, 540, 390, nullptr, nullptr,
                                 wc.hInstance, nullptr);
     if (!hwnd) return 1;
     ShowWindow(hwnd, SW_SHOW);
@@ -344,6 +463,7 @@ int run_mirror_window(BaseBridge& base, DiagnosticsReporter* reporter,
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    g_tos_acceptance = nullptr;
     g_login = nullptr;
     return static_cast<int>(msg.wParam);
 }

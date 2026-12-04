@@ -19,7 +19,11 @@
 // The password copy is zeroed as soon as the blocking call returns,
 // before the callback runs. tos_accepted / critical_read are copied
 // verbatim from the request — the controller never sets them; only
-// real in-app user action may (TPV rule).
+// real in-app user action may (TPV rule) — but the controller DOES
+// refuse to start a login that asserts none: start() returns false
+// with state kTosNotAccepted when request.tos_accepted == 0. That is
+// the second half of the login gate (the mirror window's checkbox
+// is the first); a shell must never work around it.
 #pragma once
 
 #include <atomic>
@@ -48,6 +52,7 @@ public:
         kFailed,     // last run returned kFailed
         kCancelled,  // cancel() was called while a run was in flight
         kNotLinked,  // start() refused: the base library is not loaded
+        kTosNotAccepted,  // start() refused: request.tos_accepted == 0
     };
 
     using Callback = std::function<void(const LoginOutcome&)>;
@@ -60,8 +65,11 @@ public:
     // Starts a login on a worker thread. Copies every credential
     // string, so the caller's request may go out of scope as soon as
     // start() returns. Returns false (and does NOT call the
-    // callback) when a login is already running or the bridge is not
-    // loaded; state() then says kRunning or kNotLinked.
+    // callback) when a login is already running, when the bridge is
+    // not loaded, or when request.tos_accepted == 0 (the ToS gate —
+    // the user must accept this grid's Terms of Service in-app
+    // first); state() then says kRunning, kNotLinked, or
+    // kTosNotAccepted.
     bool start(const LpLoginRequest& request, Callback callback);
 
     // Marks the in-flight run cancelled and waits for the worker

@@ -8,7 +8,10 @@
 //   * the shipped probe returns the honest no-runtime answer;
 //   * BaseBridge reports kNotLinked (not a fake success) when the
 //     linkpoint-base library is absent, and a login request can be
-//     assembled in the exact ABI shape.
+//     assembled in the exact ABI shape;
+//   * the ToS / critical-message acceptance gate follows the family
+//     TPV contract (terms-URL table, per-grid persisted acceptance,
+//     session-only critical record, controller refusal).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -27,6 +30,7 @@
 #include "linkpoint_oculus/base_bridge.h"
 #include "linkpoint_oculus/diagnostics.h"
 #include "linkpoint_oculus/login_controller.h"
+#include "linkpoint_oculus/tos_acceptance.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_session.h"
@@ -88,7 +92,12 @@ LpLoginRequest mock_request(const char* username, const char* password) {
     req.platform = "Windows";
     req.platform_version = "10";
     req.viewer_version = "0.1.0";
-    req.tos_accepted = 0;
+    // The mock-login tests exercise the worker thread, not the ToS
+    // gate — they carry an acceptance, as the mirror window would
+    // only start a login after the user ticked the box. The gate
+    // itself is pinned separately (start refused with
+    // tos_accepted == 0, state kTosNotAccepted).
+    req.tos_accepted = 1;
     req.critical_read = 0;
     return req;
 }
@@ -538,6 +547,168 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             check(!waiter.fired, "not-linked run fires no callback");
         }
+        // ToS gate (second half): a start that asserts no acceptance
+        // is refused even when the base IS linked — no worker, no
+        // callback, state kTosNotAccepted. The controller then
+        // reuses cleanly for a properly accepted request.
+        {
+            LoginController ctl(mock);
+            CallbackWaiter waiter;
+            LpLoginRequest no_tos =
+                mock_request("Test User", "not-a-real-password");
+            no_tos.tos_accepted = 0;
+            check(!ctl.start(no_tos, std::ref(waiter)),
+                  "tos gate: start refused with tos_accepted == 0");
+            check(ctl.state() == LoginController::State::kTosNotAccepted,
+                  "tos gate: state is tos-not-accepted");
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            check(!waiter.fired, "tos gate: refused run fires no callback");
+            check(std::strcmp(LoginController::state_name(
+                                  LoginController::State::kTosNotAccepted),
+                              "tos-not-accepted") == 0,
+                  "tos gate: state_name is tos-not-accepted");
+            CallbackWaiter waiter2;
+            check(ctl.start(mock_request("Test User", "not-a-real-password"),
+                            std::ref(waiter2)),
+                  "tos gate: start accepted after refusal");
+            check(waiter2.wait(5000), "tos gate: accepted run callback fired");
+            check(waiter2.outcome.status == BaseBridge::Status::kOk,
+                  "tos gate: accepted run succeeds");
+            ctl.join();
+        }
+    }
+
+    // --- ToS acceptance + critical-message record (TPV 3-gap fix) ---
+    {
+        // Terms-URL table: SL grids point at Linden Lab's terms;
+        // every other key (and NULL / "") has none.
+        check(std::strcmp(terms_url(kGridAgni), kSlTermsUrl) == 0,
+              "tos: agni terms url is the SL terms page");
+        check(std::strcmp(terms_url(kGridAditi), kSlTermsUrl) == 0,
+              "tos: aditi terms url is the SL terms page");
+        check(std::strcmp(terms_url(kGridOsgrid), "") == 0,
+              "tos: osgrid has no terms url");
+        check(std::strcmp(terms_url(kGridKitely), "") == 0,
+              "tos: kitely has no terms url");
+        check(std::strcmp(terms_url(kGridLocal), "") == 0,
+              "tos: local has no terms url");
+        check(std::strcmp(terms_url("custom-grid"), "") == 0,
+              "tos: unknown grid has no terms url");
+        check(std::strcmp(terms_url(""), "") == 0,
+              "tos: blank grid has no terms url");
+        check(std::strcmp(terms_url(nullptr), "") == 0,
+              "tos: null grid has no terms url");
+        // Disclosure wording is the Android login screen's, verbatim.
+        check(std::strcmp(kNotLindenLabDisclosure,
+                          "Linkpoint is an open-source third-party viewer. "
+                          "It is not made by, affiliated with, or endorsed "
+                          "by Linden Lab. Second Life is a trademark of "
+                          "Linden Lab.") == 0,
+              "tos: disclosure wording is verbatim");
+        // In-memory acceptance: blank key never accepted, per-grid,
+        // unchecking clears, the gate follows.
+        {
+            TosAcceptance tos("");
+            check(!tos.tos_accepted(kGridAgni),
+                  "tos: agni starts unaccepted");
+            check(!tos.tos_accepted(nullptr),
+                  "tos: null grid never accepted");
+            check(!tos.tos_accepted(""), "tos: blank grid never accepted");
+            tos.set_tos_accepted(nullptr, true);
+            tos.set_tos_accepted("", true);
+            check(!tos.tos_accepted(nullptr), "tos: null set is a no-op");
+            check(!tos.tos_accepted(""), "tos: blank set is a no-op");
+            check(!tos.can_log_in(kGridAgni),
+                  "tos: gate closed before accept");
+            tos.set_tos_accepted(kGridAgni, true);
+            check(tos.tos_accepted(kGridAgni), "tos: agni accepted");
+            check(!tos.tos_accepted(kGridAditi),
+                  "tos: aditi still unaccepted");
+            check(tos.can_log_in(kGridAgni), "tos: gate open for agni");
+            check(!tos.can_log_in(kGridAditi), "tos: gate closed for aditi");
+            tos.set_tos_accepted(kGridAgni, false);
+            check(!tos.tos_accepted(kGridAgni), "tos: unchecking clears");
+            check(!tos.can_log_in(kGridAgni),
+                  "tos: gate closes on uncheck");
+        }
+        // Session-only critical record: per grid, blank-proof,
+        // reset_session clears it without touching ToS.
+        {
+            TosAcceptance tos("");
+            check(!tos.critical_shown(kGridAgni),
+                  "tos: critical starts unseen");
+            tos.mark_critical_shown(nullptr);
+            tos.mark_critical_shown("");
+            check(!tos.critical_shown(nullptr),
+                  "tos: null critical never shown");
+            tos.mark_critical_shown(kGridAgni);
+            check(tos.critical_shown(kGridAgni),
+                  "tos: agni critical shown");
+            check(!tos.critical_shown(kGridAditi),
+                  "tos: aditi critical unseen");
+            tos.set_tos_accepted(kGridAgni, true);
+            tos.reset_session();
+            check(!tos.critical_shown(kGridAgni),
+                  "tos: reset clears critical");
+            check(tos.tos_accepted(kGridAgni),
+                  "tos: reset keeps ToS acceptance");
+        }
+        // File persistence round-trip + malformed-line tolerance.
+        const std::filesystem::path tos_tmp =
+            std::filesystem::temp_directory_path() / "lpoculus_tos_harness";
+        std::filesystem::remove_all(tos_tmp);
+        std::filesystem::create_directories(tos_tmp);
+        const std::string tos_file = (tos_tmp / "tos_accepted.txt").string();
+        {
+            TosAcceptance tos(tos_file);
+            check(!tos.tos_accepted(kGridAgni), "tos file: starts empty");
+            tos.set_tos_accepted(kGridAgni, true);
+            tos.set_tos_accepted(kGridOsgrid, true);
+            check(std::filesystem::exists(tos_file),
+                  "tos file: written on accept");
+        }
+        {
+            TosAcceptance reloaded(tos_file);
+            check(reloaded.tos_accepted(kGridAgni),
+                  "tos file: agni survives reload");
+            check(reloaded.tos_accepted(kGridOsgrid),
+                  "tos file: osgrid survives reload");
+            check(!reloaded.tos_accepted(kGridAditi),
+                  "tos file: aditi stays unaccepted");
+            reloaded.set_tos_accepted(kGridAgni, false);
+            check(!reloaded.tos_accepted(kGridAgni),
+                  "tos file: uncheck clears in memory");
+        }
+        {
+            TosAcceptance reloaded(tos_file);
+            check(!reloaded.tos_accepted(kGridAgni),
+                  "tos file: uncheck survives reload");
+            check(reloaded.tos_accepted(kGridOsgrid),
+                  "tos file: osgrid still accepted");
+        }
+        {
+            // Malformed lines must never grant acceptance.
+            std::ofstream junk(tos_file, std::ios::app);
+            junk << "garbage-line-without-equals\n";
+            junk << "=1\n";
+            junk << "kitely=0\n";
+            junk << "kitely=yes\n";
+            junk << "aditi=1 \n";  // trailing space is not "1"
+            junk.close();
+            TosAcceptance reloaded(tos_file);
+            check(!reloaded.tos_accepted(kGridKitely),
+                  "tos file: =0/yes grant nothing");
+            check(!reloaded.tos_accepted(kGridAditi),
+                  "tos file: trailing space grants nothing");
+            check(reloaded.tos_accepted(kGridOsgrid),
+                  "tos file: good lines survive junk");
+        }
+        check(!TosAcceptance::default_tos_accepted_path().empty(),
+              "tos: default path set");
+        check(TosAcceptance::default_tos_accepted_path().find(
+                  "tos_accepted.txt") != std::string::npos,
+              "tos: default path named");
+        std::filesystem::remove_all(tos_tmp);
     }
 
     // --- Diagnostics (family spec: buffer/redactor/reporter/queue) --

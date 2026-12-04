@@ -20,7 +20,10 @@ namespace lpoculus {
 // Runs the mirror window message loop. `base` is the (possibly
 // unloaded) linkpoint-base bridge: the Log in button drives it
 // through a LoginController on a worker thread, so the UI never
-// blocks on a grid login. `reporter` is the diagnostics reporter
+// blocks on a grid login. The Log in button stays disabled until
+// the Terms of Service box is ticked for the selected grid (the
+// acceptance is persisted per grid; the controller refuses a login
+// that asserts none). `reporter` is the diagnostics reporter
 // (never null): the "Send bug report" button captures a MANUAL
 // report through it, a successful login flushes the queue through
 // it, and the auto-send checkbox toggles it. `probe_summary` and

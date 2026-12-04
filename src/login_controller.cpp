@@ -16,6 +16,14 @@ bool LoginController::start(const LpLoginRequest& request, Callback callback) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (state_ == State::kRunning) return false;
+        // The ToS gate, second half (the mirror window's checkbox is
+        // the first): never start a login that asserts no acceptance.
+        // Checked before the bridge check so the refusal names the
+        // actionable cause — accept the ToS in-app first.
+        if (request.tos_accepted == 0) {
+            state_ = State::kTosNotAccepted;
+            return false;
+        }
         if (!bridge_.loaded()) {
             state_ = State::kNotLinked;
             return false;
@@ -71,6 +79,7 @@ const char* LoginController::state_name(State s) {
         case State::kFailed: return "failed";
         case State::kCancelled: return "cancelled";
         case State::kNotLinked: return "not-linked";
+        case State::kTosNotAccepted: return "tos-not-accepted";
     }
     return "unknown";
 }

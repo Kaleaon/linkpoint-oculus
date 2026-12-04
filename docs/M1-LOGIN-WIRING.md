@@ -72,9 +72,12 @@ thread on a grid round-trip.
 - First Windows build + first run against a real DLL (Joe /
   hardware-gated — the CMake `LINKPOINT_BASE_DIR` copy step is
   already wired for when the DLL exists).
-- ToS / critical-message acceptance UI: the wiring passes 0 for
-  both until the user accepts in-app; the base's refusal, if any,
-  is surfaced verbatim in the status line.
+- ToS / critical-message acceptance UI LANDED Dec 3, 2026 — see
+  docs/M1-TOS-ACCEPTANCE.md (per-grid persisted acceptance,
+  session-only critical record, controller `kTosNotAccepted`
+  refusal, harness 264 checks / 0 failures). The Win32 half
+  remains UNVERIFIED-ON-WINDOWS, as with the rest of the mirror
+  window.
 - Diagnostics wiring landed Dec 3, 2026 — see docs/M1-DIAGNOSTICS.md.
   M1 is done except the hardware-gated items above; the next run
-  starts M2 (stereo in-world).
+  continues M2 (stereo in-world).
