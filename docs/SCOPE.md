@@ -12,7 +12,7 @@
 
 - [x] Stereo spike, logic half (Dec 3, 2026): swapchain format negotiation (runtime-enumerated only, sRGB first), per-eye frames (pose + FOV -> projection + view via the xr_math seam), the OpenXR frame loop as an enforced state machine (begin -> acquire -> wait -> render -> release -> end, abort path, only end_frame counts), swapchain layout (per-eye images / side-by-side split) — `include/linkpoint_oculus/xr_swapchain.h` + `src/xr_swapchain.cpp`, harness 217 checks, 0 failures — see docs/M2-SPIKE.md. The Filament seam (handing the acquired VkImage to Filament) and the real xr* wiring are Windows-gated; the spike renders nothing yet.
 - [ ] Filament seam: choose + prove (against the 1.81 headers on Windows) how the acquired XR VkImage reaches Filament — external swapchain image vs render-to-offscreen + blit.
-- [ ] One coloured scene, both eyes: clear colour per eye, then a flat-shaded cube, driven by the landed frame loop.
+- [x] One coloured scene, both eyes (Dec 3, 2026): per-eye clear colours (deliberately different in the spike so an eye-swap is visible), flat-shaded cube mesh (8 corners, 12 triangles, per-face normals from the winding), per-eye scene assembly (view-projection + cube model, deterministic yaw from the frame index), renderer seam (`SceneRenderer` + `RecordingRenderer` test double) driven by the landed frame loop — `include/linkpoint_oculus/xr_scene.h` + `src/xr_scene.cpp`, harness 364 checks, 0 failures — see docs/M2-SCENE.md. The scene renders nothing on a headset yet: the Filament leg implementing `SceneRenderer` is the Windows-gated next chunk.
 - [ ] Grid content in stereo (avatar + world) once the spike renders.
 
 ## Explicitly NOT in M1

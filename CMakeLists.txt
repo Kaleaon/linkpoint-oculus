@@ -35,6 +35,7 @@ add_library(lpoculus_core STATIC
     src/xr_probe.cpp
     src/xr_session.cpp
     src/xr_swapchain.cpp
+    src/xr_scene.cpp
     src/base_bridge.cpp
     src/diagnostics.cpp
     src/tos_acceptance.cpp
@@ -86,9 +87,12 @@ endif()
 # persisted acceptance, session-only critical record, controller
 # refusal — no UI, no network), the
 # diagnostics module (buffer/redactor/reporter/queue/crash marker
-# against a fake HTTP post — no network), and the M2 stereo
+# against a fake HTTP post — no network), the M2 stereo
 # swapchain spike (format negotiation, per-eye frames, frame-loop
-# order — no OpenXR calls, no Filament).
+# order — no OpenXR calls, no Filament), and the M2 coloured scene
+# (per-eye clears, flat-shaded cube mesh, per-eye scene assembly,
+# the renderer seam + recording test double — no OpenXR calls, no
+# Filament).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

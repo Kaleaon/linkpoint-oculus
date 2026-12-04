@@ -33,6 +33,7 @@
 #include "linkpoint_oculus/tos_acceptance.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_probe.h"
+#include "linkpoint_oculus/xr_scene.h"
 #include "linkpoint_oculus/xr_session.h"
 #include "linkpoint_oculus/xr_swapchain.h"
 
@@ -360,6 +361,354 @@ int main(int argc, char** argv) {
             check(std::strcmp(FrameLoop::state_name(FrameState::kImageReady),
                               "IMAGE_READY") == 0,
                   "m2: state_name IMAGE_READY");
+        }
+    }
+    // --- M2 coloured scene, both eyes --------------------------------
+    {
+        // mat4: identity, composition, rotation, bad input.
+        double ident[16] = {};
+        ident[0] = ident[5] = ident[10] = ident[15] = 1.0;
+        double trans[16], prod[16];
+        check(mat4_translation(1.0, 2.0, 3.0, trans),
+              "scene: translation matrix builds");
+        check(mat4_multiply(ident, trans, prod) &&
+                  near(prod[3], 1.0) && near(prod[7], 2.0) &&
+                  near(prod[11], 3.0),
+              "scene: identity * T == T");
+        check(mat4_multiply(trans, ident, prod) &&
+                  near(prod[3], 1.0) && near(prod[7], 2.0),
+              "scene: T * identity == T");
+        double trans2[16];
+        check(mat4_translation(4.0, 5.0, 6.0, trans2) &&
+                  mat4_multiply(trans, trans2, prod) && near(prod[3], 5.0) &&
+                  near(prod[7], 7.0) && near(prod[11], 9.0),
+              "scene: translations compose by addition");
+        double rot[16];
+        const double half_pi = 1.5707963267948966;
+        check(mat4_rotation_z(half_pi, rot), "scene: Z rotation builds");
+        double p[3] = {1.0, 0.0, 0.0};
+        double rp[3];
+        check(mat4_transform_point(rot, p, rp) && near(rp[0], 0.0) &&
+                  near(rp[1], 1.0) && near(rp[2], 0.0),
+              "scene: 90-degree Z rotation maps +X to +Y");
+        check(mat4_transform_point(trans, p, rp) && near(rp[0], 2.0) &&
+                  near(rp[1], 2.0) && near(rp[2], 3.0),
+              "scene: translation moves the point");
+        check(!mat4_multiply(nullptr, trans, prod),
+              "scene: NULL matrix refused");
+        double nanm[16] = {};
+        nanm[0] = std::nan("");
+        check(!mat4_multiply(nanm, trans, prod),
+              "scene: NaN matrix refused");
+        check(!mat4_rotation_z(std::nan(""), rot),
+              "scene: NaN angle refused");
+        // Clear colours: spike defaults valid and deliberately
+        // different per eye; bad components refused.
+        SceneConfig scene;
+        check(valid_scene_config(scene), "scene: default config valid");
+        check(valid_clear_color(scene.clear_left) &&
+                  valid_clear_color(scene.clear_right),
+              "scene: default clears valid");
+        check(scene.clear_left.r != scene.clear_right.r ||
+                  scene.clear_left.g != scene.clear_right.g ||
+                  scene.clear_left.b != scene.clear_right.b,
+              "scene: left and right clears differ (eye-swap visible)");
+        ClearColor bad = scene.clear_left;
+        bad.r = 1.5;
+        check(!valid_clear_color(bad), "scene: clear r > 1 refused");
+        bad = scene.clear_left;
+        bad.a = -0.1;
+        check(!valid_clear_color(bad), "scene: clear alpha < 0 refused");
+        bad = scene.clear_left;
+        bad.g = std::nan("");
+        check(!valid_clear_color(bad), "scene: NaN clear refused");
+        // Cube mesh: 8 corners, 36 indices, face normals unit and
+        // outward, six distinct axis normals, bad sizes refused.
+        CubeMesh mesh;
+        check(build_cube_mesh(0.5, &mesh), "scene: cube mesh builds");
+        check(mesh.valid && near(mesh.size, 0.5), "scene: cube size kept");
+        bool corners_ok = true;
+        for (int i = 0; i < 8; ++i)
+            for (int j = 0; j < 3; ++j)
+                corners_ok = corners_ok &&
+                             std::fabs(mesh.vertices[i][j]) <= 0.25;
+        check(corners_ok, "scene: cube corners within +/-0.25");
+        bool indices_ok = true;
+        for (int i = 0; i < 36; ++i)
+            indices_ok = indices_ok && mesh.indices[i] < 8;
+        check(indices_ok, "scene: all 36 indices reference 8 corners");
+        bool normals_ok = true;
+        int distinct = 0;
+        for (int t = 0; t < 12; ++t) {
+            const double* n = mesh.face_normals[t];
+            const double len =
+                std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (!near(len, 1.0)) normals_ok = false;
+            // Face centre must sit along the normal (outward).
+            const double* a = mesh.vertices[mesh.indices[t * 3 + 0]];
+            const double* b = mesh.vertices[mesh.indices[t * 3 + 1]];
+            const double* c = mesh.vertices[mesh.indices[t * 3 + 2]];
+            const double centre[3] = {(a[0] + b[0] + c[0]) / 3.0,
+                                      (a[1] + b[1] + c[1]) / 3.0,
+                                      (a[2] + b[2] + c[2]) / 3.0};
+            if (!(n[0] * centre[0] + n[1] * centre[1] + n[2] * centre[2] >
+                  0.0))
+                normals_ok = false;
+            bool seen = false;
+            for (int u = 0; u < t; ++u)
+                seen = seen || (near3(mesh.face_normals[u], n[0], n[1], n[2]));
+            if (!seen) ++distinct;
+        }
+        check(normals_ok, "scene: face normals unit and outward");
+        check(distinct == 6, "scene: six distinct face normals");
+        check(near3(mesh.face_normals[0], -1.0, 0.0, 0.0),
+              "scene: triangle 0 normal is -X");
+        check(near3(mesh.face_normals[2], 1.0, 0.0, 0.0),
+              "scene: triangle 2 normal is +X");
+        check(near3(mesh.face_normals[4], 0.0, -1.0, 0.0),
+              "scene: triangle 4 normal is -Y");
+        check(near3(mesh.face_normals[6], 0.0, 1.0, 0.0),
+              "scene: triangle 6 normal is +Y");
+        check(near3(mesh.face_normals[8], 0.0, 0.0, -1.0),
+              "scene: triangle 8 normal is -Z");
+        check(near3(mesh.face_normals[10], 0.0, 0.0, 1.0),
+              "scene: triangle 10 normal is +Z");
+        check(!build_cube_mesh(0.0, &mesh), "scene: zero-size cube refused");
+        check(!build_cube_mesh(-1.0, &mesh),
+              "scene: negative-size cube refused");
+        check(!build_cube_mesh(std::nan(""), &mesh),
+              "scene: NaN-size cube refused");
+        check(!build_cube_mesh(0.5, nullptr),
+              "scene: NULL mesh refused");
+        CubeMesh big;
+        check(build_cube_mesh(2.0, &big) &&
+                  near(big.vertices[6][0], 1.0) &&
+                  near(big.vertices[6][1], 1.0) &&
+                  near(big.vertices[6][2], 1.0),
+              "scene: size-2 cube corner is (1,1,1)");
+        // Scene config validation: each field can break it.
+        SceneConfig bad_scene = scene;
+        bad_scene.cube_size = 0.0;
+        check(!valid_scene_config(bad_scene),
+              "scene: zero cube size refused");
+        bad_scene = scene;
+        bad_scene.spin_degrees_per_frame = -1.0;
+        check(!valid_scene_config(bad_scene),
+              "scene: negative spin refused");
+        bad_scene = scene;
+        bad_scene.cube_colour[0] = 1.5;
+        check(!valid_scene_config(bad_scene),
+              "scene: cube colour > 1 refused");
+        bad_scene = scene;
+        bad_scene.cube_centre[2] = std::nan("");
+        check(!valid_scene_config(bad_scene),
+              "scene: NaN cube centre refused");
+        bad_scene = scene;
+        bad_scene.clear_right.a = 2.0;
+        check(!valid_scene_config(bad_scene),
+              "scene: clear alpha > 1 refused");
+        // Model matrix: frame 0 is translation only; frame 90 is a
+        // 90-degree yaw about world Z; frame 360 is a full turn;
+        // spin 0 freezes the cube.
+        double model[16];
+        check(cube_model_matrix(scene, 0, model),
+              "scene: frame-0 model builds");
+        const double corner[3] = {0.25, 0.25, 0.25};
+        double moved[3];
+        check(mat4_transform_point(model, corner, moved) &&
+                  near3(moved, 1.75, 0.25, 1.95),
+              "scene: frame 0 puts the corner at (1.75,0.25,1.95)");
+        check(cube_model_matrix(scene, 90, model),
+              "scene: frame-90 model builds");
+        check(mat4_transform_point(model, corner, moved) &&
+                  near3(moved, 1.25, 0.25, 1.95),
+              "scene: frame 90 yaws the corner to (1.25,0.25,1.95)");
+        double model0[16], model360[16];
+        check(cube_model_matrix(scene, 0, model0) &&
+                  cube_model_matrix(scene, 360, model360),
+              "scene: frame 0 and 360 models build");
+        bool same = true;
+        for (int i = 0; i < 16; ++i)
+            same = same && near(model0[i], model360[i]);
+        check(same, "scene: frame 360 is a full turn back to frame 0");
+        SceneConfig still = scene;
+        still.spin_degrees_per_frame = 0.0;
+        double m100[16];
+        check(cube_model_matrix(still, 100, m100),
+              "scene: frozen model builds");
+        same = true;
+        for (int i = 0; i < 16; ++i) same = same && near(model0[i], m100[i]);
+        check(same, "scene: spin 0 freezes the cube");
+        check(!cube_model_matrix(bad_scene, 0, model),
+              "scene: model refused for an invalid config");
+        // Per-eye scene: view-projection from the EyeFrame, clear
+        // per eye, cube centre on the centre ray with stereo
+        // parallax between the eyes.
+        const double a45 = 0.7853981633974483;
+        const Fov fov45{-a45, a45, a45, -a45};
+        const double identity[4] = {0.0, 0.0, 0.0, 1.0};
+        const double left_pos[3] = {0.0, -0.032, 1.7};
+        const double right_pos[3] = {0.0, 0.032, 1.7};
+        EyeFrame left_frame, right_frame;
+        check(build_eye_frame(left_pos, identity, fov45, 0.1, 100.0,
+                              &left_frame),
+              "scene: left eye frame builds");
+        check(build_eye_frame(right_pos, identity, fov45, 0.1, 100.0,
+                              &right_frame),
+              "scene: right eye frame builds");
+        EyeScene left_scene, right_scene;
+        check(build_eye_scene(left_frame, 0, scene, 0, &left_scene),
+              "scene: left eye scene builds");
+        check(left_scene.valid && left_scene.eye == 0,
+              "scene: left eye scene valid, eye 0");
+        check(near(left_scene.clear.r, scene.clear_left.r) &&
+                  near(left_scene.clear.g, scene.clear_left.g) &&
+                  near(left_scene.clear.b, scene.clear_left.b),
+              "scene: left eye gets the teal clear");
+        check(build_eye_scene(right_frame, 1, scene, 0, &right_scene),
+              "scene: right eye scene builds");
+        check(near(right_scene.clear.r, scene.clear_right.r),
+              "scene: right eye gets the amber clear");
+        check(near3(right_scene.cube.colour, 0.9, 0.45, 0.1),
+              "scene: cube colour is the flat orange");
+        // Cube centre through each eye's view-projection: NDC x is
+        // +0.032/1.5 left, -0.032/1.5 right, y is 0, depth in range.
+        double mvp[16], ndc[3];
+        check(mat4_multiply(left_scene.view_projection,
+                            left_scene.cube.model, mvp),
+              "scene: left MVP composes");
+        const double origin[3] = {0.0, 0.0, 0.0};
+        check(project(mvp, origin[0], origin[1], origin[2], ndc),
+              "scene: cube centre projects through the left MVP");
+        check(near(ndc[0], 0.032 / 1.5) && near(ndc[1], 0.0) &&
+                  ndc[2] > -1.0 && ndc[2] < 1.0,
+              "scene: left cube centre is NDC (+0.0213, 0)");
+        check(mat4_multiply(right_scene.view_projection,
+                            right_scene.cube.model, mvp),
+              "scene: right MVP composes");
+        check(project(mvp, origin[0], origin[1], origin[2], ndc),
+              "scene: cube centre projects through the right MVP");
+        check(near(ndc[0], -0.032 / 1.5) && near(ndc[1], 0.0),
+              "scene: right cube centre is NDC (-0.0213, 0)");
+        // A cube corner through the left MVP lands where the
+        // view-space math says it should.
+        check(mat4_multiply(left_scene.view_projection,
+                            left_scene.cube.model, mvp),
+              "scene: left MVP recomposes for the corner");
+        check(project(mvp, corner[0], corner[1], corner[2], ndc),
+              "scene: cube corner projects through the left MVP");
+        check(near(ndc[0], 0.282 / 1.75) && near(ndc[1], 0.25 / 1.75),
+              "scene: left corner is NDC (0.1611, 0.1429)");
+        // Bad input is refused, never half-built.
+        EyeScene bad_scene_out;
+        check(!build_eye_scene(left_frame, 2, scene, 0, &bad_scene_out),
+              "scene: bad eye refused");
+        check(!bad_scene_out.valid,
+              "scene: refused eye scene is not valid");
+        EyeFrame invalid_frame;
+        check(!build_eye_scene(invalid_frame, 0, scene, 0, &bad_scene_out),
+              "scene: invalid eye frame refused");
+        check(!build_eye_scene(left_frame, 0, bad_scene, 0, &bad_scene_out),
+              "scene: invalid config refused");
+        check(!build_eye_scene(left_frame, 0, scene, 0, nullptr),
+              "scene: NULL eye scene refused");
+        // RecordingRenderer: the begin -> draw -> end contract,
+        // enforced; out-of-order calls change nothing.
+        {
+            RecordingRenderer rec;
+            check(!rec.draw_cube(model0, scene.cube_colour),
+                  "scene: draw before begin refused");
+            check(!rec.end_eye(), "scene: end before begin refused");
+            check(rec.eyes().empty(),
+                  "scene: refused calls record nothing");
+            check(!rec.begin_eye(2, scene.clear_left),
+                  "scene: bad eye refused in begin");
+            ClearColor bad_clear = scene.clear_left;
+            bad_clear.r = 2.0;
+            check(!rec.begin_eye(0, bad_clear),
+                  "scene: bad clear refused in begin");
+            check(rec.begin_eye(0, scene.clear_left),
+                  "scene: begin left eye");
+            check(!rec.begin_eye(1, scene.clear_right),
+                  "scene: second begin refused while open");
+            check(rec.draw_cube(model0, scene.cube_colour),
+                  "scene: draw inside the eye");
+            check(!rec.draw_cube(nullptr, scene.cube_colour),
+                  "scene: NULL model refused in draw");
+            double bad_colour[3] = {0.9, 0.45, 1.5};
+            check(!rec.draw_cube(model0, bad_colour),
+                  "scene: out-of-range colour refused in draw");
+            check(rec.end_eye(), "scene: end eye");
+            check(rec.eyes().size() == 1 && rec.eyes()[0].eye == 0 &&
+                      rec.eyes()[0].cubes.size() == 1,
+                  "scene: one eye recorded with one cube");
+            check(!rec.last_error().empty(),
+                  "scene: last_error records the refusal");
+            rec.reset();
+            check(rec.eyes().empty(), "scene: reset clears the record");
+        }
+        // render_stereo_frame: both eyes, in order, one cube each,
+        // driven by the FrameLoop's render leg.
+        {
+            RecordingRenderer rec;
+            check(render_stereo_frame(&rec, left_frame, right_frame, scene,
+                                      0),
+                  "scene: stereo frame renders");
+            check(rec.eyes().size() == 2, "scene: two eyes rendered");
+            check(rec.eyes()[0].eye == 0 && rec.eyes()[1].eye == 1,
+                  "scene: eyes render left then right");
+            check(near(rec.eyes()[0].clear.r, scene.clear_left.r) &&
+                      near(rec.eyes()[1].clear.r, scene.clear_right.r),
+                  "scene: each eye keeps its own clear");
+            check(rec.eyes()[0].cubes.size() == 1 &&
+                      rec.eyes()[1].cubes.size() == 1,
+                  "scene: one cube per eye");
+            bool models_same = true;
+            for (int i = 0; i < 16; ++i)
+                models_same = models_same &&
+                              near(rec.eyes()[0].cubes[0].model[i],
+                                   rec.eyes()[1].cubes[0].model[i]);
+            check(models_same,
+                  "scene: both eyes share the frame's cube model");
+            check(!render_stereo_frame(nullptr, left_frame, right_frame,
+                                       scene, 0),
+                  "scene: NULL renderer refused");
+            check(!render_stereo_frame(&rec, invalid_frame, right_frame,
+                                       scene, 0),
+                  "scene: invalid left frame refused");
+            check(!render_stereo_frame(&rec, left_frame, right_frame,
+                                       bad_scene, 0),
+                  "scene: invalid config refused");
+            // A later frame spins the cube: frame 1 != frame 0.
+            RecordingRenderer rec1;
+            check(render_stereo_frame(&rec1, left_frame, right_frame, scene,
+                                      1),
+                  "scene: frame 1 renders");
+            bool models_differ = false;
+            for (int i = 0; i < 16; ++i)
+                models_differ = models_differ ||
+                                !near(rec.eyes()[0].cubes[0].model[i],
+                                      rec1.eyes()[0].cubes[0].model[i]);
+            check(models_differ,
+                  "scene: frame 1 spins the cube from frame 0");
+            // Full frame through the FrameLoop: render happens at
+            // IMAGE_READY, between wait and release.
+            FrameLoop loop;
+            RecordingRenderer frame_rec;
+            check(loop.begin_frame() && loop.acquire_image() &&
+                      loop.wait_image(),
+                  "scene: frame reaches IMAGE_READY");
+            check(loop.state() == FrameState::kImageReady,
+                  "scene: state is IMAGE_READY at render time");
+            check(render_stereo_frame(&frame_rec, left_frame, right_frame,
+                                      scene, loop.frame_index()),
+                  "scene: stereo frame renders inside the loop");
+            check(frame_rec.eyes().size() == 2,
+                  "scene: loop frame rendered both eyes");
+            check(loop.release_image() && loop.end_frame(),
+                  "scene: loop frame completes after render");
+            check(loop.frame_index() == 1,
+                  "scene: loop counted the rendered frame");
         }
     }
     // --- Session graph ----------------------------------------------
