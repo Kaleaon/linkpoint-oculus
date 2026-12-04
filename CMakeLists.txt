@@ -42,6 +42,7 @@ add_library(lpoculus_core STATIC
     src/xr_pick.cpp
     src/xr_gizmo.cpp
     src/xr_inventory.cpp
+    src/xr_search.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -124,7 +125,10 @@ endif()
 # scale with snapping — no OpenXR calls, no grid traffic, no
 # object-update execution), and the M5 inventory browser (tree
 # walk + navigation, wear / attach / rez state — no OpenXR
-# calls, no grid traffic, no inventory execution).
+# calls, no grid traffic, no inventory execution), and the M5
+# search / directory + landmarks (ranked results, kind filter,
+# result snapshot, landmark store + teleport target — no
+# OpenXR calls, no grid traffic, no teleport execution).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

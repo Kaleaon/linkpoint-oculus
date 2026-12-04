@@ -30,6 +30,10 @@
 //   * the M5 inventory browser follows the inventory rules
 //     (tree walk + navigation, wear / attach / rez state — no
 //     OpenXR calls, no grid traffic, no inventory execution).
+//   * the M5 search / directory + landmarks follow the search
+//     rules (ranked results, kind filter, result snapshot,
+//     landmark store + teleport target — no OpenXR calls, no
+//     grid traffic, no teleport execution).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -65,6 +69,7 @@
 #include "linkpoint_oculus/xr_chat.h"
 #include "linkpoint_oculus/xr_gizmo.h"
 #include "linkpoint_oculus/xr_inventory.h"
+#include "linkpoint_oculus/xr_search.h"
 #include "linkpoint_oculus/xr_social.h"
 #include "linkpoint_oculus/xr_ui.h"
 #include "linkpoint_oculus/xr_scene.h"
@@ -3778,6 +3783,312 @@ int main(int argc, char** argv) {
                   std::string(InventoryBrowser::item_type_name(
                       static_cast<InventoryItemType>(99))) == "unknown",
               "inv: item type names");
+    }
+
+    // --- M5 search / directory + landmarks ---------------------------
+    {
+        auto entry = [](const char* id, const char* name,
+                        DirectoryEntryKind kind, const char* description,
+                        const char* region, bool has_position,
+                        double x, double y, double z) {
+            DirectoryEntry e;
+            e.id = id;
+            e.name = name;
+            e.kind = kind;
+            e.description = description;
+            e.region = region;
+            e.has_position = has_position;
+            e.position[0] = x;
+            e.position[1] = y;
+            e.position[2] = z;
+            return e;
+        };
+        auto place = [&entry](const char* id, const char* name) {
+            return entry(id, name, DirectoryEntryKind::kPlace, "", "", true,
+                         128.0, 128.0, 25.0);
+        };
+
+        // Entry + config validity.
+        check(valid_directory_entry(place("p1", "Caledon")),
+              "search: valid entry accepted");
+        check(!valid_directory_entry(
+                  entry("", "Caledon", DirectoryEntryKind::kPlace, "", "",
+                        false, 0.0, 0.0, 0.0)),
+              "search: empty id refused");
+        check(!valid_directory_entry(entry(
+                  std::string(129, 'x').c_str(), "Caledon",
+                  DirectoryEntryKind::kPlace, "", "", false, 0.0, 0.0, 0.0)),
+              "search: overlong id refused");
+        check(!valid_directory_entry(
+                  entry("p1", "", DirectoryEntryKind::kPlace, "", "", false,
+                        0.0, 0.0, 0.0)),
+              "search: empty name refused");
+        check(!valid_directory_entry(entry(
+                  "p1", std::string(129, 'x').c_str(),
+                  DirectoryEntryKind::kPlace, "", "", false, 0.0, 0.0, 0.0)),
+              "search: overlong name refused");
+        check(!valid_directory_entry(entry(
+                  "p1", "Caledon", static_cast<DirectoryEntryKind>(99), "", "",
+                  false, 0.0, 0.0, 0.0)),
+              "search: unknown kind refused");
+        check(!valid_directory_entry(entry(
+                  "p1", "Caledon", DirectoryEntryKind::kPlace,
+                  std::string(513, 'd').c_str(), "", false, 0.0, 0.0, 0.0)),
+              "search: overlong description refused");
+        check(!valid_directory_entry(entry(
+                  "p1", "Caledon", DirectoryEntryKind::kPlace, "",
+                  std::string(129, 'r').c_str(), false, 0.0, 0.0, 0.0)),
+              "search: overlong region refused");
+        check(!valid_directory_entry(entry("p1", "Caledon",
+                                           DirectoryEntryKind::kPlace, "", "",
+                                           true, -1.0, 128.0, 25.0)),
+              "search: x below region refused");
+        check(!valid_directory_entry(entry("p1", "Caledon",
+                                           DirectoryEntryKind::kPlace, "", "",
+                                           true, 128.0, 257.0, 25.0)),
+              "search: y above region refused");
+        check(!valid_directory_entry(entry("p1", "Caledon",
+                                           DirectoryEntryKind::kPlace, "", "",
+                                           true, 128.0, 128.0, 5000.0)),
+              "search: z above range refused");
+        check(!valid_directory_entry(entry("p1", "Caledon",
+                                           DirectoryEntryKind::kPlace, "", "",
+                                           true, 128.0, 128.0,
+                                           std::nan(""))),
+              "search: non-finite z refused");
+        check(valid_directory_entry(entry("p1", "Caledon",
+                                          DirectoryEntryKind::kPlace, "", "",
+                                          false, 0.0, 0.0, 0.0)),
+              "search: place without position accepted");
+        check(valid_search_config(SearchConfig()),
+              "search: default config valid");
+        check(!valid_search_config(SearchConfig{0, 50, 128}),
+              "search: max entries 0 refused");
+        check(!valid_search_config(SearchConfig{10000, 0, 128}),
+              "search: max results 0 refused");
+        check(!valid_search_config(SearchConfig{10000, 501, 128}),
+              "search: max results past cap refused");
+        check(!valid_search_config(SearchConfig{10000, 50, 0}),
+              "search: max query 0 refused");
+        check(!valid_search_config(SearchConfig{10000, 50, 513}),
+              "search: max query past cap refused");
+        check(std::string(SearchDirectory::entry_kind_name(
+                  DirectoryEntryKind::kPerson)) == "person" &&
+                  std::string(SearchDirectory::entry_kind_name(
+                      DirectoryEntryKind::kPlace)) == "place" &&
+                  std::string(SearchDirectory::entry_kind_name(
+                      DirectoryEntryKind::kEvent)) == "event" &&
+                  std::string(SearchDirectory::entry_kind_name(
+                      static_cast<DirectoryEntryKind>(99))) == "unknown",
+              "search: kind names");
+
+        // Add / remove / duplicate / cap.
+        {
+            SearchDirectory dir(SearchConfig{3, 50, 128});
+            check(dir.add_entry(place("p1", "Caledon")) &&
+                      dir.add_entry(place("p2", "Bay City")) &&
+                      dir.count() == 2,
+                  "search: adds count");
+            check(!dir.add_entry(place("p1", "Caledon")),
+                  "search: duplicate id refused");
+            check(dir.add_entry(place("p3", "Caledon")) &&
+                      dir.count() == 3,
+                  "search: duplicate name allowed across ids");
+            check(!dir.add_entry(place("p4", "Fourth")),
+                  "search: cap refused");
+            check(!dir.remove_entry("nope"),
+                  "search: unknown remove refused");
+            check(dir.remove_entry("p3") && dir.count() == 2,
+                  "search: remove drops entry");
+            DirectoryEntry found;
+            check(dir.entry("p1", &found) && found.name == "Caledon",
+                  "search: entry lookup");
+            check(!dir.entry("p3", &found),
+                  "search: removed entry lookup misses");
+            check(dir.has_entry("p2") && !dir.has_entry("p3"),
+                  "search: has_entry");
+        }
+
+        // Ranking: name matches first, then description-only;
+        // name ascending, id breaks ties; case-insensitive.
+        {
+            SearchDirectory dir;
+            dir.add_entry(entry("e1", "Zebra Club",
+                                DirectoryEntryKind::kEvent,
+                                "dancing at the bay", "", false, 0, 0, 0));
+            dir.add_entry(entry("p1", "Bay City",
+                                DirectoryEntryKind::kPlace,
+                                "a shopping town", "Bay City", true, 10, 10,
+                                20));
+            dir.add_entry(entry("p2", "Bayview",
+                                DirectoryEntryKind::kPlace, "", "Bayview",
+                                true, 20, 20, 20));
+            dir.add_entry(entry("a1", "Alice",
+                                DirectoryEntryKind::kPerson,
+                                "lives near the bay", "", false, 0, 0, 0));
+            dir.add_entry(entry("a2", "bay keeper",
+                                DirectoryEntryKind::kPerson, "", "", false, 0,
+                                0, 0));
+            check(dir.search("BAY"), "search: query runs");
+            check(dir.results().size() == 5,
+                  "search: all matches returned");
+            check(dir.results()[0].id == "p1" &&
+                      dir.results()[1].id == "p2" &&
+                      dir.results()[2].id == "a2",
+                  "search: name matches first, name order");
+            check(dir.results()[3].id == "a1" &&
+                      dir.results()[4].id == "e1",
+                  "search: description-only matches last, name order");
+            check(dir.search_kind("bay", DirectoryEntryKind::kPlace),
+                  "search: kind-filtered query runs");
+            check(dir.results().size() == 2 &&
+                      dir.results()[0].id == "p1" &&
+                      dir.results()[1].id == "p2",
+                  "search: kind filter keeps only places");
+            check(dir.search_kind("bay", DirectoryEntryKind::kPerson),
+                  "search: person filter runs");
+            check(dir.results().size() == 2 &&
+                      dir.results()[0].id == "a2",
+                  "search: person filter keeps only people");
+            check(dir.search("zzz") && dir.results().empty(),
+                  "search: no match is empty results, not an error");
+        }
+
+        // Query refusals leave the previous results alone.
+        {
+            SearchDirectory dir;
+            dir.add_entry(place("p1", "Caledon"));
+            check(dir.search("caledon") && dir.results().size() == 1,
+                  "search: baseline search runs");
+            check(!dir.search(""), "search: empty query refused");
+            check(!dir.search("   \t"), "search: whitespace query refused");
+            check(!dir.search(std::string(129, 'q')),
+                  "search: overlong query refused");
+            check(dir.results().size() == 1 &&
+                      dir.results()[0].id == "p1",
+                  "search: refused search leaves results alone");
+        }
+
+        // Result cap + snapshot semantics.
+        {
+            SearchDirectory dir(SearchConfig{100, 2, 128});
+            dir.add_entry(place("p1", "Alpha Bay"));
+            dir.add_entry(place("p2", "Beta Bay"));
+            dir.add_entry(place("p3", "Gamma Bay"));
+            check(dir.search("bay") && dir.results().size() == 2,
+                  "search: results capped");
+            check(dir.results()[0].id == "p1" &&
+                      dir.results()[1].id == "p2",
+                  "search: cap keeps the best-ranked");
+            dir.add_entry(place("p0", "Aardvark Bay"));
+            dir.remove_entry("p1");
+            check(dir.results().size() == 2 &&
+                      dir.results()[0].id == "p1",
+                  "search: results are a snapshot until re-searched");
+            check(dir.search("bay") && dir.results().size() == 2 &&
+                      dir.results()[0].id == "p0" &&
+                      dir.results()[1].id == "p2",
+                  "search: re-search picks up the new entry");
+        }
+
+        // Landmark validity + config.
+        auto mark = [](const char* id, const char* name,
+                       const char* region, double x, double y, double z) {
+            Landmark m;
+            m.id = id;
+            m.name = name;
+            m.region = region;
+            m.position[0] = x;
+            m.position[1] = y;
+            m.position[2] = z;
+            return m;
+        };
+        check(valid_landmark(mark("l1", "Home", "Caledon", 128, 128, 25)),
+              "search: valid landmark accepted");
+        check(!valid_landmark(mark("", "Home", "Caledon", 128, 128, 25)),
+              "search: landmark empty id refused");
+        check(!valid_landmark(mark("l1", "", "Caledon", 128, 128, 25)),
+              "search: landmark empty name refused");
+        check(!valid_landmark(mark("l1", "Home", "", 128, 128, 25)),
+              "search: landmark empty region refused");
+        check(!valid_landmark(mark("l1", "Home", "Caledon", 300, 128, 25)),
+              "search: landmark x outside region refused");
+        check(!valid_landmark(mark("l1", "Home", "Caledon", 128, 128,
+                                  std::nan(""))),
+              "search: landmark non-finite z refused");
+        check(valid_landmark_config(LandmarkConfig()),
+              "search: default landmark config valid");
+        check(!valid_landmark_config(LandmarkConfig{0}),
+              "search: max landmarks 0 refused");
+        check(!valid_landmark_config(LandmarkConfig{4097}),
+              "search: max landmarks past cap refused");
+
+        // Landmark store: add / duplicate / remove / rename / list.
+        {
+            LandmarkStore store(LandmarkConfig{2});
+            check(store.add_landmark(mark("l1", "Home", "Caledon", 128, 128,
+                                         25)) &&
+                      store.add_landmark(mark("l2", "Shop", "Bay City", 10,
+                                             20, 30)) &&
+                      store.count() == 2,
+                  "search: landmarks add and count");
+            check(!store.add_landmark(mark("l1", "Other", "Caledon", 1, 1,
+                                          1)),
+                  "search: duplicate landmark id refused");
+            check(!store.add_landmark(mark("l3", "Home", "Caledon", 1, 1, 1)),
+                  "search: duplicate landmark name refused");
+            check(!store.add_landmark(mark("l3", "Third", "Caledon", 1, 1,
+                                          1)),
+                  "search: landmark cap refused");
+            check(store.landmarks().size() == 2 &&
+                      store.landmarks()[0].name == "Home" &&
+                      store.landmarks()[1].name == "Shop",
+                  "search: landmarks listed name order");
+            check(!store.remove_landmark("nope"),
+                  "search: unknown landmark remove refused");
+            check(store.remove_landmark("l2") && store.count() == 1,
+                  "search: landmark remove drops it");
+            check(store.rename_landmark("l1", "Home Base"),
+                  "search: rename moves the name");
+            Landmark found;
+            check(store.landmark_named("Home Base", &found) &&
+                      found.id == "l1",
+                  "search: landmark lookup by name");
+            check(!store.landmark_named("Shop", &found),
+                  "search: removed landmark lookup misses");
+            check(store.rename_landmark("l1", "Home Base"),
+                  "search: rename to the same name is a no-op");
+            store.add_landmark(mark("l2", "Shop", "Bay City", 10, 20, 30));
+            check(!store.rename_landmark("l1", "Shop"),
+                  "search: rename onto another name refused");
+            check(!store.rename_landmark("nope", "X"),
+                  "search: rename of unknown refused");
+            check(!store.rename_landmark("l1", ""),
+                  "search: rename to empty refused");
+            check(store.landmark("l1", &found) && found.name == "Home Base",
+                  "search: landmark lookup by id");
+            check(!store.landmark("nope", &found),
+                  "search: unknown landmark lookup misses");
+            check(store.has_landmark("l1") && !store.has_landmark("nope"),
+                  "search: has_landmark");
+        }
+
+        // Teleport target: the feet position the rig moves to.
+        {
+            LandmarkStore store;
+            store.add_landmark(mark("l1", "Home", "Caledon", 100, 200, 25));
+            double target[3] = {0.0, 0.0, 0.0};
+            check(store.teleport_target("l1", target) &&
+                      target[0] == 100.0 && target[1] == 200.0 &&
+                      target[2] == 25.0,
+                  "search: teleport target is the landmark position");
+            target[0] = 9.0;
+            check(!store.teleport_target("nope", target) &&
+                      target[0] == 9.0,
+                  "search: unknown teleport target refused, out untouched");
+            check(!store.teleport_target("l1", nullptr),
+                  "search: null teleport output refused");
+        }
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

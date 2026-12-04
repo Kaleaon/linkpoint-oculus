@@ -39,9 +39,15 @@ waits on linkpoint-base.
   edited transform is carried, not sent. Design question: which
   edit surface the VR panel shows (Joe's call when work reaches
   it, batched with the other open questions).
-- [ ] **M5.5 search / directory + landmarks**: find people, places,
-  and events; teleport to a landmark. Logic half: result list +
-  landmark store. Base-gated: no `lp_*` search surface exists yet.
+- [x] **M5.5 search / directory + landmarks** (Dec 4, 2026): find
+  people, places, and events; teleport to a landmark. Logic half:
+  `SearchDirectory` — ranked result list (name matches first,
+  then description-only, name ascending, id breaks ties;
+  case-insensitive; empty query refused; results are a snapshot
+  until re-searched) + `LandmarkStore` — named landmarks with
+  `teleport_target()` handing the rig the feet position
+  (harness 935 checks, 0 failures) — see docs/M5-SEARCH.md.
+  Base-gated: no `lp_*` search surface exists yet.
 - [ ] **M5.6 voice chat transport**: speaking indicators already
   have the shell side (M4 roster); the audio path is a base/core
   question — carried over from M4, still open.
