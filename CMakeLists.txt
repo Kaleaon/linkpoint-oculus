@@ -37,6 +37,7 @@ add_library(lpoculus_core STATIC
     src/xr_swapchain.cpp
     src/xr_scene.cpp
     src/xr_input.cpp
+    src/xr_rig.cpp
     src/base_bridge.cpp
     src/diagnostics.cpp
     src/diagnostics_prefs.cpp
@@ -98,7 +99,10 @@ endif()
 # the renderer seam + recording test double — no OpenXR calls, no
 # Filament), and the M3 Touch input seam (controller pose/action
 # state, thumbstick deadzone, aim ray, button edges, locomotion
-# intent: move + snap turn + teleport — no OpenXR calls).
+# intent: move + snap turn + teleport — no OpenXR calls), and the
+# M3 avatar rig (applying that intent to the avatar: smooth move,
+# snap turn, teleport to the aim-ray ground target, head pose for
+# the frame loop — no OpenXR calls, no grid traffic).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

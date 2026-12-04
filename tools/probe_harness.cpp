@@ -45,6 +45,7 @@
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_probe.h"
+#include "linkpoint_oculus/xr_rig.h"
 #include "linkpoint_oculus/xr_scene.h"
 #include "linkpoint_oculus/xr_session.h"
 #include "linkpoint_oculus/xr_swapchain.h"
@@ -1727,6 +1728,253 @@ int main(int argc, char** argv) {
                   "input: loose grip never fires teleport");
             check(session.frame_index() == 16,
                   "input: sixteen frames counted");
+        }
+    }
+    // --- M3 avatar rig: locomotion intent -> feet + yaw + head pose.
+    {
+        // Config validation.
+        check(valid_rig_config(RigConfig()), "rig: default config valid");
+        RigConfig cfg;
+        cfg.walk_speed_mps = 0.0;
+        check(!valid_rig_config(cfg), "rig: zero walk speed refused");
+        cfg = RigConfig();
+        cfg.walk_speed_mps = 21.0;
+        check(!valid_rig_config(cfg), "rig: walk speed past 20 refused");
+        cfg = RigConfig();
+        cfg.eye_height_m = 0.0;
+        check(!valid_rig_config(cfg), "rig: zero eye height refused");
+        cfg = RigConfig();
+        cfg.eye_height_m = 3.1;
+        check(!valid_rig_config(cfg), "rig: eye height past 3 refused");
+        cfg = RigConfig();
+        cfg.max_dt_s = 0.0;
+        check(!valid_rig_config(cfg), "rig: zero max dt refused");
+        cfg = RigConfig();
+        cfg.ground_z_m = std::nan("");
+        check(!valid_rig_config(cfg), "rig: NaN ground refused");
+
+        // Defaults + reset.
+        AvatarRig rig;
+        check(near3(rig.feet(), 0.0, 0.0, 0.0) && near(rig.yaw_degrees(), 0.0),
+              "rig: default feet at origin, yaw 0");
+        double hp[3], hq[4];
+        check(rig.head_pose(hp, hq) && near3(hp, 0.0, 0.0, 1.6) &&
+                  near(hq[0], 0.0) && near(hq[1], 0.0) && near(hq[2], 0.0) &&
+                  near(hq[3], 1.0),
+              "rig: default head pose is eye height, identity quat");
+        const double start[3] = {10.0, -5.0, 0.0};
+        check(rig.reset(start, 450.0) && near3(rig.feet(), 10.0, -5.0, 0.0) &&
+                  near(rig.yaw_degrees(), 90.0),
+              "rig: reset normalises yaw 450 to 90");
+        check(!rig.reset(nullptr, 0.0) && near3(rig.feet(), 10.0, -5.0, 0.0),
+              "rig: NULL reset refused, feet unchanged");
+        const double nan_feet[3] = {std::nan(""), 0.0, 0.0};
+        check(!rig.reset(nan_feet, 0.0) && near3(rig.feet(), 10.0, -5.0, 0.0),
+              "rig: NaN reset refused, feet unchanged");
+        RigConfig bad_cfg;
+        bad_cfg.walk_speed_mps = 0.0;
+        AvatarRig bad_rig(bad_cfg);
+        check(!bad_rig.reset(start, 0.0) && !bad_rig.head_pose(hp, hq) &&
+                  !bad_rig.last_error().empty(),
+              "rig: bad config refuses reset and head pose");
+
+        // Smooth move, one fresh rig per direction so each
+        // expectation is absolute.
+        auto moved_rig = [](double yaw, double fwd, double strafe,
+                            double dt) {
+            // max_dt_s raised for the test so a 1 s step is not
+            // clamped; the clamp itself is tested separately below.
+            RigConfig rc;
+            rc.max_dt_s = 1.0;
+            AvatarRig r(rc);
+            const double origin[3] = {0.0, 0.0, 0.0};
+            r.reset(origin, yaw);
+            LocomotionIntent intent;
+            intent.move_forward = fwd;
+            intent.move_strafe = strafe;
+            r.apply_intent(intent, dt, nullptr);
+            return r;
+        };
+        check(near3(moved_rig(0.0, 1.0, 0.0, 1.0).feet(), 3.0, 0.0, 0.0),
+              "rig: forward at yaw 0 moves +X at walk speed");
+        check(near3(moved_rig(0.0, 0.0, 1.0, 1.0).feet(), 0.0, 3.0, 0.0),
+              "rig: strafe at yaw 0 moves +Y (seam right)");
+        check(near3(moved_rig(90.0, 1.0, 0.0, 1.0).feet(), 0.0, 3.0, 0.0),
+              "rig: forward at yaw 90 moves +Y");
+        check(near3(moved_rig(90.0, 0.0, 1.0, 1.0).feet(), -3.0, 0.0, 0.0),
+              "rig: strafe at yaw 90 moves -X");
+        check(near3(moved_rig(0.0, 1.0, 1.0, 1.0).feet(), 3.0, 3.0, 0.0),
+              "rig: diagonal stick moves on both axes");
+        check(near3(moved_rig(0.0, 0.5, 0.0, 1.0).feet(), 1.5, 0.0, 0.0),
+              "rig: half stick for 1 s moves half a speed-second");
+        {
+            // Default config: a 10 s stalled frame still moves at
+            // most max_dt_s (0.25 s) of walk speed.
+            AvatarRig r;
+            const double origin[3] = {0.0, 0.0, 0.0};
+            check(r.reset(origin, 0.0), "rig: clamp setup resets");
+            LocomotionIntent intent;
+            intent.move_forward = 1.0;
+            check(r.apply_intent(intent, 10.0, nullptr) &&
+                      near3(r.feet(), 0.75, 0.0, 0.0),
+                  "rig: stalled-frame dt clamps to max_dt_s");
+        }
+        check(moved_rig(0.0, 1.0, 0.0, 1.0).frames_applied() == 1,
+              "rig: one applied frame counted");
+
+        // Refusals leave the rig untouched.
+        {
+            AvatarRig r;
+            const double origin[3] = {1.0, 2.0, 0.0};
+            check(r.reset(origin, 30.0), "rig: refusal setup resets");
+            LocomotionIntent intent;
+            intent.move_forward = 1.0;
+            check(!r.apply_intent(intent, 0.0, nullptr) &&
+                      near3(r.feet(), 1.0, 2.0, 0.0) &&
+                      near(r.yaw_degrees(), 30.0),
+                  "rig: zero dt refused, pose unchanged");
+            check(!r.apply_intent(intent, std::nan(""), nullptr) &&
+                      near3(r.feet(), 1.0, 2.0, 0.0),
+                  "rig: NaN dt refused, pose unchanged");
+            intent.move_forward = std::nan("");
+            check(!r.apply_intent(intent, 1.0, nullptr) &&
+                      near3(r.feet(), 1.0, 2.0, 0.0),
+                  "rig: NaN intent refused, pose unchanged");
+            intent = LocomotionIntent();
+            intent.snap_turn_steps = 2;
+            intent.snap_turn_degrees = 90.0;
+            check(!r.apply_intent(intent, 1.0, nullptr) &&
+                      near(r.yaw_degrees(), 30.0),
+                  "rig: snap step 2 refused, yaw unchanged");
+            intent = LocomotionIntent();
+            intent.teleport_fired = true;
+            check(!r.apply_intent(intent, 1.0, nullptr) &&
+                      near3(r.feet(), 1.0, 2.0, 0.0),
+                  "rig: fired teleport with no target refused");
+            const double nan_target[3] = {std::nan(""), 0.0, 0.0};
+            check(!r.apply_intent(intent, 1.0, nan_target) &&
+                      near3(r.feet(), 1.0, 2.0, 0.0),
+                  "rig: fired teleport with NaN target refused");
+            check(r.frames_applied() == 0,
+                  "rig: refused frames are not counted");
+        }
+
+        // Snap turn.
+        {
+            AvatarRig r;
+            LocomotionIntent intent;
+            intent.snap_turn_steps = 1;
+            intent.snap_turn_degrees = 45.0;
+            check(r.apply_intent(intent, 1.0, nullptr) &&
+                      near(r.yaw_degrees(), 45.0),
+                  "rig: snap +1 turns +45");
+            intent.snap_turn_steps = -1;
+            intent.snap_turn_degrees = -45.0;  // the intent carries
+            // the signed total (steps * config degrees), per xr_input.h
+            check(r.apply_intent(intent, 1.0, nullptr) &&
+                      near(r.yaw_degrees(), 0.0),
+                  "rig: snap -1 turns back -45");
+            const double origin[3] = {0.0, 0.0, 0.0};
+            check(r.reset(origin, 350.0), "rig: snap wrap setup resets");
+            intent.snap_turn_steps = 1;
+            intent.snap_turn_degrees = 45.0;
+            check(r.apply_intent(intent, 1.0, nullptr) &&
+                      near(r.yaw_degrees(), 35.0),
+                  "rig: yaw 350 + 45 wraps to 35");
+            intent.snap_turn_steps = 1;
+            intent.snap_turn_degrees = 0.0;
+            check(r.apply_intent(intent, 1.0, nullptr) &&
+                      near(r.yaw_degrees(), 35.0),
+                  "rig: zero-degree snap leaves yaw alone");
+        }
+
+        // Teleport target from the aim ray.
+        {
+            AvatarRig r;
+            double target[3];
+            const double origin[3] = {1.0, 2.0, 5.0};
+            const double down[3] = {0.0, 0.0, -1.0};
+            check(r.teleport_target_from_ray(origin, down, target) &&
+                      near3(target, 1.0, 2.0, 0.0),
+                  "rig: straight-down ray targets straight below");
+            const double angled[3] = {1.0, 0.0, -1.0};
+            const double origin2[3] = {0.0, 0.0, 4.0};
+            check(r.teleport_target_from_ray(origin2, angled, target) &&
+                      near3(target, 4.0, 0.0, 0.0),
+                  "rig: angled ray targets the ground intersection");
+            const double up[3] = {0.0, 0.0, 1.0};
+            check(!r.teleport_target_from_ray(origin, up, target),
+                  "rig: upward ray has no teleport target");
+            const double flat[3] = {1.0, 0.0, 0.0};
+            check(!r.teleport_target_from_ray(origin, flat, target),
+                  "rig: ground-parallel ray has no teleport target");
+            const double below[3] = {0.0, 0.0, -1.0};
+            const double down_ray[3] = {0.0, 0.0, -1.0};
+            check(!r.teleport_target_from_ray(below, down_ray, target),
+                  "rig: ray from below ground has no target");
+            check(!r.teleport_target_from_ray(nullptr, down, target) &&
+                      !r.teleport_target_from_ray(origin, down, nullptr),
+                  "rig: NULL ray or out refused");
+            const double nan_dir[3] = {0.0, 0.0, std::nan("")};
+            check(!r.teleport_target_from_ray(origin, nan_dir, target),
+                  "rig: non-finite ray refused");
+        }
+
+        // Teleport application.
+        {
+            AvatarRig r;
+            const double origin[3] = {1.0, 2.0, 0.0};
+            check(r.reset(origin, 0.0), "rig: teleport setup resets");
+            LocomotionIntent intent;
+            intent.teleport_fired = true;
+            const double target[3] = {10.0, 20.0, 0.0};
+            check(r.apply_intent(intent, 1.0, target) &&
+                      near3(r.feet(), 10.0, 20.0, 0.0),
+                  "rig: fired teleport moves the feet to the target");
+            const double high_target[3] = {-5.0, -5.0, 5.0};
+            check(r.apply_intent(intent, 1.0, high_target) &&
+                      near3(r.feet(), -5.0, -5.0, 0.0),
+                  "rig: teleport forces feet z to the ground plane");
+            intent.snap_turn_steps = 1;
+            intent.snap_turn_degrees = 45.0;
+            const double target2[3] = {0.0, 0.0, 0.0};
+            check(r.apply_intent(intent, 1.0, target2) &&
+                      near3(r.feet(), 0.0, 0.0, 0.0) &&
+                      near(r.yaw_degrees(), 45.0),
+                  "rig: snap turn still applies on a teleport frame");
+            intent = LocomotionIntent();
+            const double ignored[3] = {99.0, 99.0, 0.0};
+            check(r.apply_intent(intent, 1.0, ignored) &&
+                      near3(r.feet(), 0.0, 0.0, 0.0),
+                  "rig: unfired intent ignores the supplied target");
+        }
+
+        // Head pose + xr_math integration.
+        {
+            AvatarRig r;
+            const double origin[3] = {3.0, 0.0, 0.0};
+            check(r.reset(origin, 90.0), "rig: head-pose setup resets");
+            check(r.head_pose(hp, hq) && near3(hp, 3.0, 0.0, 1.6) &&
+                      near(hq[0], 0.0) && near(hq[1], 0.0) &&
+                      near(hq[2], 0.7071067811865476) &&
+                      near(hq[3], 0.7071067811865476),
+                  "rig: yaw 90 head pose is eye height + Z quat");
+            double fwd[3], rgt[3];
+            check(r.ground_forward(fwd) && near3(fwd, 0.0, 1.0, 0.0) &&
+                      r.ground_right(rgt) && near3(rgt, -1.0, 0.0, 0.0),
+                  "rig: yaw 90 forward +Y, right -X");
+            check(!r.head_pose(nullptr, hq) && !r.head_pose(hp, nullptr) &&
+                      !r.ground_forward(nullptr),
+                  "rig: NULL head-pose out refused");
+            // The rig's head pose feeds the xr_math per-eye views:
+            // at yaw 0 the left eye sits half an IPD to the left
+            // (-Y, the seam's left) of the head.
+            AvatarRig flat;
+            check(flat.head_pose(hp, hq), "rig: eye-view setup poses");
+            EyeView left_eye;
+            check(eye_view(hp, hq, 0, kDefaultIpdMeters, &left_eye) &&
+                      near3(left_eye.eye, 0.0, -0.032, 1.6),
+                  "rig: head pose drives the left eye view");
         }
     }
     check(!default_report_dir().empty(), "diag: default report dir set");
