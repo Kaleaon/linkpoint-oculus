@@ -38,6 +38,7 @@ add_library(lpoculus_core STATIC
     src/xr_scene.cpp
     src/xr_input.cpp
     src/xr_rig.cpp
+    src/xr_ui.cpp
     src/base_bridge.cpp
     src/diagnostics.cpp
     src/diagnostics_prefs.cpp
@@ -102,7 +103,10 @@ endif()
 # intent: move + snap turn + teleport — no OpenXR calls), and the
 # M3 avatar rig (applying that intent to the avatar: smooth move,
 # snap turn, teleport to the aim-ray ground target, head pose for
-# the frame loop — no OpenXR calls, no grid traffic).
+# the frame loop — no OpenXR calls, no grid traffic), and the M3
+# laser-pointer UI interaction (ray/panel hit test, hover + press /
+# release / click events on the aim ray — no OpenXR calls, no
+# rendering).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

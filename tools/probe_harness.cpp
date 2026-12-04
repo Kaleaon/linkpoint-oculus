@@ -46,6 +46,7 @@
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_rig.h"
+#include "linkpoint_oculus/xr_ui.h"
 #include "linkpoint_oculus/xr_scene.h"
 #include "linkpoint_oculus/xr_session.h"
 #include "linkpoint_oculus/xr_swapchain.h"
@@ -1977,6 +1978,227 @@ int main(int argc, char** argv) {
                   "rig: head pose drives the left eye view");
         }
     }
+    // --- M3 laser-pointer UI: ray/panel hit test + pointer events.
+    {
+        // Panel validation.
+        UiPanel panel;
+        check(!valid_ui_panel(panel), "ui: default panel invalid (no id/size)");
+        panel.id = 0;
+        panel.width_m = 0.4;
+        panel.height_m = 0.3;
+        check(valid_ui_panel(panel), "ui: panel with id + size valid");
+        UiPanel bad = panel;
+        bad.id = -1;
+        check(!valid_ui_panel(bad), "ui: negative id refused");
+        bad = panel;
+        bad.width_m = 0.0;
+        check(!valid_ui_panel(bad), "ui: zero width refused");
+        bad = panel;
+        bad.height_m = std::nan("");
+        check(!valid_ui_panel(bad), "ui: NaN height refused");
+        bad = panel;
+        bad.center[0] = std::nan("");
+        check(!valid_ui_panel(bad), "ui: NaN centre refused");
+
+        // Config validation.
+        check(valid_ui_config(UiConfig()), "ui: default config valid");
+        UiConfig cfg;
+        cfg.max_distance_m = 0.0;
+        check(!valid_ui_config(cfg), "ui: zero max distance refused");
+        cfg = UiConfig();
+        cfg.max_distance_m = 101.0;
+        check(!valid_ui_config(cfg), "ui: max distance past 100 refused");
+
+        // A panel facing -X (identity orientation looks along +X,
+        // so a panel at x=+2 facing the origin needs a 180-degree
+        // yaw about Z: quat (0,0,1,0)). Ray from the origin along
+        // +X hits its centre: u=v=0.5, distance 2.
+        const double yaw180[4] = {0.0, 0.0, 1.0, 0.0};
+        UiPanel front;
+        front.id = 1;
+        front.center[0] = 2.0;
+        front.orientation[0] = yaw180[0];
+        front.orientation[1] = yaw180[1];
+        front.orientation[2] = yaw180[2];
+        front.orientation[3] = yaw180[3];
+        front.width_m = 0.4;   // spans y -0.2..+0.2 (local +Y = -Y world)
+        front.height_m = 0.3;  // spans z 1.45..1.75 when centred at 1.6
+        front.center[1] = 0.0;
+        front.center[2] = 1.6;
+        const double origin[3] = {0.0, 0.0, 1.6};
+        const double fwd[3] = {1.0, 0.0, 0.0};
+        UiHit hit{};
+        check(ray_panel_hit(origin, fwd, front, 10.0, &hit) &&
+                  hit.panel_id == 1 && near(hit.distance_m, 2.0) &&
+                  near(hit.u, 0.5) && near(hit.v, 0.5) &&
+                  near3(hit.point, 2.0, 0.0, 1.6),
+              "ui: centre hit is u=v=0.5 at 2 m");
+        // Off-centre: ray angled so it lands at the panel's +Y edge
+        // (world -Y, since the panel faces -X): u must be 1.
+        const double edge_dir[3] = {2.0, -0.2, 0.0};
+        check(ray_panel_hit(origin, edge_dir, front, 10.0, &hit) &&
+                  near(hit.u, 1.0) && near(hit.v, 0.5),
+              "ui: +Y edge hit is u=1");
+        // Top edge: v=1.
+        const double top_dir[3] = {2.0, 0.0, 0.15};
+        check(ray_panel_hit(origin, top_dir, front, 10.0, &hit) &&
+                  near(hit.u, 0.5) && near(hit.v, 1.0),
+              "ui: top edge hit is v=1");
+        // Just past the edge: no hit.
+        const double past_dir[3] = {2.0, -0.21, 0.0};
+        check(!ray_panel_hit(origin, past_dir, front, 10.0, &hit),
+              "ui: ray past the panel edge misses");
+        // Behind the origin: no hit.
+        const double back[3] = {-1.0, 0.0, 0.0};
+        check(!ray_panel_hit(origin, back, front, 10.0, &hit),
+              "ui: ray away from the panel misses");
+        // Parallel to the panel: no hit.
+        const double parallel[3] = {0.0, 1.0, 0.0};
+        check(!ray_panel_hit(origin, parallel, front, 10.0, &hit),
+              "ui: ray parallel to the panel misses");
+        // Past max distance: no hit.
+        check(!ray_panel_hit(origin, fwd, front, 1.5, &hit),
+              "ui: panel past max distance misses");
+        // Non-unit direction still gives a metre distance.
+        const double long_dir[3] = {5.0, 0.0, 0.0};
+        check(ray_panel_hit(origin, long_dir, front, 10.0, &hit) &&
+                  near(hit.distance_m, 2.0),
+              "ui: non-unit direction still measures 2 m");
+        // Refusals.
+        const double nan_dir[3] = {std::nan(""), 0.0, 0.0};
+        const double zero_dir[3] = {0.0, 0.0, 0.0};
+        check(!ray_panel_hit(origin, nan_dir, front, 10.0, &hit) &&
+                  !ray_panel_hit(origin, zero_dir, front, 10.0, &hit) &&
+                  !ray_panel_hit(nullptr, fwd, front, 10.0, &hit) &&
+                  !ray_panel_hit(origin, fwd, front, 10.0, nullptr) &&
+                  !ray_panel_hit(origin, fwd, front, 0.0, &hit),
+              "ui: bad ray / out / max distance refused");
+
+        // Pointer: hover, press, release, click on one panel.
+        UiPointer ptr;
+        check(ptr.add_panel(front) && ptr.panel_count() == 1 &&
+                  ptr.has_panel(1),
+              "ui: panel added");
+        check(!ptr.add_panel(front) && !ptr.last_error().empty(),
+              "ui: duplicate panel id refused");
+        check(!ptr.remove_panel(99), "ui: removing unknown id refused");
+        // First frame establishes state: no events at all.
+        check(ptr.update(origin, fwd, false) && ptr.events().empty() &&
+                  ptr.hover().panel_id == 1 &&
+                  near(ptr.hover().u, 0.5),
+              "ui: first update hovers silently, no edge invented");
+        // Aiming away: hover exit only.
+        const double away[3] = {0.0, 1.0, 0.0};
+        check(ptr.update(origin, away, false) && ptr.events().size() == 1 &&
+                  ptr.events()[0].kind == UiEventKind::kHoverExit &&
+                  ptr.events()[0].panel_id == 1 &&
+                  ptr.hover().panel_id == -1,
+              "ui: aiming away emits hover exit");
+        // Back on: hover enter only.
+        check(ptr.update(origin, fwd, false) && ptr.events().size() == 1 &&
+                  ptr.events()[0].kind == UiEventKind::kHoverEnter &&
+                  ptr.events()[0].panel_id == 1,
+              "ui: aiming back emits hover enter");
+        // Trigger press while hovering: press event.
+        check(ptr.update(origin, fwd, true) && ptr.events().size() == 1 &&
+                  ptr.events()[0].kind == UiEventKind::kPress,
+              "ui: trigger press while hovering emits press");
+        // Holding: no repeat events.
+        check(ptr.update(origin, fwd, true) && ptr.events().empty(),
+              "ui: held trigger emits nothing");
+        // Release on the same panel: release + click.
+        check(ptr.update(origin, fwd, false) && ptr.events().size() == 2 &&
+                  ptr.events()[0].kind == UiEventKind::kRelease &&
+                  ptr.events()[1].kind == UiEventKind::kClick &&
+                  ptr.events()[1].panel_id == 1,
+              "ui: release on the same panel emits release + click");
+        // Press, drag off the panel, release: release, no click.
+        check(ptr.update(origin, fwd, true) && ptr.events().size() == 1 &&
+                  ptr.events()[0].kind == UiEventKind::kPress,
+              "ui: drag-off setup press emits press");
+        check(ptr.update(origin, away, true) && ptr.events().size() == 1 &&
+                  ptr.events()[0].kind == UiEventKind::kHoverExit,
+              "ui: dragging off emits hover exit only");
+        check(ptr.update(origin, away, false) && ptr.events().size() == 1 &&
+                  ptr.events()[0].kind == UiEventKind::kRelease &&
+                  ptr.events()[0].panel_id == -1,
+              "ui: release off-panel emits release, no click");
+        // Press with no hover: nothing recorded, release is bare.
+        check(ptr.update(origin, away, true) && ptr.events().empty(),
+              "ui: press with no hover emits nothing");
+        check(ptr.update(origin, away, false) && ptr.events().size() == 1 &&
+                  ptr.events()[0].kind == UiEventKind::kRelease,
+              "ui: release after a hoverless press is bare");
+
+        // Nearest panel wins when two overlap the ray.
+        UiPanel near_panel = front;
+        near_panel.id = 2;
+        near_panel.center[0] = 1.0;
+        UiPointer ptr2;
+        check(ptr2.add_panel(front) && ptr2.add_panel(near_panel),
+              "ui: two panels added");
+        check(ptr2.update(origin, fwd, false) && ptr2.hover().panel_id == 2 &&
+                  near(ptr2.hover().distance_m, 1.0),
+              "ui: nearer overlapping panel wins the hover");
+        // Removing the hovered panel clears the hover; the next
+        // update falls through to the farther panel.
+        check(ptr2.remove_panel(2) && ptr2.hover().panel_id == -1,
+              "ui: removing the hovered panel clears the hover");
+        check(ptr2.update(origin, fwd, false) && ptr2.events().size() == 1 &&
+                  ptr2.events()[0].kind == UiEventKind::kHoverEnter &&
+                  ptr2.events()[0].panel_id == 1,
+              "ui: next update hovers the farther panel");
+        ptr2.clear_panels();
+        check(ptr2.panel_count() == 0 && ptr2.hover().panel_id == -1,
+              "ui: clear_panels drops the list and the hover");
+        check(ptr2.update(origin, fwd, false) && ptr2.events().empty() &&
+                  ptr2.hover().panel_id == -1,
+              "ui: no panels means no hover");
+
+        // Untracked controller: update_no_ray clears the hover and
+        // never invents a click.
+        UiPointer ptr3;
+        check(ptr3.add_panel(front), "ui: no-ray setup panel added");
+        check(ptr3.update(origin, fwd, false) &&
+                  ptr3.hover().panel_id == 1,
+              "ui: no-ray setup hovers");
+        check(ptr3.update_no_ray(false) && ptr3.events().size() == 1 &&
+                  ptr3.events()[0].kind == UiEventKind::kHoverExit &&
+                  ptr3.hover().panel_id == -1,
+              "ui: untracked controller exits the hover");
+        check(ptr3.update_no_ray(true) && ptr3.events().empty(),
+              "ui: untracked press emits nothing");
+        check(ptr3.update_no_ray(false) && ptr3.events().size() == 1 &&
+                  ptr3.events()[0].kind == UiEventKind::kRelease,
+              "ui: untracked release is bare, no click");
+        // Back on the ray: hover enter again.
+        check(ptr3.update(origin, fwd, false) && ptr3.events().size() == 1 &&
+                  ptr3.events()[0].kind == UiEventKind::kHoverEnter,
+              "ui: ray back on re-enters the hover");
+
+        // Bad ray args refuse and leave the state alone.
+        check(!ptr3.update(nullptr, fwd, false) &&
+                  !ptr3.update(origin, zero_dir, false) &&
+                  !ptr3.update(origin, nan_dir, false) &&
+                  !ptr3.last_error().empty() &&
+                  ptr3.hover().panel_id == 1,
+              "ui: bad ray refused, hover unchanged");
+        // Bad config refuses updates.
+        UiConfig bad_cfg;
+        bad_cfg.max_distance_m = 0.0;
+        UiPointer bad_ptr(bad_cfg);
+        check(!bad_ptr.update(origin, fwd, false) &&
+                  !bad_ptr.update_no_ray(false) &&
+                  !bad_ptr.last_error().empty(),
+              "ui: bad config refuses updates");
+        // Event names.
+        check(std::string(UiPointer::event_name(UiEventKind::kClick)) ==
+                  "click" &&
+                  std::string(UiPointer::event_name(UiEventKind::kHoverEnter)) ==
+                      "hover_enter",
+              "ui: event names resolve");
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,
