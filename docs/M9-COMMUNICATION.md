@@ -44,11 +44,16 @@ on linkpoint-base.
   grid-side block/mute waits on the `lp_*` presence
   surface. The Filament leg drawing the panel is
   Windows-gated.
-- [ ] **M9.4 gestures / emotes** — wave, nod, point, and the
-  rest as a local gesture state machine (start / stop,
-  one-shot vs looping, the gesture the avatar is
-  currently doing). Sending a gesture to the grid waits
-  on the core animation path.
+- [x] **M9.4 gestures / emotes** (Dec 4, 2026): `GesturePlayer` —
+  wave, nod, point, shrug, bow, clap, laugh, dance as a local
+  gesture state machine (start / stop / tick over an absolute
+  clock, one-shot gestures finishing after their default
+  duration, looping gestures playing until stopped, a start
+  replacing the playing gesture with the old one stopped
+  first) — see docs/M9-GESTURES.md. Pure shell state;
+  sending a gesture to the grid waits on the core animation
+  path. The Filament leg drawing the avatar doing the
+  gesture is Windows-gated; there is no picker panel yet.
 - [ ] **M9.5 typing indicator** — the wearer's local typing
   state (typing / idle, from the keyboard draft) and the
   per-avatar typing state the roster will carry once the

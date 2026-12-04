@@ -68,6 +68,7 @@ add_library(lpoculus_core STATIC
     src/xr_chat_panel.cpp
     src/xr_avatar_details.cpp
     src/xr_mute_panel.cpp
+    src/xr_gesture.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -265,7 +266,18 @@ endif()
 # distance, speaking state, the local mute toggle, Close;
 # opened from a friends-panel click — no OpenXR calls, no
 # rendering, no grid traffic; the mute is local only until
-# the lp_* presence surface in linkpoint-base exists).
+# the lp_* presence surface in linkpoint-base exists), and
+# the M9 mute / block panel (the local mute set as rows on
+# the M7.1 panel pattern — unmute per avatar, unmute-all,
+# Close, name order, muted avatars who left shown by id +
+# " (left)", display cap 32 — no OpenXR calls, no rendering,
+# no grid traffic; grid-side block/mute waits on the lp_*
+# presence surface in linkpoint-base), and the M9 gestures /
+# emotes (one gesture at a time, one-shot vs looping, start /
+# stop / tick over an absolute clock, replace stops the old
+# gesture first, backwards-clock refusal — no OpenXR calls,
+# no rendering, no grid traffic; sending a gesture to the
+# grid waits on the lp_* animation surface in linkpoint-base).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

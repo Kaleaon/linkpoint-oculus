@@ -99,6 +99,19 @@
 //     rows, the mute toggle still working after a leave — no
 //     OpenXR calls, no rendering, no grid traffic).
 //   * the M9 mute / block panel follows the mute panel rules
+//     (the local mute set as rows on the M7.1 panel pattern —
+//     unmute per avatar, unmute-all, Close, name order, muted
+//     avatars who left shown by id + " (left)", display cap
+//     32 — no OpenXR calls, no rendering, no grid traffic;
+//     grid-side block/mute waits on the lp_* presence
+//     surface in linkpoint-base).
+//   * the M9 gestures / emotes follow the gesture rules
+//     (one gesture at a time, one-shot vs looping, start /
+//     stop / tick over an absolute clock, replace stops the
+//     old gesture first, backwards-clock refusal — no OpenXR
+//     calls, no rendering, no grid traffic; sending a
+//     gesture to the grid waits on the lp_* animation
+//     surface in linkpoint-base).
 //     (the local mute set as rows on the M7.1 pattern —
 //     unmute per avatar, unmute-all, Close — name order, a
 //     muted avatar who left shown by id + " (left)", the
@@ -152,6 +165,7 @@
 #include "linkpoint_oculus/xr_toast.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_mute_panel.h"
+#include "linkpoint_oculus/xr_gesture.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -13382,6 +13396,329 @@ int main(int argc, char** argv) {
                   "mute: v outside refused");
             check(panel.last_error() == "click v outside the panel",
                   "mute: v outside error");
+        }
+    }
+
+    // --- M9.4 gestures / emotes ------------------------------------------
+    {
+        // The local gesture state machine: one gesture at a
+        // time, one-shot gestures finishing on their own after
+        // their default duration, looping gestures playing
+        // until stopped, a start replacing the playing gesture
+        // (old one stopped first), an absolute clock with
+        // backwards refusals — no grid traffic, no animation
+        // execution.
+        check(all_gestures().size() == 8, "gesture: table has 8 gestures");
+        const std::vector<GestureKind> kOrder = {
+            GestureKind::kWave, GestureKind::kNod, GestureKind::kPoint,
+            GestureKind::kShrug, GestureKind::kBow, GestureKind::kClap,
+            GestureKind::kLaugh, GestureKind::kDance};
+        check(all_gestures() == kOrder, "gesture: table in display order");
+        check(std::string(gesture_name(GestureKind::kWave)) == "wave",
+              "gesture: wave name");
+        check(std::string(gesture_name(GestureKind::kNod)) == "nod",
+              "gesture: nod name");
+        check(std::string(gesture_name(GestureKind::kPoint)) == "point",
+              "gesture: point name");
+        check(std::string(gesture_name(GestureKind::kShrug)) == "shrug",
+              "gesture: shrug name");
+        check(std::string(gesture_name(GestureKind::kBow)) == "bow",
+              "gesture: bow name");
+        check(std::string(gesture_name(GestureKind::kClap)) == "clap",
+              "gesture: clap name");
+        check(std::string(gesture_name(GestureKind::kLaugh)) == "laugh",
+              "gesture: laugh name");
+        check(std::string(gesture_name(GestureKind::kDance)) == "dance",
+              "gesture: dance name");
+        check(std::string(gesture_name(GestureKind::kInvalid)) == "",
+              "gesture: invalid name empty");
+        check(std::string(gesture_name(
+                  static_cast<GestureKind>(99))) == "",
+              "gesture: unknown kind name empty");
+
+        GestureInfo info;
+        check(gesture_info(GestureKind::kWave, &info) && info.looping &&
+                  near(info.default_duration_s, -1.0),
+              "gesture: wave loops, no duration");
+        check(gesture_info(GestureKind::kNod, &info) && !info.looping &&
+                  near(info.default_duration_s, 1.5),
+              "gesture: nod one-shot 1.5 s");
+        check(gesture_info(GestureKind::kPoint, &info) && info.looping,
+              "gesture: point loops");
+        check(gesture_info(GestureKind::kShrug, &info) && !info.looping &&
+                  near(info.default_duration_s, 1.2),
+              "gesture: shrug one-shot 1.2 s");
+        check(gesture_info(GestureKind::kBow, &info) && !info.looping &&
+                  near(info.default_duration_s, 2.0),
+              "gesture: bow one-shot 2.0 s");
+        check(gesture_info(GestureKind::kClap, &info) && info.looping,
+              "gesture: clap loops");
+        check(gesture_info(GestureKind::kLaugh, &info) && !info.looping &&
+                  near(info.default_duration_s, 2.5),
+              "gesture: laugh one-shot 2.5 s");
+        check(gesture_info(GestureKind::kDance, &info) && info.looping,
+              "gesture: dance loops");
+        check(!gesture_info(GestureKind::kInvalid, &info),
+              "gesture: invalid kind no info");
+        check(!gesture_info(static_cast<GestureKind>(99), &info),
+              "gesture: unknown kind no info");
+        check(!gesture_info(GestureKind::kWave, nullptr),
+              "gesture: null info out refused");
+
+        GestureKind found = GestureKind::kInvalid;
+        check(gesture_from_name("wave", &found) &&
+                  found == GestureKind::kWave,
+              "gesture: lookup wave");
+        check(gesture_from_name("nod", &found) &&
+                  found == GestureKind::kNod,
+              "gesture: lookup nod");
+        check(gesture_from_name("point", &found) &&
+                  found == GestureKind::kPoint,
+              "gesture: lookup point");
+        check(gesture_from_name("shrug", &found) &&
+                  found == GestureKind::kShrug,
+              "gesture: lookup shrug");
+        check(gesture_from_name("bow", &found) &&
+                  found == GestureKind::kBow,
+              "gesture: lookup bow");
+        check(gesture_from_name("clap", &found) &&
+                  found == GestureKind::kClap,
+              "gesture: lookup clap");
+        check(gesture_from_name("laugh", &found) &&
+                  found == GestureKind::kLaugh,
+              "gesture: lookup laugh");
+        check(gesture_from_name("dance", &found) &&
+                  found == GestureKind::kDance,
+              "gesture: lookup dance");
+        check(!gesture_from_name("Wave", &found),
+              "gesture: lookup is exact case");
+        check(!gesture_from_name("", &found),
+              "gesture: empty name refused");
+        check(!gesture_from_name("jump", &found),
+              "gesture: unknown name refused");
+        check(!gesture_from_name("wave", nullptr),
+              "gesture: null kind out refused");
+
+        check(std::string(GesturePlayer::event_name(
+                  GestureEventKind::kStarted)) == "started",
+              "gesture: started event name");
+        check(std::string(GesturePlayer::event_name(
+                  GestureEventKind::kStopped)) == "stopped",
+              "gesture: stopped event name");
+        check(std::string(GesturePlayer::event_name(
+                  GestureEventKind::kFinished)) == "finished",
+              "gesture: finished event name");
+        check(std::string(GesturePlayer::event_name(
+                  static_cast<GestureEventKind>(99))) == "unknown",
+              "gesture: unknown event name");
+
+        // A fresh player is idle.
+        GesturePlayer player;
+        check(!player.is_playing(), "gesture: fresh player idle");
+        check(player.current_kind() == GestureKind::kInvalid,
+              "gesture: fresh current invalid");
+        check(near(player.elapsed(10.0), -1.0),
+              "gesture: fresh elapsed -1");
+        check(near(player.progress(10.0), -1.0),
+              "gesture: fresh progress -1");
+        check(player.summary_line(10.0) == "Gesture: none",
+              "gesture: fresh summary none");
+        check(player.events().empty(), "gesture: fresh events empty");
+
+        // A looping gesture plays until stopped.
+        check(player.start(GestureKind::kWave, 10.0),
+              "gesture: start wave runs");
+        check(player.is_playing(), "gesture: wave playing");
+        check(player.current_kind() == GestureKind::kWave,
+              "gesture: current wave");
+        check(player.events().size() == 1 &&
+                  player.events()[0].kind == GestureEventKind::kStarted &&
+                  player.events()[0].gesture == GestureKind::kWave &&
+                  near(player.events()[0].at_s, 10.0),
+              "gesture: start wave one started event");
+        check(near(player.elapsed(10.0), 0.0),
+              "gesture: wave elapsed 0 at start");
+        check(near(player.elapsed(13.2), 3.2),
+              "gesture: wave elapsed 3.2 s");
+        check(near(player.progress(13.2), -1.0),
+              "gesture: looping progress -1");
+        check(player.summary_line(13.2) ==
+                  "Gesture: wave (looping, 3.2 s)",
+              "gesture: wave summary");
+        check(player.tick(100.0), "gesture: looping tick runs");
+        check(player.is_playing(), "gesture: looping tick never finishes");
+        check(player.events().empty(),
+              "gesture: looping tick no events");
+        check(player.stop(101.0), "gesture: stop wave runs");
+        check(!player.is_playing(), "gesture: stopped idle");
+        check(player.current_kind() == GestureKind::kInvalid,
+              "gesture: stopped current invalid");
+        check(player.events().size() == 1 &&
+                  player.events()[0].kind == GestureEventKind::kStopped &&
+                  player.events()[0].gesture == GestureKind::kWave &&
+                  near(player.events()[0].at_s, 101.0),
+              "gesture: stop wave one stopped event");
+        check(player.summary_line(101.0) == "Gesture: none",
+              "gesture: stopped summary none");
+        check(!player.stop(102.0), "gesture: stop when idle refused");
+        check(player.last_error() == "no gesture playing",
+              "gesture: stop idle error");
+        check(player.events().empty(),
+              "gesture: refused stop clears events");
+
+        // An invalid kind never starts.
+        check(!player.start(GestureKind::kInvalid, 110.0),
+              "gesture: invalid kind refused");
+        check(player.last_error() == "unknown gesture",
+              "gesture: invalid kind error");
+        check(!player.is_playing(), "gesture: invalid start stays idle");
+        check(!player.start(static_cast<GestureKind>(99), 110.0),
+              "gesture: unknown kind refused");
+
+        // A one-shot gesture: progress, then finishing on a
+        // tick at exactly the end time (inclusive boundary).
+        // Times keep rising through the section — the
+        // player's clock never moves backwards (the wave
+        // section above left it at 101 s).
+        check(player.start(GestureKind::kNod, 120.0),
+              "gesture: start nod runs");
+        check(near(player.progress(120.0), 0.0),
+              "gesture: nod progress 0 at start");
+        check(near(player.progress(120.75), 0.5),
+              "gesture: nod progress half way");
+        check(near(player.elapsed(120.6), 0.6),
+              "gesture: nod elapsed 0.6 s");
+        check(player.summary_line(120.6) == "Gesture: nod (0.6 / 1.5 s)",
+              "gesture: nod summary");
+        check(player.tick(121.0), "gesture: nod tick before end runs");
+        check(player.is_playing(), "gesture: nod still playing before end");
+        check(player.events().empty(),
+              "gesture: nod tick before end no events");
+        check(player.tick(121.5), "gesture: nod tick at end runs");
+        check(!player.is_playing(), "gesture: nod finished at end");
+        check(player.events().size() == 1 &&
+                  player.events()[0].kind == GestureEventKind::kFinished &&
+                  player.events()[0].gesture == GestureKind::kNod &&
+                  near(player.events()[0].at_s, 121.5),
+              "gesture: nod finished event at exact end");
+        check(near(player.elapsed(122.0), -1.0),
+              "gesture: finished elapsed -1");
+        check(near(player.progress(122.0), -1.0),
+              "gesture: finished progress -1");
+
+        // A tick past the end finishes at the exact end time,
+        // not at the tick time.
+        check(player.start(GestureKind::kNod, 130.0),
+              "gesture: restart nod runs");
+        check(player.tick(132.0), "gesture: nod tick past end runs");
+        check(!player.is_playing(), "gesture: nod finished past end");
+        check(player.events().size() == 1 &&
+                  player.events()[0].kind == GestureEventKind::kFinished &&
+                  near(player.events()[0].at_s, 131.5),
+              "gesture: finished event at exact end, not tick time");
+        // Progress clamps at 1 past the end (a query, not a
+        // clock check — the gesture is still playing until a
+        // tick finishes it).
+        check(player.start(GestureKind::kShrug, 140.0),
+              "gesture: start shrug runs");
+        check(near(player.progress(142.0), 1.0),
+              "gesture: shrug progress clamps at 1");
+        check(player.summary_line(141.2) == "Gesture: shrug (1.2 / 1.2 s)",
+              "gesture: shrug summary at end");
+        check(player.tick(141.2), "gesture: shrug tick at end runs");
+        check(!player.is_playing(), "gesture: shrug finished at end");
+
+        // Starting while playing stops the old gesture first.
+        check(player.start(GestureKind::kWave, 150.0),
+              "gesture: start wave again runs");
+        check(player.start(GestureKind::kNod, 151.0),
+              "gesture: replace wave with nod runs");
+        check(player.current_kind() == GestureKind::kNod,
+              "gesture: replace current nod");
+        check(player.events().size() == 2 &&
+                  player.events()[0].kind == GestureEventKind::kStopped &&
+                  player.events()[0].gesture == GestureKind::kWave &&
+                  near(player.events()[0].at_s, 151.0) &&
+                  player.events()[1].kind == GestureEventKind::kStarted &&
+                  player.events()[1].gesture == GestureKind::kNod &&
+                  near(player.events()[1].at_s, 151.0),
+              "gesture: replace stops old then starts new");
+        // The new gesture's clock restarts from its own start.
+        check(near(player.elapsed(151.0), 0.0),
+              "gesture: replaced elapsed restarts");
+        check(player.tick(152.5), "gesture: replaced nod tick at end runs");
+        check(!player.is_playing(), "gesture: replaced nod finished");
+
+        // Backwards-clock and non-finite refusals leave the
+        // state untouched.
+        check(player.start(GestureKind::kWave, 160.0),
+              "gesture: start wave for clock checks runs");
+        check(!player.tick(159.9), "gesture: backwards tick refused");
+        check(player.last_error() == "clock moved backwards",
+              "gesture: backwards tick error");
+        check(player.is_playing() &&
+                  player.current_kind() == GestureKind::kWave,
+              "gesture: backwards tick leaves state");
+        check(!player.start(GestureKind::kNod, 159.9),
+              "gesture: backwards start refused");
+        check(player.current_kind() == GestureKind::kWave,
+              "gesture: backwards start leaves state");
+        check(!player.stop(159.9), "gesture: backwards stop refused");
+        check(player.is_playing(), "gesture: backwards stop leaves state");
+        const double kNaN = std::numeric_limits<double>::quiet_NaN();
+        check(!player.start(GestureKind::kNod, kNaN),
+              "gesture: NaN start refused");
+        check(player.last_error() == "time must be finite",
+              "gesture: NaN start error");
+        check(!player.tick(kNaN), "gesture: NaN tick refused");
+        check(!player.stop(kNaN), "gesture: NaN stop refused");
+        check(player.is_playing() &&
+                  player.current_kind() == GestureKind::kWave,
+              "gesture: NaN calls leave state");
+        check(player.stop(161.0), "gesture: stop after refusals runs");
+
+        // An idle tick still advances the clock, so a later
+        // start before it is a backwards clock.
+        GesturePlayer idle_clock;
+        check(idle_clock.tick(5.0), "gesture: idle tick runs");
+        check(!idle_clock.start(GestureKind::kWave, 4.9),
+              "gesture: start before idle tick refused");
+        check(idle_clock.last_error() == "clock moved backwards",
+              "gesture: idle tick advanced the clock");
+        // Queries before the start read 0, never an error.
+        check(idle_clock.start(GestureKind::kBow, 170.0),
+              "gesture: start bow runs");
+        check(near(idle_clock.elapsed(169.5), 0.0),
+              "gesture: elapsed before start reads 0");
+        check(near(idle_clock.progress(169.5), 0.0),
+              "gesture: progress before start reads 0");
+        check(idle_clock.summary_line(169.5) == "Gesture: bow (0.0 / 2.0 s)",
+              "gesture: summary before start reads 0");
+        check(idle_clock.tick(172.0), "gesture: bow tick at end runs");
+        check(!idle_clock.is_playing(), "gesture: bow finished at end");
+        check(idle_clock.events().size() == 1 &&
+                  idle_clock.events()[0].kind ==
+                      GestureEventKind::kFinished &&
+                  near(idle_clock.events()[0].at_s, 172.0),
+              "gesture: bow finished event");
+
+        // Every gesture starts, and a looping one never ends
+        // on its own.
+        for (GestureKind kind : all_gestures()) {
+            GesturePlayer probe;
+            check(probe.start(kind, 100.0), "gesture: every kind starts");
+            GestureInfo probe_info;
+            check(gesture_info(kind, &probe_info),
+                  "gesture: every kind has info");
+            check(probe.tick(1000.0) == true,
+                  "gesture: every kind ticks");
+            if (probe_info.looping) {
+                check(probe.is_playing(),
+                      "gesture: looping kind still playing at 1000 s");
+            } else {
+                check(!probe.is_playing(),
+                      "gesture: one-shot kind finished by 1000 s");
+            }
         }
     }
 
