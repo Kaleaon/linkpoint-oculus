@@ -46,6 +46,7 @@ add_library(lpoculus_core STATIC
     src/xr_appearance.cpp
     src/xr_media.cpp
     src/xr_comfort.cpp
+    src/xr_recenter.cpp
     src/xr_settings.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
@@ -146,7 +147,12 @@ endif()
 # persistence (save / load the comfort settings, exact
 # key=value lines, malformed lines ignored, missing file
 # means defaults, setters gate every value — no OpenXR
-# calls, no grid traffic, no rendering).
+# calls, no grid traffic, no rendering), and the M6 recenter /
+# play-space calibration (yaw offset makes the rig's forward
+# the headset's forward, floor offset from the tracked eye
+# height clamped to [-1, +1] m, identity before any recenter,
+# refusals leave the calibration untouched — no OpenXR calls,
+# no grid traffic, no rendering).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

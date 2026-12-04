@@ -27,14 +27,15 @@ needs the grid waits on linkpoint-base.
   file means defaults, setters gate every value,
   write-through on success) — see docs/M6-SETTINGS.md. No UI,
   no network.
-- [ ] **M6.3 recenter / play-space calibration**: recenter
-  the yaw (the rig's forward becomes the headset's forward)
-  and set the floor height from the headset's tracked
-  position; a recenter request records the yaw offset and
-  the floor offset the rig applies. Logic half: offset math
-  + clamping (floor offset sane range, yaw normalised to
-  [0, 360)). The real `xrLocateSpace` reads are
-  Windows-gated.
+- [x] **M6.3 recenter / play-space calibration** (Dec 4, 2026):
+  `PlaySpaceCalibration` — recenter the yaw (the rig's
+  forward becomes the headset's forward) and set the floor
+  height from the headset's tracked position; the yaw offset
+  is normalised to [0, 360), the floor offset is the tracked
+  eye height minus the configured one clamped to [-1, +1] m
+  — see docs/M6-RECENTER.md. The real `xrLocateSpace` reads
+  are Windows-gated; the calibration is per-session, not
+  persisted.
 - [ ] **M6.4 frame timing / performance HUD**: rolling frame
   time (mean / p95 over the last 120 frames), dropped-frame
   count (frames past 2x the target interval), and a

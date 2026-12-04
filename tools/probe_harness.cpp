@@ -52,6 +52,12 @@
 //     malformed lines ignored, missing file means defaults,
 //     setters gate every value, write-through on success —
 //     no OpenXR calls, no grid traffic, no rendering).
+//   * the M6 recenter / play-space calibration follows the
+//     recenter rules (yaw offset makes the rig's forward the
+//     headset's forward, floor offset from the tracked eye
+//     height clamped to [-1, +1] m, identity before any
+//     recenter, refusals leave the calibration untouched —
+//     no OpenXR calls, no grid traffic, no rendering).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -64,6 +70,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -87,6 +94,7 @@
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
 #include "linkpoint_oculus/xr_probe.h"
+#include "linkpoint_oculus/xr_recenter.h"
 #include "linkpoint_oculus/xr_rig.h"
 #include "linkpoint_oculus/xr_chat.h"
 #include "linkpoint_oculus/xr_gizmo.h"
@@ -5112,6 +5120,298 @@ int main(int argc, char** argv) {
                   "settings: in-memory values still mutate");
         }
         std::filesystem::remove_all(settings_tmp);
+    }
+
+    // --- M6.3 recenter / play-space calibration ------------------
+    {
+        // Identity before any recenter: the rig's yaw and the
+        // configured eye height pass through untouched.
+        {
+            PlaySpaceCalibration cal;
+            check(!cal.calibrated(),
+                  "recenter: uncalibrated before any recenter");
+            check(cal.yaw_offset_deg() == 0.0,
+                  "recenter: yaw offset 0 before any recenter");
+            check(cal.floor_offset_m() == 0.0,
+                  "recenter: floor offset 0 before any recenter");
+            check(!cal.floor_offset_clamped(),
+                  "recenter: not clamped before any recenter");
+            check(cal.recenter_count() == 0,
+                  "recenter: count 0 before any recenter");
+            check(near(cal.effective_yaw_deg(30.0), 30.0),
+                  "recenter: uncalibrated effective yaw is the rig yaw");
+            check(near(cal.effective_yaw_deg(370.0), 10.0),
+                  "recenter: uncalibrated effective yaw normalises");
+            check(near(cal.effective_eye_height_m(1.7), 1.7),
+                  "recenter: uncalibrated eye height passes through");
+            check(cal.events().empty(),
+                  "recenter: no events before any recenter");
+        }
+
+        // The basic recenter: headset facing 90 with the rig at
+        // 30 records a 60-degree offset, and the floor offset is
+        // the tracked eye height minus the configured one.
+        {
+            PlaySpaceCalibration cal;
+            check(cal.recenter(90.0, 30.0, 1.65, 1.7),
+                  "recenter: basic recenter succeeds");
+            check(cal.calibrated(), "recenter: calibrated after recenter");
+            check(near(cal.yaw_offset_deg(), 60.0),
+                  "recenter: yaw offset is headset minus rig yaw");
+            check(near(cal.floor_offset_m(), -0.05),
+                  "recenter: floor offset is tracked minus configured");
+            check(!cal.floor_offset_clamped(),
+                  "recenter: small floor offset is not clamped");
+            check(cal.recenter_count() == 1,
+                  "recenter: count 1 after one recenter");
+            check(near(cal.effective_yaw_deg(30.0), 90.0),
+                  "recenter: effective yaw is the headset yaw at press");
+            check(near(cal.effective_yaw_deg(0.0), 60.0),
+                  "recenter: effective yaw follows the rig yaw");
+            check(near(cal.effective_eye_height_m(1.7), 1.65),
+                  "recenter: effective eye height is the tracked height");
+            check(cal.events().size() == 2,
+                  "recenter: one recenter emits two events");
+            check(cal.events()[0].kind ==
+                      RecenterEventKind::kRecentered,
+                  "recenter: first event is kRecentered");
+            check(cal.events()[0].setting == "yaw_offset_deg",
+                  "recenter: first event names the yaw offset");
+            check(near(cal.events()[0].value, 60.0),
+                  "recenter: first event carries the yaw offset");
+            check(cal.events()[1].setting == "floor_offset_m",
+                  "recenter: second event names the floor offset");
+            check(near(cal.events()[1].value, -0.05),
+                  "recenter: second event carries the floor offset");
+            check(std::string(PlaySpaceCalibration::event_name(
+                      RecenterEventKind::kRecentered)) == "recentered",
+                  "recenter: event name for kRecentered");
+            check(std::string(PlaySpaceCalibration::event_name(
+                      RecenterEventKind::kReset)) == "reset",
+                  "recenter: event name for kReset");
+        }
+
+        // Yaw wraps: headset at 350 with the rig at 10 records
+        // 340, and the effective yaw wraps back past 360.
+        {
+            PlaySpaceCalibration cal;
+            check(cal.recenter(350.0, 10.0, 1.7, 1.7),
+                  "recenter: wrap recenter succeeds");
+            check(near(cal.yaw_offset_deg(), 340.0),
+                  "recenter: wrap offset normalises to [0, 360)");
+            check(near(cal.effective_yaw_deg(10.0), 350.0),
+                  "recenter: wrap effective yaw is the headset yaw");
+            check(near(cal.effective_yaw_deg(30.0), 10.0),
+                  "recenter: wrap effective yaw crosses 360");
+            check(near(cal.effective_yaw_deg(-10.0), 330.0),
+                  "recenter: wrap effective yaw handles negative rig yaw");
+        }
+
+        // Negative headset yaw normalises the same way: facing
+        // -45 with the rig at 0 records 315.
+        {
+            PlaySpaceCalibration cal;
+            check(cal.recenter(-45.0, 0.0, 1.7, 1.7),
+                  "recenter: negative headset yaw succeeds");
+            check(near(cal.yaw_offset_deg(), 315.0),
+                  "recenter: negative headset yaw normalises to 315");
+            check(near(cal.effective_yaw_deg(45.0), 0.0),
+                  "recenter: negative offset effective yaw wraps to 0");
+        }
+
+        // A 720-degree headset yaw is the same facing as 0.
+        {
+            PlaySpaceCalibration cal;
+            check(cal.recenter(720.0, 90.0, 1.7, 1.7),
+                  "recenter: 720-degree headset yaw succeeds");
+            check(near(cal.yaw_offset_deg(), 270.0),
+                  "recenter: 720-degree headset yaw normalises");
+        }
+
+        // Floor clamping: a user recentring while sitting low
+        // (0.3 m tracked against 1.7 m configured) clamps to
+        // -1.0; standing on a step (2.9 m against 1.2 m) clamps
+        // to +1.0; exactly +/-1.0 is not clamped.
+        {
+            PlaySpaceCalibration cal;
+            check(cal.recenter(0.0, 0.0, 0.3, 1.7),
+                  "recenter: low floor recenter succeeds");
+            check(near(cal.floor_offset_m(), -1.0),
+                  "recenter: low floor offset clamps to -1.0");
+            check(cal.floor_offset_clamped(),
+                  "recenter: low floor offset reports clamped");
+            check(near(cal.effective_eye_height_m(1.7), 0.7),
+                  "recenter: clamped floor offset applies to the eye height");
+            check(near(cal.events()[1].value, -1.0),
+                  "recenter: clamped floor event carries the clamped value");
+
+            check(cal.recenter(0.0, 0.0, 2.9, 1.2),
+                  "recenter: high floor recenter succeeds");
+            check(near(cal.floor_offset_m(), 1.0),
+                  "recenter: high floor offset clamps to +1.0");
+            check(cal.floor_offset_clamped(),
+                  "recenter: high floor offset reports clamped");
+            check(cal.recenter_count() == 2,
+                  "recenter: second recenter increments the count");
+
+            check(cal.recenter(0.0, 0.0, 2.0, 1.0),
+                  "recenter: boundary floor recenter succeeds");
+            check(near(cal.floor_offset_m(), 1.0),
+                  "recenter: +1.0 floor offset is exact");
+            check(!cal.floor_offset_clamped(),
+                  "recenter: exactly +1.0 is not clamped");
+            check(cal.recenter(0.0, 0.0, 0.5, 1.5),
+                  "recenter: low boundary floor recenter succeeds");
+            check(near(cal.floor_offset_m(), -1.0),
+                  "recenter: -1.0 floor offset is exact");
+            check(!cal.floor_offset_clamped(),
+                  "recenter: exactly -1.0 is not clamped");
+        }
+
+        // A second recenter overwrites the first: the offsets
+        // are the latest press, not an accumulation.
+        {
+            PlaySpaceCalibration cal;
+            check(cal.recenter(90.0, 0.0, 1.7, 1.7),
+                  "recenter: first recenter succeeds");
+            check(cal.recenter(180.0, 90.0, 1.6, 1.7),
+                  "recenter: second recenter succeeds");
+            check(near(cal.yaw_offset_deg(), 90.0),
+                  "recenter: second recenter replaces the yaw offset");
+            check(near(cal.floor_offset_m(), -0.1),
+                  "recenter: second recenter replaces the floor offset");
+            check(!cal.floor_offset_clamped(),
+                  "recenter: second recenter clears the clamped flag");
+            check(cal.recenter_count() == 2,
+                  "recenter: count 2 after two recenters");
+            check(near(cal.effective_yaw_deg(90.0), 180.0),
+                  "recenter: second recenter effective yaw is the new press");
+        }
+
+        // Refusals leave the calibration untouched: a recenter
+        // that failed must not move the offsets, clear the
+        // calibrated flag, or bump the count.
+        {
+            PlaySpaceCalibration cal;
+            check(cal.recenter(90.0, 30.0, 1.65, 1.7),
+                  "recenter: refusal setup succeeds");
+            const double yaw_before = cal.yaw_offset_deg();
+            const double floor_before = cal.floor_offset_m();
+            check(!cal.recenter(std::nan(""), 30.0, 1.65, 1.7),
+                  "recenter: NaN headset yaw refused");
+            check(!cal.recenter(90.0, std::nan(""), 1.65, 1.7),
+                  "recenter: NaN rig yaw refused");
+            check(!cal.recenter(90.0, 30.0,
+                                std::numeric_limits<double>::infinity(),
+                                1.7),
+                  "recenter: infinite headset height refused");
+            check(!cal.recenter(90.0, 30.0, 0.1, 1.7),
+                  "recenter: headset height below 0.2 m refused");
+            check(!cal.recenter(90.0, 30.0, 3.5, 1.7),
+                  "recenter: headset height above 3.0 m refused");
+            check(!cal.recenter(90.0, 30.0, 1.65, 0.1),
+                  "recenter: eye height below 0.5 m refused");
+            check(!cal.recenter(90.0, 30.0, 1.65, 3.0),
+                  "recenter: eye height above 2.5 m refused");
+            check(cal.calibrated(),
+                  "recenter: refusals keep the calibration");
+            check(near(cal.yaw_offset_deg(), yaw_before),
+                  "recenter: refusals keep the yaw offset");
+            check(near(cal.floor_offset_m(), floor_before),
+                  "recenter: refusals keep the floor offset");
+            check(cal.recenter_count() == 1,
+                  "recenter: refusals do not bump the count");
+            check(!cal.last_error().empty(),
+                  "recenter: refusal sets last_error");
+            check(cal.events().empty(),
+                  "recenter: refusal emits no events");
+        }
+
+        // Refusals on a fresh calibration leave it uncalibrated.
+        {
+            PlaySpaceCalibration cal;
+            check(!cal.recenter(90.0, 30.0, 0.1, 1.7),
+                  "recenter: fresh refusal on a bad height");
+            check(!cal.calibrated(),
+                  "recenter: fresh refusal stays uncalibrated");
+            check(cal.yaw_offset_deg() == 0.0,
+                  "recenter: fresh refusal keeps the yaw offset at 0");
+            check(cal.recenter_count() == 0,
+                  "recenter: fresh refusal keeps the count at 0");
+        }
+
+        // The query helpers refuse bad input too: a non-finite
+        // yaw returns 0.0, a bad eye height returns 0.0, and
+        // neither mutates the calibration.
+        {
+            PlaySpaceCalibration cal;
+            check(cal.recenter(90.0, 30.0, 1.65, 1.7),
+                  "recenter: query setup succeeds");
+            check(cal.effective_yaw_deg(std::nan("")) == 0.0,
+                  "recenter: non-finite rig yaw returns 0.0");
+            check(cal.effective_eye_height_m(std::nan("")) == 0.0,
+                  "recenter: non-finite eye height returns 0.0");
+            check(cal.effective_eye_height_m(0.1) == 0.0,
+                  "recenter: out-of-range eye height returns 0.0");
+            check(near(cal.yaw_offset_deg(), 60.0),
+                  "recenter: bad queries keep the yaw offset");
+            check(cal.recenter_count() == 1,
+                  "recenter: bad queries do not bump the count");
+        }
+
+        // Reset clears everything and emits one kReset.
+        {
+            PlaySpaceCalibration cal;
+            check(cal.recenter(90.0, 30.0, 0.3, 1.7),
+                  "recenter: reset setup succeeds");
+            check(cal.floor_offset_clamped(),
+                  "recenter: reset setup is clamped");
+            cal.reset();
+            check(!cal.calibrated(),
+                  "recenter: reset clears calibrated");
+            check(cal.yaw_offset_deg() == 0.0,
+                  "recenter: reset clears the yaw offset");
+            check(cal.floor_offset_m() == 0.0,
+                  "recenter: reset clears the floor offset");
+            check(!cal.floor_offset_clamped(),
+                  "recenter: reset clears the clamped flag");
+            check(cal.recenter_count() == 0,
+                  "recenter: reset clears the count");
+            check(near(cal.effective_yaw_deg(30.0), 30.0),
+                  "recenter: reset restores the identity yaw");
+            check(near(cal.effective_eye_height_m(1.7), 1.7),
+                  "recenter: reset restores the identity eye height");
+            check(cal.events().size() == 1,
+                  "recenter: reset emits one event");
+            check(cal.events()[0].kind == RecenterEventKind::kReset,
+                  "recenter: reset event is kReset");
+            check(cal.events()[0].setting.empty(),
+                  "recenter: reset event carries no setting");
+        }
+
+        // The calibration composes with the rig: a recentered
+        // rig's head pose faces the headset's forward.
+        {
+            PlaySpaceCalibration cal;
+            AvatarRig rig;
+            const double feet[3] = {1.0, 2.0, 0.0};
+            check(rig.reset(feet, 30.0), "recenter: rig setup succeeds");
+            check(cal.recenter(90.0, rig.yaw_degrees(), 1.65,
+                               rig.eye_height_m()),
+                  "recenter: rig composition recenter succeeds");
+            const double eff_yaw = cal.effective_yaw_deg(rig.yaw_degrees());
+            check(near(eff_yaw, 90.0),
+                  "recenter: rig composition effective yaw is 90");
+            double pos[3];
+            double quat[4];
+            check(rig.head_pose(pos, quat),
+                  "recenter: rig head pose succeeds");
+            check(near(pos[2], 1.6),
+                  "recenter: rig head pose uses the rig eye height");
+            check(near(cal.effective_eye_height_m(rig.eye_height_m()),
+                      1.65),
+                  "recenter: rig composition effective eye height is tracked");
+        }
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
