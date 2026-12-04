@@ -61,6 +61,7 @@ add_library(lpoculus_core STATIC
     src/xr_toast.cpp
     src/xr_radar.cpp
     src/xr_friends_panel.cpp
+    src/xr_teleport_history.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -226,7 +227,12 @@ endif()
 # the M7.1 panel pattern — distance, speaking, mute, click
 # to face the avatar — no OpenXR calls, no rendering, no
 # grid traffic; the turn is local only until the core
-# agent-update path exists).
+# agent-update path exists), and the M8 teleport history
+# (back / forward through the rig positions visited this
+# session — a capped stack, a new teleport pushing the old
+# feet and clearing the forward path — no OpenXR calls, no
+# rendering, no grid traffic; the rig move is local only
+# until the core agent-update path exists).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

@@ -124,6 +124,7 @@
 #include "linkpoint_oculus/xr_onboarding.h"
 #include "linkpoint_oculus/xr_radar.h"
 #include "linkpoint_oculus/xr_friends_panel.h"
+#include "linkpoint_oculus/xr_teleport_history.h"
 #include "linkpoint_oculus/xr_toast.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_input.h"
@@ -10274,6 +10275,405 @@ int main(int argc, char** argv) {
             check(!panel.visible(), "friends: ui Close hides panel");
             check(panel.events()[0].kind == FriendsPanelEventKind::kClosed,
                   "friends: ui Close event kind");
+        }
+    }
+
+    // --- M8.4 teleport history -------------------------------------------
+    {
+        // Teleport the rig to `feet` at `yaw`, recording the
+        // departure first — the call sequence the app makes
+        // for a genuine new teleport (panel click, landmark
+        // jump, teleport intent). History navigation itself
+        // (back / forward) never records.
+        auto teleport = [](TeleportHistory* history, AvatarRig* rig,
+                           const double feet[3], double yaw) {
+            const double from[3] = {rig->feet()[0], rig->feet()[1],
+                                    rig->feet()[2]};
+            return history->record(from, rig->yaw_degrees()) &&
+                   rig->reset(feet, yaw);
+        };
+
+        // Config validation.
+        check(valid_teleport_history_config(TeleportHistoryConfig()),
+              "history: default config valid");
+        check(TeleportHistoryConfig().max_entries == 32,
+              "history: default cap 32 entries");
+        TeleportHistoryConfig bad_cfg;
+        bad_cfg.max_entries = 0;
+        check(!valid_teleport_history_config(bad_cfg),
+              "history: max_entries 0 refused");
+        bad_cfg = TeleportHistoryConfig();
+        bad_cfg.max_entries = 257;
+        check(!valid_teleport_history_config(bad_cfg),
+              "history: max_entries 257 refused");
+
+        // Invalid construction refuses every call.
+        {
+            AvatarRig rig;
+            TeleportHistory null_rig(nullptr);
+            check(!null_rig.is_valid(), "history: null rig invalid");
+            check(!null_rig.can_go_back(), "history: null rig no back");
+            check(!null_rig.can_go_forward(),
+                  "history: null rig no forward");
+            check(null_rig.back_depth() == 0,
+                  "history: null rig back depth 0");
+            check(null_rig.forward_depth() == 0,
+                  "history: null rig forward depth 0");
+            const double kFeet[3] = {0.0, 0.0, 0.0};
+            check(!null_rig.record(kFeet, 0.0),
+                  "history: null rig record refused");
+            check(!null_rig.back(), "history: null rig back refused");
+            check(!null_rig.forward(),
+                  "history: null rig forward refused");
+            check(null_rig.status_line() == "history: empty",
+                  "history: null rig status empty");
+            TeleportHistory bad_config(&rig, bad_cfg);
+            check(!bad_config.is_valid(),
+                  "history: bad config invalid");
+            check(!bad_config.record(kFeet, 0.0),
+                  "history: bad config record refused");
+        }
+
+        // Empty history: nothing to go back or forward to, and
+        // both are refused with the rig untouched.
+        {
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            check(history.is_valid(), "history: empty valid");
+            check(!history.can_go_back(), "history: empty no back");
+            check(!history.can_go_forward(), "history: empty no forward");
+            check(history.back_depth() == 0,
+                  "history: empty back depth 0");
+            check(history.forward_depth() == 0,
+                  "history: empty forward depth 0");
+            check(history.status_line() == "history: empty",
+                  "history: empty status line");
+            const double kFeet[3] = {1.0, 2.0, 0.0};
+            check(rig.reset(kFeet, 45.0), "history: empty rig set runs");
+            check(!history.back(), "history: empty back refused");
+            check(near3(rig.feet(), 1.0, 2.0, 0.0),
+                  "history: empty back rig untouched");
+            check(near(rig.yaw_degrees(), 45.0),
+                  "history: empty back yaw untouched");
+            check(!history.last_error().empty(),
+                  "history: empty back sets error");
+            check(!history.forward(), "history: empty forward refused");
+            check(near3(rig.feet(), 1.0, 2.0, 0.0),
+                  "history: empty forward rig untouched");
+        }
+
+        // The basic chain: O -> A -> B -> C, then back three
+        // times to O, forward twice to B, and the yaw comes
+        // back with the feet each time.
+        {
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            const double kA[3] = {10.0, 0.0, 0.0};
+            const double kB[3] = {10.0, 20.0, 0.0};
+            const double kC[3] = {30.0, 20.0, 5.0};
+            check(teleport(&history, &rig, kA, 90.0),
+                  "history: chain to A runs");
+            check(history.back_depth() == 1,
+                  "history: chain one back after A");
+            check(teleport(&history, &rig, kB, 180.0),
+                  "history: chain to B runs");
+            check(teleport(&history, &rig, kC, 270.0),
+                  "history: chain to C runs");
+            check(history.back_depth() == 3,
+                  "history: chain three back after C");
+            check(!history.can_go_forward(),
+                  "history: chain no forward yet");
+            check(history.status_line() == "history: 3 back, 0 forward",
+                  "history: chain status line");
+            check(history.back(), "history: chain back 1 runs");
+            check(near3(rig.feet(), 10.0, 20.0, 0.0),
+                  "history: chain back 1 at B");
+            check(near(rig.yaw_degrees(), 180.0),
+                  "history: chain back 1 yaw 180");
+            check(history.back_depth() == 2,
+                  "history: chain two back left");
+            check(history.forward_depth() == 1,
+                  "history: chain one forward after back 1");
+            check(history.back(), "history: chain back 2 runs");
+            check(near3(rig.feet(), 10.0, 0.0, 0.0),
+                  "history: chain back 2 at A");
+            check(near(rig.yaw_degrees(), 90.0),
+                  "history: chain back 2 yaw 90");
+            check(history.back(), "history: chain back 3 runs");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "history: chain back 3 at O");
+            check(near(rig.yaw_degrees(), 0.0),
+                  "history: chain back 3 yaw 0");
+            check(!history.can_go_back(),
+                  "history: chain no back at the start");
+            check(!history.back(), "history: chain back past start refused");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "history: chain refused back rig untouched");
+            check(history.forward_depth() == 3,
+                  "history: chain three forward at the start");
+            check(history.forward(), "history: chain forward 1 runs");
+            check(near3(rig.feet(), 10.0, 0.0, 0.0),
+                  "history: chain forward 1 at A");
+            check(near(rig.yaw_degrees(), 90.0),
+                  "history: chain forward 1 yaw 90");
+            check(history.forward(), "history: chain forward 2 runs");
+            check(near3(rig.feet(), 10.0, 20.0, 0.0),
+                  "history: chain forward 2 at B");
+            check(near(rig.yaw_degrees(), 180.0),
+                  "history: chain forward 2 yaw 180");
+            check(history.forward(), "history: chain forward 3 runs");
+            check(near3(rig.feet(), 30.0, 20.0, 5.0),
+                  "history: chain forward 3 at C");
+            check(near(rig.yaw_degrees(), 270.0),
+                  "history: chain forward 3 yaw 270");
+            check(!history.can_go_forward(),
+                  "history: chain no forward at the end");
+            check(!history.forward(),
+                  "history: chain forward past end refused");
+            check(near3(rig.feet(), 30.0, 20.0, 5.0),
+                  "history: chain refused forward rig untouched");
+            check(history.status_line() == "history: 3 back, 0 forward",
+                  "history: chain round trip status line");
+        }
+
+        // A new teleport after going back clears the forward
+        // stack: the positions ahead are abandoned.
+        {
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            const double kA[3] = {10.0, 0.0, 0.0};
+            const double kB[3] = {10.0, 20.0, 0.0};
+            const double kD[3] = {50.0, 50.0, 0.0};
+            check(teleport(&history, &rig, kA, 0.0),
+                  "history: diverge to A runs");
+            check(teleport(&history, &rig, kB, 0.0),
+                  "history: diverge to B runs");
+            check(history.back(), "history: diverge back runs");
+            check(near3(rig.feet(), 10.0, 0.0, 0.0),
+                  "history: diverge back at A");
+            check(history.forward_depth() == 1,
+                  "history: diverge one forward before new hop");
+            check(teleport(&history, &rig, kD, 45.0),
+                  "history: diverge to D runs");
+            check(history.forward_depth() == 0,
+                  "history: diverge new hop clears forward");
+            check(!history.can_go_forward(),
+                  "history: diverge no forward after new hop");
+            check(!history.forward(),
+                  "history: diverge forward refused after new hop");
+            check(near3(rig.feet(), 50.0, 50.0, 0.0),
+                  "history: diverge rig still at D");
+            check(history.back_depth() == 2,
+                  "history: diverge two back after new hop");
+            check(history.back(), "history: diverge back to A runs");
+            check(near3(rig.feet(), 10.0, 0.0, 0.0),
+                  "history: diverge back lands at A");
+            check(history.back(), "history: diverge back to O runs");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "history: diverge back lands at O");
+        }
+
+        // A duplicate departure records once: two records of
+        // the same position stack one entry, not two, so one
+        // Back lands the wearer where they already are and
+        // the next Back is the one that moves them.
+        {
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            const double kO[3] = {0.0, 0.0, 0.0};
+            const double kA[3] = {10.0, 0.0, 0.0};
+            check(history.record(kO, 0.0), "history: dup first runs");
+            check(history.record(kO, 0.0), "history: dup second runs");
+            check(history.back_depth() == 1,
+                  "history: dup one entry not two");
+            check(teleport(&history, &rig, kA, 90.0),
+                  "history: dup to A runs");
+            // The teleport helper recorded the departure (O,
+            // yaw 0) — a duplicate of the top — so the depth
+            // is still 1, not 2.
+            check(history.back_depth() == 1,
+                  "history: dup teleport keeps depth 1");
+            check(history.back(), "history: dup back runs");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "history: dup back at O");
+            // Same feet, different yaw is a different
+            // departure and records.
+            check(history.record(kO, 180.0),
+                  "history: dup yaw differs runs");
+            check(history.back_depth() == 1,
+                  "history: dup yaw differs records");
+            check(history.forward_depth() == 0,
+                  "history: dup yaw differs clears forward");
+            check(!history.forward(),
+                  "history: dup forward refused after record");
+            check(history.back(), "history: dup back runs");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "history: dup back at O");
+            check(near(rig.yaw_degrees(), 180.0),
+                  "history: dup back yaw 180");
+        }
+
+        // The cap drops the oldest entry: with max_entries 3
+        // and four departures, the first one is gone and Back
+        // walks B -> C -> D, then stops.
+        {
+            AvatarRig rig;
+            TeleportHistoryConfig config;
+            config.max_entries = 3;
+            TeleportHistory history(&rig, config);
+            const double kA[3] = {10.0, 0.0, 0.0};
+            const double kB[3] = {20.0, 0.0, 0.0};
+            const double kC[3] = {30.0, 0.0, 0.0};
+            const double kD[3] = {40.0, 0.0, 0.0};
+            const double kE[3] = {50.0, 0.0, 0.0};
+            check(teleport(&history, &rig, kA, 0.0),
+                  "history: cap to A runs");
+            check(teleport(&history, &rig, kB, 0.0),
+                  "history: cap to B runs");
+            check(teleport(&history, &rig, kC, 0.0),
+                  "history: cap to C runs");
+            check(history.back_depth() == 3,
+                  "history: cap three at the cap");
+            check(teleport(&history, &rig, kD, 0.0),
+                  "history: cap to D runs");
+            check(history.back_depth() == 3,
+                  "history: cap stays at three");
+            check(teleport(&history, &rig, kE, 0.0),
+                  "history: cap to E runs");
+            check(history.back_depth() == 3,
+                  "history: cap still three");
+            check(history.back(), "history: cap back 1 runs");
+            check(near3(rig.feet(), 40.0, 0.0, 0.0),
+                  "history: cap back 1 at D");
+            check(history.back(), "history: cap back 2 runs");
+            check(near3(rig.feet(), 30.0, 0.0, 0.0),
+                  "history: cap back 2 at C");
+            check(history.back(), "history: cap back 3 runs");
+            check(near3(rig.feet(), 20.0, 0.0, 0.0),
+                  "history: cap back 3 at B, not A");
+            check(!history.can_go_back(),
+                  "history: cap no back past B");
+            check(!history.back(), "history: cap back past B refused");
+            check(near3(rig.feet(), 20.0, 0.0, 0.0),
+                  "history: cap refused back rig untouched");
+        }
+
+        // Walking between teleports still records: the
+        // departure is wherever the feet are when the
+        // teleport fires, not the last destination.
+        {
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            const double kA[3] = {10.0, 0.0, 0.0};
+            const double kB[3] = {10.0, 20.0, 0.0};
+            check(teleport(&history, &rig, kA, 0.0),
+                  "history: walk to A runs");
+            // Walk 5 m east with the smooth move (yaw 0 faces
+            // +X), then teleport: the departure is the
+            // walked-to spot.
+            // Ten frames at dt 1/6 s (under the rig's 0.25 s
+            // clamp) at 3 m/s is exactly 5 m.
+            LocomotionIntent intent;
+            intent.move_forward = 1.0;
+            for (int i = 0; i < 10; ++i) {
+                check(rig.apply_intent(intent, 1.0 / 6.0, nullptr),
+                      "history: walk move runs");
+            }
+            check(near3(rig.feet(), 15.0, 0.0, 0.0),
+                  "history: walk feet at 15, 0");
+            check(teleport(&history, &rig, kB, 0.0),
+                  "history: walk to B runs");
+            check(history.back(), "history: walk back runs");
+            check(near3(rig.feet(), 15.0, 0.0, 0.0),
+                  "history: walk back at the walked-to spot");
+            check(history.back(), "history: walk back 2 runs");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "history: walk back 2 at O");
+        }
+
+        // Yaw is normalised on record: 370 and -90 store as
+        // 10 and 270, and Back restores the normalised yaw.
+        {
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            const double kO[3] = {0.0, 0.0, 0.0};
+            const double kA[3] = {10.0, 0.0, 0.0};
+            const double kB[3] = {20.0, 0.0, 0.0};
+            check(rig.reset(kO, 370.0), "history: yaw rig set 370 runs");
+            check(near(rig.yaw_degrees(), 10.0),
+                  "history: yaw rig holds 10");
+            check(teleport(&history, &rig, kA, -90.0),
+                  "history: yaw to A runs");
+            check(near(rig.yaw_degrees(), 270.0),
+                  "history: yaw rig holds 270 at A");
+            check(teleport(&history, &rig, kB, 0.0),
+                  "history: yaw to B runs");
+            check(history.back_depth() == 2,
+                  "history: yaw two entries");
+            check(history.back(), "history: yaw back 1 runs");
+            check(near3(rig.feet(), 10.0, 0.0, 0.0),
+                  "history: yaw back 1 at A");
+            check(near(rig.yaw_degrees(), 270.0),
+                  "history: yaw back 1 restores 270");
+            check(history.back(), "history: yaw back 2 runs");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "history: yaw back 2 at O");
+            check(near(rig.yaw_degrees(), 10.0),
+                  "history: yaw back 2 restores 10");
+        }
+
+        // Refused records leave the stacks alone.
+        {
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            const double kO[3] = {0.0, 0.0, 0.0};
+            const double kA[3] = {10.0, 0.0, 0.0};
+            const double kNan[3] = {
+                std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0};
+            check(history.record(kO, 0.0), "history: refuse seed runs");
+            check(!history.record(nullptr, 0.0),
+                  "history: refuse null feet refused");
+            check(!history.record(kNan, 0.0),
+                  "history: refuse NaN feet refused");
+            check(!history.record(kO,
+                                  std::numeric_limits<double>::quiet_NaN()),
+                  "history: refuse NaN yaw refused");
+            check(history.back_depth() == 1,
+                  "history: refuse depth still 1");
+            check(history.forward_depth() == 0,
+                  "history: refuse forward still 0");
+            check(teleport(&history, &rig, kA, 0.0),
+                  "history: refuse to A runs");
+            check(history.back_depth() == 1,
+                  "history: refuse teleport depth still 1");
+        }
+
+        // clear() empties both stacks and leaves the rig
+        // exactly where it is.
+        {
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            const double kA[3] = {10.0, 0.0, 0.0};
+            const double kB[3] = {10.0, 20.0, 0.0};
+            check(teleport(&history, &rig, kA, 0.0),
+                  "history: clear to A runs");
+            check(teleport(&history, &rig, kB, 0.0),
+                  "history: clear to B runs");
+            check(history.back(), "history: clear back runs");
+            check(history.forward_depth() == 1,
+                  "history: clear one forward before clear");
+            history.clear();
+            check(history.back_depth() == 0,
+                  "history: clear back depth 0");
+            check(history.forward_depth() == 0,
+                  "history: clear forward depth 0");
+            check(!history.can_go_back(), "history: clear no back");
+            check(!history.can_go_forward(), "history: clear no forward");
+            check(history.status_line() == "history: empty",
+                  "history: clear status empty");
+            check(near3(rig.feet(), 10.0, 0.0, 0.0),
+                  "history: clear rig still at A");
+            check(!history.back(), "history: clear back refused");
         }
     }
 

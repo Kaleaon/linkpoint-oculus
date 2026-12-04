@@ -41,12 +41,12 @@ linkpoint-base.
   the avatar) — see docs/M8-FRIENDS.md. Pure shell presentation
   on the M4 roster; the Filament leg drawing the panel is
   Windows-gated.
-- [ ] **M8.4 teleport history** — back / forward through
-  the rig positions the wearer has actually visited this
-  session (a stack with a cap, a new teleport pushing the
-  old feet, Back retracing it). The rig move is local
-  only, like the M7.5 panel; sending it to the grid waits
-  on the core agent-update path.
+- [x] **M8.4 teleport history** (Dec 4, 2026): `TeleportHistory` —
+  back / forward through the rig positions visited this session
+  (a capped stack, a new teleport pushing the old feet and
+  clearing the forward path) — see docs/M8-HISTORY.md. Pure
+  shell state on data the shell already holds; the rig move is
+  local only until the core agent-update path exists.
 - [ ] **M8.5 region info panel** — region name, parcel,
   and the wearer's position as a read-only panel (the
   M7.1 pattern). Display logic only: the region / parcel
