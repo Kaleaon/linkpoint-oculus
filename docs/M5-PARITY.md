@@ -27,12 +27,16 @@ waits on linkpoint-base.
   attachments, outfit changes in VR. Logic half: wearable slots +
   outfit state. Base-gated: appearance surface does not exist in
   linkpoint-base yet.
-- [ ] **M5.4 build / edit prims in VR**: select a prim (M5.1),
-  move / rotate / scale it with the Touch controllers, edit its
-  properties on a VR panel. Logic half: prim transform gizmo math.
-  Base-gated: no `lp_*` object-update surface exists yet. Design
-  question: which edit surface the VR panel shows (Joe's call when
-  work reaches it, batched with the other open questions).
+- [x] **M5.4 build / edit prims in VR** (Dec 3, 2026): select a
+  prim (M5.1), move / rotate / scale it with the Touch
+  controllers. Logic half: prim transform gizmo math —
+  `TransformGizmo` (world-axis handles + centre sphere, grab /
+  drag / release, translate / rotate / scale with snapping,
+  harness 790 checks, 0 failures) — see docs/M5-GIZMO.md.
+  Base-gated: no `lp_*` object-update surface exists yet, so the
+  edited transform is carried, not sent. Design question: which
+  edit surface the VR panel shows (Joe's call when work reaches
+  it, batched with the other open questions).
 - [ ] **M5.5 search / directory + landmarks**: find people, places,
   and events; teleport to a landmark. Logic half: result list +
   landmark store. Base-gated: no `lp_*` search surface exists yet.

@@ -22,7 +22,11 @@
 //   * the M5 in-world object picking follows the picker rules
 //     (ray/sphere hit, hover + press / release / click / context /
 //     deselect on the aim ray — no OpenXR calls, no grid traffic,
-//     no sit / pay execution).
+//     no sit / pay execution);
+//   * the M5 prim transform gizmo follows the gizmo rules
+//     (handle geometry, grab / drag / release, translate /
+//     rotate / scale with snapping — no OpenXR calls, no grid
+//     traffic, no object-update execution).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -56,6 +60,7 @@
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_rig.h"
 #include "linkpoint_oculus/xr_chat.h"
+#include "linkpoint_oculus/xr_gizmo.h"
 #include "linkpoint_oculus/xr_social.h"
 #include "linkpoint_oculus/xr_ui.h"
 #include "linkpoint_oculus/xr_scene.h"
@@ -2944,6 +2949,456 @@ int main(int argc, char** argv) {
                   std::string(ObjectPicker::event_name(
                       static_cast<PickEventKind>(99))) == "unknown",
               "pick: event names");
+    }
+
+    // --- M5 prim transform gizmo: handles + drag state machine ---
+    {
+        const double kO[3] = {0.0, 0.0, 0.0};
+        const double kX[3] = {1.0, 0.0, 0.0};
+        const double kY[3] = {0.0, 1.0, 0.0};
+        const double kZ[3] = {0.0, 0.0, 1.0};
+        const double kZero[3] = {0.0, 0.0, 0.0};
+
+        // Ray/segment closest approach.
+        double ray_t = 0.0;
+        double seg[3] = {0.0, 0.0, 0.0};
+        const double kSegA[3] = {5.0, -1.0, 0.0};
+        const double kSegB[3] = {5.0, 1.0, 0.0};
+        check(ray_segment_closest(kO, kX, kSegA, kSegB, &ray_t, seg) &&
+                  near(ray_t, 5.0) && near3(seg, 5.0, 0.0, 0.0),
+              "gizmo: ray/segment closest at 5 m");
+        const double kParA[3] = {5.0, 0.0, 0.0};
+        const double kParB[3] = {6.0, 0.0, 0.0};
+        const double kParO[3] = {0.0, 1.0, 0.0};
+        check(ray_segment_closest(kParO, kX, kParA, kParB, &ray_t, seg) &&
+                  near(ray_t, 5.0) && near3(seg, 5.0, 0.0, 0.0),
+              "gizmo: parallel ray/segment takes the near end");
+        const double kBackA[3] = {-5.0, -1.0, 0.0};
+        const double kBackB[3] = {-5.0, 1.0, 0.0};
+        check(ray_segment_closest(kO, kX, kBackA, kBackB, &ray_t, seg) &&
+                  near(ray_t, 0.0) && near3(seg, -5.0, 0.0, 0.0),
+              "gizmo: segment behind the origin clamps the ray at 0");
+        check(!ray_segment_closest(kO, kZero, kSegA, kSegB, &ray_t, seg),
+              "gizmo: zero ray direction refused");
+        check(!ray_segment_closest(nullptr, kX, kSegA, kSegB, &ray_t, seg),
+              "gizmo: NULL ray origin refused");
+        check(!ray_segment_closest(kO, kX, kSegA, kSegA, &ray_t, seg),
+              "gizmo: zero-length segment refused");
+
+        // Ray/plane hit.
+        double t = 0.0;
+        const double kPlane[3] = {5.0, 0.0, 0.0};
+        check(ray_plane_hit(kO, kX, kPlane, kX, &t) && near(t, 5.0),
+              "gizmo: ray/plane hit at 5 m");
+        check(!ray_plane_hit(kO, kY, kPlane, kX, &t),
+              "gizmo: ray parallel to the plane misses");
+        const double kNegX[3] = {-1.0, 0.0, 0.0};
+        check(!ray_plane_hit(kO, kNegX, kPlane, kX, &t),
+              "gizmo: plane behind the origin misses");
+
+        // Ray/ring hit (ring radius 0.4, tolerance 0.05, in the
+        // plane through the origin perpendicular to +Z).
+        double d = 0.0;
+        double p[3] = {0.0, 0.0, 0.0};
+        const double kRingO[3] = {0.4, 0.0, -1.0};
+        check(ray_ring_hit(kRingO, kZ, kO, kZ, 0.4, 0.05, 10.0, &d, p) &&
+                  near(d, 1.0) && near3(p, 0.4, 0.0, 0.0),
+              "gizmo: ray on the ring hits at 1 m");
+        const double kRingOff[3] = {0.2, 0.0, -1.0};
+        check(!ray_ring_hit(kRingOff, kZ, kO, kZ, 0.4, 0.05, 10.0, &d, p),
+              "gizmo: ray inside the ring misses");
+        const double kRingEdge[3] = {0.44, 0.0, -1.0};
+        check(ray_ring_hit(kRingEdge, kZ, kO, kZ, 0.4, 0.05, 10.0, &d, p) &&
+                  near(d, 1.0),
+              "gizmo: ray at the tolerance edge still hits");
+        const double kZ2[3] = {0.0, 0.0, 2.0};
+        check(ray_ring_hit(kRingO, kZ2, kO, kZ, 0.4, 0.05, 10.0, &d, p) &&
+                  near(d, 1.0),
+              "gizmo: non-unit direction still measures metres");
+        check(!ray_ring_hit(kRingO, kZ, kO, kZero, 0.4, 0.05, 10.0, &d, p),
+              "gizmo: zero ring axis refused");
+
+        // Ray/axis-handle hit (segment origin -> +X * 0.5, radius
+        // 0.05).
+        const double kHandleO[3] = {0.0, 0.03, 0.0};
+        check(ray_axis_handle_hit(kHandleO, kX, kO, kX, 0.5, 0.05, 10.0,
+                                  &d, p) &&
+                  near(d, 0.0) && near3(p, 0.0, 0.03, 0.0),
+              "gizmo: ray grazing the axis handle hits at 0");
+        const double kHandleFar[3] = {0.0, 0.1, 0.0};
+        check(!ray_axis_handle_hit(kHandleFar, kX, kO, kX, 0.5, 0.05, 10.0,
+                                   &d, p),
+              "gizmo: ray outside the handle radius misses");
+        const double kHandleBack[3] = {0.0, 0.03, -5.0};
+        check(ray_axis_handle_hit(kHandleBack, kZ, kO, kX, 0.5, 0.05, 10.0,
+                                  &d, p) &&
+                  near(d, 5.0),
+              "gizmo: axis handle hit at 5 m");
+        check(!ray_axis_handle_hit(kHandleBack, kZ, kO, kX, 0.5, 0.05, 3.0,
+                                   &d, p),
+              "gizmo: axis handle past max distance misses");
+
+        // Transform + config + handle validity.
+        check(valid_prim_transform(identity_prim_transform()),
+              "gizmo: identity transform valid");
+        PrimTransform bad_t = identity_prim_transform();
+        bad_t.scale[0] = 0.0;
+        check(!valid_prim_transform(bad_t),
+              "gizmo: zero scale invalid");
+        bad_t = identity_prim_transform();
+        bad_t.scale[1] = 65.0;
+        check(!valid_prim_transform(bad_t),
+              "gizmo: scale over 64 invalid");
+        bad_t = identity_prim_transform();
+        bad_t.rotation[3] = 0.0;
+        bad_t.rotation[0] = 0.0;
+        check(!valid_prim_transform(bad_t),
+              "gizmo: zero rotation invalid");
+        bad_t = identity_prim_transform();
+        bad_t.position[2] = std::nan("");
+        check(!valid_prim_transform(bad_t),
+              "gizmo: non-finite position invalid");
+        check(valid_gizmo_config(GizmoConfig{}),
+              "gizmo: default config valid");
+        GizmoConfig bad_cfg;
+        bad_cfg.handle_length_m = 0.0;
+        check(!valid_gizmo_config(bad_cfg),
+              "gizmo: zero handle length invalid");
+        bad_cfg = GizmoConfig{};
+        bad_cfg.angle_snap_deg = 361.0;
+        check(!valid_gizmo_config(bad_cfg),
+              "gizmo: angle snap over 360 invalid");
+        bad_cfg = GizmoConfig{};
+        bad_cfg.min_scale = 2.0;
+        bad_cfg.max_scale = 1.0;
+        check(!valid_gizmo_config(bad_cfg),
+              "gizmo: min scale over max scale invalid");
+        GizmoHandle good_handle;
+        good_handle.mode = GizmoMode::kRotate;
+        good_handle.axis = GizmoAxis::kZ;
+        good_handle.distance_m = 1.0;
+        check(valid_gizmo_handle(good_handle),
+              "gizmo: good handle valid");
+        good_handle.axis = GizmoAxis::kNone;
+        check(!valid_gizmo_handle(good_handle),
+              "gizmo: none axis is no handle");
+
+        // Handle picking, per mode, on a prim at the origin.
+        const PrimTransform kPrim = identity_prim_transform();
+        GizmoHandle handle{};
+        const double kXRayO[3] = {0.4, 0.03, -1.0};
+        check(gizmo_handle_at(kPrim, GizmoConfig{}, GizmoMode::kTranslate,
+                              kXRayO, kZ, &handle) &&
+                  handle.mode == GizmoMode::kTranslate &&
+                  handle.axis == GizmoAxis::kX && near(handle.distance_m, 1.0),
+              "gizmo: translate X handle picked");
+        const double kYRayO[3] = {0.03, 0.4, -1.0};
+        check(gizmo_handle_at(kPrim, GizmoConfig{}, GizmoMode::kTranslate,
+                              kYRayO, kZ, &handle) &&
+                  handle.axis == GizmoAxis::kY,
+              "gizmo: translate Y handle picked");
+        const double kCentreRayO[3] = {0.0, 0.0, -1.0};
+        check(gizmo_handle_at(kPrim, GizmoConfig{}, GizmoMode::kTranslate,
+                              kCentreRayO, kZ, &handle) &&
+                  handle.axis == GizmoAxis::kCentre &&
+                  near(handle.distance_m, 0.9),
+              "gizmo: centre sphere beats the axis handles up close");
+        check(gizmo_handle_at(kPrim, GizmoConfig{}, GizmoMode::kRotate,
+                              kRingO, kZ, &handle) &&
+                  handle.mode == GizmoMode::kRotate &&
+                  handle.axis == GizmoAxis::kZ,
+              "gizmo: rotate Z ring picked");
+        const double kScaleRayO[3] = {0.5, 0.0, -1.0};
+        check(gizmo_handle_at(kPrim, GizmoConfig{}, GizmoMode::kScale,
+                              kScaleRayO, kZ, &handle) &&
+                  handle.mode == GizmoMode::kScale &&
+                  handle.axis == GizmoAxis::kX &&
+                  near(handle.distance_m, 0.94),
+              "gizmo: scale X sphere picked");
+        check(gizmo_handle_at(kPrim, GizmoConfig{}, GizmoMode::kScale,
+                              kCentreRayO, kZ, &handle) &&
+                  handle.axis == GizmoAxis::kCentre,
+              "gizmo: scale centre sphere picked");
+        check(!gizmo_handle_at(kPrim, GizmoConfig{}, GizmoMode::kRotate,
+                               kCentreRayO, kZ, &handle),
+              "gizmo: rotate mode has no centre handle");
+        const double kMissO[3] = {0.0, 0.0, -1.0};
+        check(!gizmo_handle_at(kPrim, GizmoConfig{}, GizmoMode::kTranslate,
+                               kMissO, kY, &handle),
+              "gizmo: ray pointing away hits no handle");
+        check(!gizmo_handle_at(kPrim, GizmoConfig{},
+                               static_cast<GizmoMode>(99), kXRayO, kZ,
+                               &handle),
+              "gizmo: invalid mode picks nothing");
+        check(!gizmo_handle_at(kPrim, GizmoConfig{}, GizmoMode::kTranslate,
+                               nullptr, kZ, &handle),
+              "gizmo: NULL ray picks nothing");
+
+        // Translate along X: grab, drag +0.2, drag back to +0.1
+        // (the drag is relative to the grab transform, not
+        // incremental — the ray's position against the grab axis
+        // line decides the offset), release. The first update
+        // establishes hover + trigger state silently.
+        TransformGizmo gizmo;
+        check(gizmo.update(kXRayO, kZ, false) && gizmo.events().empty() &&
+                  gizmo.hover().axis == GizmoAxis::kX,
+              "gizmo: first update silent, X handle hovered");
+        check(gizmo.update(kXRayO, kZ, false) && gizmo.events().empty(),
+              "gizmo: steady hover emits nothing");
+        check(gizmo.update(kXRayO, kZ, true) && gizmo.events().size() == 1 &&
+                  gizmo.events()[0].kind == GizmoEventKind::kGrab &&
+                  gizmo.events()[0].handle.axis == GizmoAxis::kX &&
+                  gizmo.dragging(),
+              "gizmo: press on the X handle grabs");
+        const double kDragO[3] = {0.6, 0.03, -1.0};
+        check(gizmo.update(kDragO, kZ, true) && gizmo.events().size() == 1 &&
+                  gizmo.events()[0].kind == GizmoEventKind::kDrag &&
+                  near(gizmo.events()[0].transform.position[0], 0.2) &&
+                  near(gizmo.transform().position[0], 0.2) &&
+                  near(gizmo.transform().position[1], 0.0) &&
+                  near(gizmo.transform().position[2], 0.0),
+              "gizmo: drag along X moves only X");
+        check(gizmo.update(kDragO, kZ, true) && gizmo.events().empty(),
+              "gizmo: drag with no movement emits nothing");
+        const double kBackO[3] = {0.5, 0.03, -1.0};
+        check(gizmo.update(kBackO, kZ, true) && gizmo.events().size() == 1 &&
+                  gizmo.events()[0].kind == GizmoEventKind::kDrag &&
+                  near(gizmo.transform().position[0], 0.1),
+              "gizmo: drag back along X returns to 0.1");
+        check(gizmo.update(kBackO, kZ, false) &&
+                  gizmo.events().size() == 1 &&
+                  gizmo.events()[0].kind == GizmoEventKind::kRelease &&
+                  near(gizmo.events()[0].transform.position[0], 0.1) &&
+                  !gizmo.dragging(),
+              "gizmo: release ends the drag, transform stays");
+        check(gizmo.update(kBackO, kZ, false) && gizmo.events().empty(),
+              "gizmo: release with no drag is silent");
+
+        // A press with no handle hovered grabs nothing; the
+        // hover exit is still reported.
+        check(gizmo.update(kMissO, kY, true) && gizmo.events().size() == 1 &&
+                  gizmo.events()[0].kind == GizmoEventKind::kHoverExit &&
+                  !gizmo.dragging(),
+              "gizmo: press on empty space grabs nothing");
+        check(gizmo.update(kMissO, kY, false) && gizmo.events().empty(),
+              "gizmo: release after an empty press is silent");
+
+        // Translate snap: 0.23 m of drag snaps to 0.2 m.
+        GizmoConfig snap_cfg;
+        snap_cfg.translate_snap_m = 0.1;
+        TransformGizmo snap_gizmo(snap_cfg);
+        check(snap_gizmo.update(kXRayO, kZ, false) &&
+                  snap_gizmo.update(kXRayO, kZ, true) &&
+                  snap_gizmo.dragging(),
+              "gizmo: snap gizmo grabs X");
+        const double kSnapO[3] = {0.63, 0.03, -1.0};
+        check(snap_gizmo.update(kSnapO, kZ, true) &&
+                  snap_gizmo.events().size() == 1 &&
+                  near(snap_gizmo.transform().position[0], 0.2),
+              "gizmo: translate snap rounds 0.23 to 0.2");
+
+        // Free move on the centre sphere: the prim follows the
+        // ray in the plane through the grab point.
+        TransformGizmo free_gizmo;
+        check(free_gizmo.update(kCentreRayO, kZ, false) &&
+                  free_gizmo.hover().axis == GizmoAxis::kCentre &&
+                  free_gizmo.update(kCentreRayO, kZ, true) &&
+                  free_gizmo.dragging(),
+              "gizmo: centre sphere grabs");
+        const double kFreeO[3] = {0.2, 0.1, -1.0};
+        check(free_gizmo.update(kFreeO, kZ, true) &&
+                  free_gizmo.events().size() == 1 &&
+                  free_gizmo.events()[0].kind == GizmoEventKind::kDrag &&
+                  near3(free_gizmo.transform().position, 0.2, 0.1, 0.0),
+              "gizmo: free move follows the ray in the grab plane");
+
+        // Rotate about Z: grab the ring at +X, drag to +Y — a
+        // +90 degree turn, so +X maps to +Y.
+        TransformGizmo rot_gizmo;
+        rot_gizmo.set_mode(GizmoMode::kRotate);
+        check(rot_gizmo.update(kRingO, kZ, false) &&
+                  rot_gizmo.hover().axis == GizmoAxis::kZ &&
+                  rot_gizmo.update(kRingO, kZ, true) &&
+                  rot_gizmo.dragging(),
+              "gizmo: Z ring grabs");
+        const double kRotO[3] = {0.0, 0.4, -1.0};
+        double rotated[3] = {0.0, 0.0, 0.0};
+        check(rot_gizmo.update(kRotO, kZ, true) &&
+                  rot_gizmo.events().size() == 1 &&
+                  rot_gizmo.events()[0].kind == GizmoEventKind::kDrag &&
+                  rotate_vector(rot_gizmo.transform().rotation, kX,
+                                rotated) &&
+                  near3(rotated, 0.0, 1.0, 0.0),
+              "gizmo: 90 degree Z drag maps +X to +Y");
+        check(rot_gizmo.update(kRotO, kZ, false) &&
+                  rot_gizmo.events().size() == 1 &&
+                  rot_gizmo.events()[0].kind == GizmoEventKind::kRelease,
+              "gizmo: rotate release ends the drag");
+
+        // Angle snap: an 80 degree drag snaps to 90 at a 45
+        // degree step.
+        GizmoConfig angle_cfg;
+        angle_cfg.angle_snap_deg = 45.0;
+        TransformGizmo angle_gizmo(angle_cfg);
+        angle_gizmo.set_mode(GizmoMode::kRotate);
+        const double kSnap80O[3] = {0.06945927139825807, 0.393923101204719,
+                                    -1.0};
+        check(angle_gizmo.update(kRingO, kZ, false) &&
+                  angle_gizmo.update(kRingO, kZ, true) &&
+                  angle_gizmo.update(kSnap80O, kZ, true) &&
+                  angle_gizmo.events().size() == 1 &&
+                  rotate_vector(angle_gizmo.transform().rotation, kX,
+                                rotated) &&
+                  near3(rotated, 0.0, 1.0, 0.0),
+              "gizmo: angle snap rounds 80 degrees to 90");
+
+        // Scale along X: grab the sphere at 0.5 m, drag the ray
+        // to 1.0 m — factor 2.
+        TransformGizmo scale_gizmo;
+        scale_gizmo.set_mode(GizmoMode::kScale);
+        check(scale_gizmo.update(kScaleRayO, kZ, false) &&
+                  scale_gizmo.hover().axis == GizmoAxis::kX &&
+                  scale_gizmo.update(kScaleRayO, kZ, true) &&
+                  scale_gizmo.dragging(),
+              "gizmo: scale X sphere grabs");
+        const double kScaleO[3] = {1.0, 0.0, -1.0};
+        check(scale_gizmo.update(kScaleO, kZ, true) &&
+                  scale_gizmo.events().size() == 1 &&
+                  scale_gizmo.events()[0].kind == GizmoEventKind::kDrag &&
+                  near3(scale_gizmo.transform().scale, 2.0, 1.0, 1.0),
+              "gizmo: scale X doubles only X");
+        const double kClampO[3] = {100.0, 0.0, -1.0};
+        check(scale_gizmo.update(kClampO, kZ, true) &&
+                  near(scale_gizmo.transform().scale[0], 64.0),
+              "gizmo: scale clamps at max 64");
+        check(scale_gizmo.update(kScaleRayO, kZ, false) &&
+                  scale_gizmo.events().size() == 1 &&
+                  scale_gizmo.events()[0].kind == GizmoEventKind::kRelease,
+              "gizmo: scale release ends the drag");
+
+        // Uniform scale on the centre sphere: the reference is
+        // the controller's distance from the centre at the grab
+        // (1.0 m); pulling the hand to 2.0 m doubles the prim,
+        // and holding still there rescales nothing.
+        TransformGizmo uni_gizmo;
+        uni_gizmo.set_mode(GizmoMode::kScale);
+        check(uni_gizmo.update(kCentreRayO, kZ, false) &&
+                  uni_gizmo.hover().axis == GizmoAxis::kCentre &&
+                  uni_gizmo.update(kCentreRayO, kZ, true) &&
+                  uni_gizmo.dragging(),
+              "gizmo: uniform scale grabs the centre");
+        const double kUniO[3] = {0.0, 0.0, -2.0};
+        check(uni_gizmo.update(kUniO, kZ, true) &&
+                  uni_gizmo.events().size() == 1 &&
+                  near(uni_gizmo.transform().scale[0], 2.0) &&
+                  near(uni_gizmo.transform().scale[1], 2.0) &&
+                  near(uni_gizmo.transform().scale[2], 2.0),
+              "gizmo: uniform scale doubles all axes at 2 m");
+        check(uni_gizmo.update(kUniO, kZ, true) &&
+                  uni_gizmo.events().empty() &&
+                  near(uni_gizmo.transform().scale[0], 2.0),
+              "gizmo: holding still during uniform scale is stable");
+
+        // No ray mid-drag: the drag ends with a release, the
+        // transform stays, and no drag is invented after. The
+        // prim sits at +0.1 from the first drag, so dragging the
+        // ray to 0.6 m lands it at +0.3.
+        check(gizmo.update(kXRayO, kZ, false) &&
+                  gizmo.update(kXRayO, kZ, true) && gizmo.dragging() &&
+                  gizmo.update(kDragO, kZ, true) &&
+                  near(gizmo.transform().position[0], 0.3),
+              "gizmo: second drag reaches 0.3");
+        check(gizmo.update_no_ray(true) && gizmo.events().size() == 1 &&
+                  gizmo.events()[0].kind == GizmoEventKind::kRelease &&
+                  near(gizmo.transform().position[0], 0.3) &&
+                  !gizmo.dragging(),
+              "gizmo: no ray mid-drag releases, transform stays");
+        check(gizmo.update_no_ray(true) && gizmo.events().size() == 1 &&
+                  gizmo.events()[0].kind == GizmoEventKind::kHoverExit &&
+                  gizmo.hover().axis == GizmoAxis::kNone,
+              "gizmo: no-ray hover clears after the drag ended");
+        check(gizmo.update_no_ray(false) && gizmo.events().empty(),
+              "gizmo: no-ray release after the drag ended is silent");
+
+        // Retargeting cancels a drag and clears the hover; the
+        // next update re-establishes it (with an enter, since
+        // the first-update silence is spent).
+        PrimTransform moved = identity_prim_transform();
+        moved.position[0] = 3.0;
+        check(gizmo.update(kXRayO, kZ, true) && gizmo.dragging(),
+              "gizmo: third drag starts");
+        gizmo.set_transform(moved);
+        check(!gizmo.dragging() && gizmo.hover().axis == GizmoAxis::kNone &&
+                  near(gizmo.transform().position[0], 3.0),
+              "gizmo: retarget cancels the drag, clears the hover");
+        const double kMovedRayO[3] = {3.4, 0.03, -1.0};
+        check(gizmo.update(kMovedRayO, kZ, false) &&
+                  gizmo.events().size() == 1 &&
+                  gizmo.events()[0].kind == GizmoEventKind::kHoverEnter &&
+                  gizmo.events()[0].handle.axis == GizmoAxis::kX,
+              "gizmo: hover re-enters on the retargeted prim");
+        PrimTransform bad_retarget = identity_prim_transform();
+        bad_retarget.scale[0] = 0.0;
+        gizmo.set_transform(bad_retarget);
+        check(!gizmo.last_error().empty() &&
+                  near(gizmo.transform().position[0], 3.0),
+              "gizmo: invalid retarget refused, transform kept");
+        gizmo.cancel_drag();
+        check(!gizmo.dragging(), "gizmo: cancel_drag is a no-op when idle");
+
+        // Bad update args refuse and leave the state alone.
+        TransformGizmo guarded;
+        check(guarded.update(kXRayO, kZ, false) &&
+                  guarded.hover().axis == GizmoAxis::kX,
+              "gizmo: guarded gizmo hovers X");
+        check(!guarded.update(nullptr, kZ, false) &&
+                  !guarded.last_error().empty() &&
+                  guarded.hover().axis == GizmoAxis::kX,
+              "gizmo: NULL ray refused, state untouched");
+        check(!guarded.update(kXRayO, kZero, false) &&
+                  guarded.hover().axis == GizmoAxis::kX,
+              "gizmo: zero ray refused, state untouched");
+        GizmoConfig bad_max;
+        bad_max.max_distance_m = 0.0;
+        TransformGizmo bad_cfg_gizmo(bad_max);
+        check(!bad_cfg_gizmo.update(kXRayO, kZ, false) &&
+                  !bad_cfg_gizmo.last_error().empty(),
+              "gizmo: invalid config refuses updates");
+
+        check(std::string(TransformGizmo::event_name(
+                  GizmoEventKind::kHoverEnter)) == "hover_enter" &&
+                  std::string(TransformGizmo::event_name(
+                      GizmoEventKind::kHoverExit)) == "hover_exit" &&
+                  std::string(TransformGizmo::event_name(
+                      GizmoEventKind::kGrab)) == "grab" &&
+                  std::string(TransformGizmo::event_name(
+                      GizmoEventKind::kRelease)) == "release" &&
+                  std::string(TransformGizmo::event_name(
+                      GizmoEventKind::kDrag)) == "drag" &&
+                  std::string(TransformGizmo::event_name(
+                      static_cast<GizmoEventKind>(99))) == "unknown",
+              "gizmo: event names");
+        check(std::string(TransformGizmo::mode_name(GizmoMode::kTranslate)) ==
+                      "translate" &&
+                  std::string(TransformGizmo::mode_name(GizmoMode::kRotate)) ==
+                      "rotate" &&
+                  std::string(TransformGizmo::mode_name(GizmoMode::kScale)) ==
+                      "scale" &&
+                  std::string(TransformGizmo::mode_name(
+                      static_cast<GizmoMode>(99))) == "unknown",
+              "gizmo: mode names");
+        check(std::string(TransformGizmo::axis_name(GizmoAxis::kX)) == "x" &&
+                  std::string(TransformGizmo::axis_name(GizmoAxis::kY)) ==
+                      "y" &&
+                  std::string(TransformGizmo::axis_name(GizmoAxis::kZ)) ==
+                      "z" &&
+                  std::string(TransformGizmo::axis_name(
+                      GizmoAxis::kCentre)) == "centre" &&
+                  std::string(TransformGizmo::axis_name(
+                      GizmoAxis::kNone)) == "none" &&
+                  std::string(TransformGizmo::axis_name(
+                      static_cast<GizmoAxis>(99))) == "unknown",
+              "gizmo: axis names");
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

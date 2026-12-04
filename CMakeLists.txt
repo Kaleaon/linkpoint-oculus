@@ -40,6 +40,7 @@ add_library(lpoculus_core STATIC
     src/xr_rig.cpp
     src/xr_ui.cpp
     src/xr_pick.cpp
+    src/xr_gizmo.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -117,7 +118,10 @@ endif()
 # traffic, no text entry), and the M5 in-world object picking
 # (ray/sphere hit, hover + press / release / click / context /
 # deselect on the aim ray — no OpenXR calls, no grid traffic,
-# no sit / pay execution).
+# no sit / pay execution), and the M5 prim transform gizmo
+# (handle geometry, grab / drag / release, translate / rotate /
+# scale with snapping — no OpenXR calls, no grid traffic, no
+# object-update execution).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

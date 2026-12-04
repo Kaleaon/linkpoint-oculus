@@ -34,7 +34,7 @@ M1–M4 landed the shell; M5 is parity: the viewer features a flat Linkpoint use
 - [x] M5.1 object picking — touch / sit / pay (Dec 3, 2026): `ObjectPicker` (ray/sphere hit, hover + press / release / click / context / deselect, `update_no_ray` never invents a click) — `include/linkpoint_oculus/xr_pick.h` + `src/xr_pick.cpp`, harness 710 checks, 0 failures — see docs/M5-PICK.md. Sit / pay execution waits on the `lp_*` object-action surface in linkpoint-base (follow-up, not a blocker); the Filament leg drawing the highlight is Windows-gated.
 - [ ] M5.2 inventory in VR (browse / wear / rez) — base-gated: no `lp_*` inventory surface exists yet.
 - [ ] M5.3 avatar appearance / wearables — base-gated: no appearance surface exists yet.
-- [ ] M5.4 build / edit prims in VR — base-gated: no `lp_*` object-update surface exists yet.
+- [x] M5.4 build / edit prims in VR — logic half (Dec 3, 2026): prim transform gizmo math (`TransformGizmo`, world-axis handles + centre sphere, grab / drag / release, translate / rotate / scale with snapping) — `include/linkpoint_oculus/xr_gizmo.h` + `src/xr_gizmo.cpp`, harness 790 checks, 0 failures — see docs/M5-GIZMO.md. Applying the edited transform is base-gated: no `lp_*` object-update surface exists yet. The VR edit panel's contents are still Joe's call.
 - [ ] M5.5 search / directory + landmarks — base-gated: no `lp_*` search surface exists yet.
 - [ ] M5.6 voice chat transport — base/core question, carried from M4.
 - [ ] M5.7 media on a prim / MOAP — base-gated: no `lp_*` media surface exists yet.
