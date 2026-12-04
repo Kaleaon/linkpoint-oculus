@@ -75,6 +75,7 @@ add_library(lpoculus_core STATIC
     src/xr_voice_levels.cpp
     src/xr_mic.cpp
     src/xr_canned_phrases.cpp
+    src/xr_help_panel.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -318,7 +319,15 @@ endif()
 # switchable, the draft cap and the log's backwards-clock
 # refusal honoured — no OpenXR calls, no rendering, no grid
 # traffic; sending to the grid waits on the lp_* chat surface
-# in linkpoint-base).
+# in linkpoint-base), and the M10 in-VR help / controls
+# reference panel (a read-only panel on the M7.1 pattern
+# listing the Touch bindings the seams already implement —
+# left stick move, right stick snap / smooth turn from the
+# live M6 comfort settings, squeeze + trigger teleport,
+# trigger click / select, squeeze + trigger on an object for
+# the object menu — binding-row clicks are no-ops, Close
+# hides the panel — no OpenXR calls, no rendering, no grid
+# traffic).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

@@ -196,6 +196,7 @@
 #include "linkpoint_oculus/xr_voice_levels.h"
 #include "linkpoint_oculus/xr_mic.h"
 #include "linkpoint_oculus/xr_canned_phrases.h"
+#include "linkpoint_oculus/xr_help_panel.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -16116,6 +16117,297 @@ int main(int argc, char** argv) {
                   "phrases: negative target refused");
             check(panel.target() == PhraseTarget::kDraft,
                   "phrases: negative target leaves target alone");
+        }
+    }
+
+    // --- M10.4 in-VR help / controls reference panel ---------------------
+    {
+        check(std::string(HelpPanel::event_name(
+                  HelpPanelEventKind::kClosed)) == "closed",
+              "help: closed event name");
+        check(std::string(HelpPanel::event_name(
+                  static_cast<HelpPanelEventKind>(99))) == "unknown",
+              "help: invalid event name unknown");
+        check(std::string(HelpPanel::row_kind_name(
+                  HelpPanelRowKind::kBinding)) == "binding",
+              "help: binding row kind name");
+        check(std::string(HelpPanel::row_kind_name(
+                  HelpPanelRowKind::kClose)) == "close",
+              "help: close row kind name");
+        check(std::string(HelpPanel::row_kind_name(
+                  HelpPanelRowKind::kInvalid)) == "invalid",
+              "help: invalid row kind name");
+
+        // The binding table: five fixed bindings, in order.
+        check(help_binding_count() == 5, "help: table has 5");
+        check(std::string(help_binding_label(0)) ==
+                  "Left stick — Move (forward / strafe)",
+              "help: row 0 is left stick move");
+        check(std::string(help_binding_label(1)) ==
+                  "Right stick — Snap turn (45°)",
+              "help: row 1 is snap turn 45");
+        check(std::string(help_binding_label(2)) ==
+                  "Squeeze + trigger (aim at ground) — Teleport",
+              "help: row 2 is teleport");
+        check(std::string(help_binding_label(3)) ==
+                  "Trigger — Click / select",
+              "help: row 3 is trigger click");
+        check(std::string(help_binding_label(4)) ==
+                  "Squeeze + trigger (aim at object) — Object menu",
+              "help: row 4 is object menu");
+        check(help_binding_label(-1) == nullptr,
+              "help: -1 has no binding");
+        check(help_binding_label(5) == nullptr,
+              "help: 5 has no binding");
+
+        // The default panel: 0.9 m wide, six 0.1 m rows.
+        {
+            UiPanel def = default_help_panel(4);
+            check(def.id == 4, "help: default panel id");
+            check(def.center[0] == 1.5 && def.center[1] == 0.0 &&
+                      def.center[2] == 1.6,
+                  "help: default panel centre");
+            check(def.width_m == 0.9, "help: default panel width");
+            // Six rows at 0.1 m: compare against the product,
+            // not the decimal 0.6 — 6 * 0.1 does not round to
+            // the double for 0.6 (0.1 is not exact in binary),
+            // while 9 * 0.1 did land on 0.9's double.
+            check(def.height_m ==
+                      kHelpPanelRowCount * kHelpPanelRowHeightM,
+                  "help: default panel height");
+            check(def.orientation[3] == 1.0,
+                  "help: default panel faces +X");
+        }
+
+        // Rows, labels, and the row_at boundary convention —
+        // no comfort settings, so the turn row shows the
+        // default.
+        {
+            HelpPanel panel;
+            check(panel.is_valid(), "help: default panel valid");
+            check(panel.row_count() == 6, "help: row count 6");
+            check(panel.visible(), "help: default visible");
+            check(panel.comfort() == nullptr,
+                  "help: default panel has no comfort");
+            for (int row = 0; row < 5; ++row) {
+                check(panel.row_kind(row) ==
+                          HelpPanelRowKind::kBinding,
+                      "help: binding row kind");
+            }
+            check(panel.row_kind(5) == HelpPanelRowKind::kClose,
+                  "help: Close row kind");
+            check(panel.row_kind(6) == HelpPanelRowKind::kInvalid,
+                  "help: row 6 invalid");
+            check(panel.row_kind(-1) == HelpPanelRowKind::kInvalid,
+                  "help: row -1 invalid");
+            check(panel.row_label(0) ==
+                      "Left stick — Move (forward / strafe)",
+                  "help: row 0 label");
+            check(panel.row_label(1) ==
+                      "Right stick — Snap turn (45°)",
+                  "help: row 1 label default");
+            check(panel.row_label(2) ==
+                      "Squeeze + trigger (aim at ground) — Teleport",
+                  "help: row 2 label");
+            check(panel.row_label(3) == "Trigger — Click / select",
+                  "help: row 3 label");
+            check(panel.row_label(4) ==
+                      "Squeeze + trigger (aim at object) — Object menu",
+                  "help: row 4 label");
+            check(panel.row_label(5) == "Close",
+                  "help: Close row label");
+            check(panel.row_label(6).empty(),
+                  "help: row 6 label empty");
+            check(panel.row_label(-1).empty(),
+                  "help: row -1 label empty");
+            check(panel.row_at(1.0) == 0, "help: v 1.0 is row 0");
+            check(panel.row_at(0.0) == 5, "help: v 0.0 is row 5");
+            check(panel.row_at(0.5) == 3, "help: v 0.5 is row 3");
+            check(panel.row_at(0.9167) == 0, "help: row 0 centre");
+            check(panel.row_at(0.75) == 1, "help: row 1 centre");
+            check(panel.row_at(0.5833) == 2, "help: row 2 centre");
+            check(panel.row_at(0.4167) == 3, "help: row 3 centre");
+            check(panel.row_at(0.25) == 4, "help: row 4 centre");
+            check(panel.row_at(0.0833) == 5, "help: Close row centre");
+            // An exact decimal boundary belongs to the row
+            // below it (the +1e-9 epsilon): v = 1 - 1/6 is
+            // the row 0 / row 1 boundary, and lands in row 1.
+            check(panel.row_at(1.0 - 1.0 / 6.0) == 1,
+                  "help: boundary belongs to row below");
+            check(panel.row_at(-0.1) == -1, "help: v -0.1 no row");
+            check(panel.row_at(1.1) == -1, "help: v 1.1 no row");
+            check(panel.row_at(
+                      std::numeric_limits<double>::quiet_NaN()) == -1,
+                  "help: NaN v no row");
+            check(panel.summary_line() ==
+                      "Help: 5 controls (snap turn 45°)",
+                  "help: default summary line");
+        }
+
+        // The turn row follows the live comfort settings:
+        // the configured snap angle, or "Smooth turn".
+        {
+            ComfortSettings comfort;
+            HelpPanel panel(&comfort);
+            check(panel.is_valid(), "help: comfort panel valid");
+            check(panel.comfort() == &comfort,
+                  "help: comfort panel holds settings");
+            check(panel.row_label(1) ==
+                      "Right stick — Snap turn (45°)",
+                  "help: turn row default 45");
+            check(comfort.set_snap_turn_angle_deg(30.0),
+                  "help: set snap angle 30 runs");
+            check(panel.row_label(1) ==
+                      "Right stick — Snap turn (30°)",
+                  "help: turn row follows 30");
+            check(panel.summary_line() ==
+                      "Help: 5 controls (snap turn 30°)",
+                  "help: summary follows 30");
+            check(comfort.set_snap_turn_angle_deg(90.0),
+                  "help: set snap angle 90 runs");
+            check(panel.row_label(1) ==
+                      "Right stick — Snap turn (90°)",
+                  "help: turn row follows 90");
+            check(comfort.set_turn_mode(TurnMode::kSmooth),
+                  "help: set smooth turn runs");
+            check(panel.row_label(1) == "Right stick — Smooth turn",
+                  "help: turn row smooth");
+            check(panel.summary_line() ==
+                      "Help: 5 controls (smooth turn)",
+                  "help: summary smooth");
+            check(comfort.set_turn_mode(TurnMode::kSnap),
+                  "help: set snap turn runs");
+            check(panel.row_label(1) ==
+                      "Right stick — Snap turn (90°)",
+                  "help: turn row back to snap keeps 90");
+            // The other rows never move with the settings.
+            check(panel.row_label(0) ==
+                      "Left stick — Move (forward / strafe)",
+                  "help: move row untouched by settings");
+            check(panel.row_label(4) ==
+                      "Squeeze + trigger (aim at object) — Object menu",
+                  "help: menu row untouched by settings");
+        }
+
+        // Clicks: a binding row is a read-only no-op success
+        // with no event; Close hides the panel with kClosed.
+        {
+            HelpPanel panel;
+            check(panel.handle_click(0.5, 0.9167, 10.0),
+                  "help: binding click runs");
+            check(panel.events().empty(),
+                  "help: binding click no events");
+            check(panel.visible(),
+                  "help: binding click leaves panel open");
+            check(panel.handle_click(0.5, 0.0833, 11.0),
+                  "help: Close click runs");
+            check(panel.events().size() == 1,
+                  "help: Close click one event");
+            check(panel.events()[0].kind ==
+                      HelpPanelEventKind::kClosed,
+                  "help: Close click closed event");
+            check(panel.events()[0].at_s == 11.0,
+                  "help: Close event carries click time");
+            check(!panel.visible(), "help: Close hides panel");
+            check(!panel.handle_click(0.5, 0.9167, 12.0),
+                  "help: hidden panel click refused");
+            check(panel.last_error() == "help panel is hidden",
+                  "help: hidden panel error");
+            check(panel.events().empty(),
+                  "help: hidden click no events");
+            panel.set_visible(true);
+            check(panel.visible(), "help: set_visible reopens");
+            check(panel.handle_click(0.5, 0.9167, 13.0),
+                  "help: reopened click runs");
+        }
+
+        // Refusals: non-finite coordinates / time, v outside
+        // [0, 1] — the panel stays open and untouched.
+        {
+            HelpPanel panel;
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            check(!panel.handle_click(nan, 0.5, 10.0),
+                  "help: NaN u refused");
+            check(panel.last_error() ==
+                      "click coordinates must be finite",
+                  "help: NaN u error");
+            check(!panel.handle_click(0.5, nan, 10.0),
+                  "help: NaN v refused");
+            check(!panel.handle_click(0.5, 0.5, nan),
+                  "help: NaN time refused");
+            check(panel.last_error() == "time must be finite",
+                  "help: NaN time error");
+            check(!panel.handle_click(0.5, -0.1, 10.0),
+                  "help: v below panel refused");
+            check(panel.last_error() == "click is outside the panel",
+                  "help: v below error");
+            check(!panel.handle_click(0.5, 1.1, 10.0),
+                  "help: v above panel refused");
+            check(panel.visible(), "help: refusals leave panel open");
+            check(panel.events().empty(),
+                  "help: refusals no events");
+        }
+
+        // handle_ui_event: only a click on this panel's id
+        // runs; anything else is ignored, never an error.
+        {
+            UiPanel custom = default_help_panel(7);
+            HelpPanel panel(nullptr, custom);
+            UiEvent click;
+            click.kind = UiEventKind::kClick;
+            click.panel_id = 7;
+            click.u = 0.5;
+            click.v = 0.0833;
+            check(panel.handle_ui_event(click, 20.0),
+                  "help: ui click on Close runs");
+            check(!panel.visible(), "help: ui click hides panel");
+            check(panel.events().size() == 1,
+                  "help: ui click one event");
+            UiEvent wrong_id = click;
+            wrong_id.panel_id = 8;
+            check(!panel.handle_ui_event(wrong_id, 21.0),
+                  "help: ui click wrong id ignored");
+            UiEvent hover;
+            hover.kind = UiEventKind::kHoverEnter;
+            hover.panel_id = 7;
+            hover.u = 0.5;
+            hover.v = 0.5;
+            check(!panel.handle_ui_event(hover, 22.0),
+                  "help: ui hover ignored");
+            UiEvent binding_click;
+            binding_click.kind = UiEventKind::kClick;
+            binding_click.panel_id = 7;
+            binding_click.u = 0.5;
+            binding_click.v = 0.9167;
+            panel.set_visible(true);
+            check(panel.handle_ui_event(binding_click, 23.0),
+                  "help: ui binding click runs");
+            check(panel.events().empty(),
+                  "help: ui binding click no events");
+            check(panel.visible(),
+                  "help: ui binding click leaves panel open");
+        }
+
+        // An invalid panel (bad geometry) refuses every
+        // click and reports itself.
+        {
+            UiPanel bad;
+            HelpPanel panel(nullptr, bad);
+            check(!panel.is_valid(), "help: bad panel invalid");
+            check(panel.row_count() == 0,
+                  "help: invalid panel row count 0");
+            check(panel.row_kind(0) == HelpPanelRowKind::kInvalid,
+                  "help: invalid panel row kind");
+            check(panel.row_at(0.5) == -1,
+                  "help: invalid panel row_at -1");
+            check(panel.row_label(0).empty(),
+                  "help: invalid panel label empty");
+            check(!panel.handle_click(0.5, 0.9167, 10.0),
+                  "help: invalid panel click refused");
+            check(panel.last_error() == "invalid help panel",
+                  "help: invalid panel error");
+            check(panel.summary_line() == "help panel: invalid",
+                  "help: invalid panel summary line");
         }
     }
 

@@ -41,11 +41,19 @@ on linkpoint-base.
   the target switchable — see docs/M10-CANNED-PHRASES.md.
   Sending to the grid waits on the `lp_*` chat surface.
   The Filament leg drawing the panel is Windows-gated.
-- [ ] **M10.4 in-VR help / controls reference panel** — a
-  read-only panel on the M7.1 pattern listing the Touch
-  bindings (stick move, snap turn, squeeze + trigger
-  teleport, trigger click, grip context) so a new wearer can
-  learn the controls without leaving the headset.
+- [x] **M10.4 in-VR help / controls reference panel** (Dec 4, 2026):
+  `HelpPanel` — a read-only panel on the M7.1 pattern
+  listing the Touch bindings the seams already implement
+  (left stick move, right stick snap / smooth turn from the
+  live M6 comfort settings, squeeze + trigger teleport,
+  trigger click / select, squeeze + trigger on an object
+  for the object menu), binding-row clicks as no-ops, Close
+  hiding the panel — see docs/M10-HELP.md. Pure shell
+  presentation; the Filament leg drawing the panel is
+  Windows-gated. Open wiring question carried in the doc:
+  squeeze + trigger is both the teleport gesture (M3) and
+  the object-context gesture (M5.1), and the app routing
+  must decide by aim target.
 - [ ] **M10.5 chat log search / filter** — filter the M4 chat
   log by text (case-insensitive substring over sender + text,
   newest first, the unread badge unaffected by the filter),
