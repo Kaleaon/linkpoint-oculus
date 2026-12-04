@@ -32,9 +32,10 @@
 //     draws what it returns; the panel (xr_nametag_panel.h) is
 //     what changes the options from inside the headset.
 // Nothing here calls OpenXR, nothing renders, and nothing talks
-// to the grid. Persistence is a follow-up (the M6.2
-// ComfortSettingsStore pattern) — this module is the in-memory
-// options only. All of it is UNVERIFIED-ON-WINDOWS /
+// to the grid. Persistence lives in xr_nametag_store.h
+// (NameTagOptionsStore, M11.2, on the M6.2 store pattern) —
+// this module is the in-memory options only. All of it is
+// UNVERIFIED-ON-WINDOWS /
 // UNVERIFIED-ON-HEADSET until a Windows + Rift run proves it
 // against a real user.
 #pragma once

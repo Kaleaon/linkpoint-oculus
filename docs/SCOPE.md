@@ -103,7 +103,7 @@ M9 is complete. M10 is the polish pass on the interactions themselves: the follo
 M10 is complete. M11 is the queue of follow-ups the earlier queues explicitly deferred: the wiring between pieces that already exist, and the persistence the polish pass named but did not land. Full queue in docs/M11-DEFERRED.md.
 
 - [x] M11.1 input routing — squeeze+trigger disambiguation by aim target (Dec 4, 2026): `SqueezeTriggerRouter` (one decision per gesture — object -> menu, UI panel -> click, empty -> teleport — target latched at the squeeze press) — `include/linkpoint_oculus/xr_router.h` + `src/xr_router.cpp`, harness 5690 checks, 0 failures (73 new) — see docs/M11-INPUT-ROUTING.md. Answers the open wiring question carried in docs/M10-HELP.md. Pure shell routing on state the seams already produce; the Filament leg feeding the real aim ray is Windows-gated; sit / pay execution behind the menu stays base-gated.
-- [ ] M11.2 name-tag options persistence (M6.2 store pattern, M10.7 follow-up).
+- [x] M11.2 name-tag options persistence (Dec 4, 2026): `NameTagOptionsStore` (nametag_options.txt on the M6.2 store pattern — three key=value lines, malformed lines ignored, setters gate every value, write-through on success) — `include/linkpoint_oculus/xr_nametag_store.h` + `src/xr_nametag_store.cpp`, harness 5723 checks, 0 failures (33 new) — see docs/M11-NAMETAG-PERSISTENCE.md. Pure shell preferences; the panel / mirror-window leg binding the store is Windows-gated.
 - [ ] M11.3 play-time session wiring (M8.6 follow-up: store -> clock at start, elapsed -> store at stop).
 - [ ] M11.4 chat panel search row + keyboard wiring (M10.5 follow-up).
 - [ ] M11.5 panel manager (one open panel at a time).

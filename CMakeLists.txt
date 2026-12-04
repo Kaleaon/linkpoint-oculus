@@ -80,6 +80,7 @@ add_library(lpoculus_core STATIC
     src/xr_session_summary.cpp
     src/xr_nametag.cpp
     src/xr_nametag_panel.cpp
+    src/xr_nametag_store.cpp
     src/xr_router.cpp
     src/xr_social.cpp
     src/xr_chat.cpp

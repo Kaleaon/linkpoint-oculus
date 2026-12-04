@@ -28,12 +28,13 @@ on linkpoint-base.
   it names are executed by the subsystems that already own
   them. The Filament leg feeding the real aim ray is
   Windows-gated.
-- [ ] **M11.2 name-tag options persistence**: the M10.7
-  options saved across runs on the M6.2 store pattern
-  (`nametag_options.txt`, exact `key=value` lines,
+- [x] **M11.2 name-tag options persistence** (Dec 4, 2026):
+  the M10.7 options saved across runs on the M6.2 store
+  pattern (`nametag_options.txt`, exact `key=value` lines,
   malformed lines ignored, missing file means defaults,
-  setters gate every value, write-through on success).
-  Pure shell preferences, no `lp_*` surface involved.
+  setters gate every value, write-through on success) —
+  see docs/M11-NAMETAG-PERSISTENCE.md. Pure shell
+  preferences, no `lp_*` surface involved.
 - [ ] **M11.3 play-time session wiring**: the M8.6
   follow-up — a session object that loads the persisted
   total from the store at start, runs the clock, and writes

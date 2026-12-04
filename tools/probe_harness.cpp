@@ -219,6 +219,7 @@
 #include "linkpoint_oculus/xr_session_summary.h"
 #include "linkpoint_oculus/xr_nametag.h"
 #include "linkpoint_oculus/xr_nametag_panel.h"
+#include "linkpoint_oculus/xr_nametag_store.h"
 #include "linkpoint_oculus/xr_router.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
@@ -17903,6 +17904,169 @@ int main(int argc, char** argv) {
                       RouteDecision::kNone,
                   "router: two hands right release silent");
         }
+    }
+
+    // --- M11.2 name-tag options persistence ------------------------
+    // Save / load the name-tag options (M6.2 store pattern):
+    // missing file means defaults, malformed lines are ignored,
+    // setters are the gate for every value in the file, and a
+    // successful setter writes through immediately.
+    {
+        const std::filesystem::path nametag_tmp =
+            unique_harness_dir("lpoculus_nametag_harness");
+        std::filesystem::remove_all(nametag_tmp);
+        std::filesystem::create_directories(nametag_tmp);
+        const std::string nametag_file =
+            (nametag_tmp / "nametag_options.txt").string();
+
+        // Default path.
+        check(!NameTagOptionsStore::default_nametag_options_path()
+                   .empty(),
+              "nametag-store: default path set");
+        check(NameTagOptionsStore::default_nametag_options_path()
+                      .find("nametag_options.txt") != std::string::npos,
+              "nametag-store: default path named");
+
+        // Missing file starts on the defaults; saving writes the
+        // three lines in the fixed order.
+        {
+            NameTagOptionsStore store(nametag_file);
+            check(store.options().is_default(),
+                  "nametag-store: missing file starts on defaults");
+            check(store.file_path() == nametag_file,
+                  "nametag-store: file path kept");
+            check(store.save(), "nametag-store: save of defaults succeeds");
+            check(std::filesystem::exists(nametag_file),
+                  "nametag-store: save creates the file");
+            std::ifstream in(nametag_file);
+            std::vector<std::string> lines;
+            std::string line;
+            while (std::getline(in, line)) lines.push_back(line);
+            check(lines.size() == 3, "nametag-store: file holds three lines");
+            if (lines.size() == 3) {
+                check(lines[0] == "show_tags=1",
+                      "nametag-store: line 1 is show tags");
+                check(lines[1] == "max_distance_m=32",
+                      "nametag-store: line 2 is the distance");
+                check(lines[2] == "speaking_highlight=1",
+                      "nametag-store: line 3 is the highlight");
+            }
+        }
+
+        // Round-trip: every option changed, reloaded store reads
+        // back exactly what was set — the double bit for bit.
+        {
+            NameTagOptionsStore store(nametag_file);
+            check(store.set_show_tags(false),
+                  "nametag-store: hide tags set through the store");
+            check(store.set_max_distance_m(16.5),
+                  "nametag-store: 16.5 m set through the store");
+            check(store.set_speaking_highlight(false),
+                  "nametag-store: highlight off set through the store");
+            check(!store.options().is_default(),
+                  "nametag-store: changed options are not default");
+        }
+        {
+            NameTagOptionsStore reloaded(nametag_file);
+            const NameTagOptionsValues& v = reloaded.options().values();
+            check(!v.show_tags, "nametag-store: hidden tags survive reload");
+            check(v.max_distance_m == 16.5,
+                  "nametag-store: distance survives reload");
+            check(!v.speaking_highlight,
+                  "nametag-store: highlight off survives reload");
+        }
+
+        // Write-through: the file already holds the new value
+        // after each setter, before any explicit save().
+        {
+            NameTagOptionsStore store(nametag_file);
+            store.set_max_distance_m(24.25);
+            std::ifstream in(nametag_file);
+            std::string content((std::istreambuf_iterator<char>(in)),
+                                std::istreambuf_iterator<char>());
+            check(content.find("max_distance_m=24.25") !=
+                      std::string::npos,
+                  "nametag-store: setter writes through to the file");
+        }
+
+        // A refused setter leaves the options untouched and
+        // does not rewrite the file.
+        {
+            std::ifstream before_in(nametag_file);
+            std::string before((std::istreambuf_iterator<char>(before_in)),
+                               std::istreambuf_iterator<char>());
+            NameTagOptionsStore store(nametag_file);
+            check(!store.set_max_distance_m(0.0),
+                  "nametag-store: 0 m refused by the store");
+            check(!store.set_max_distance_m(1001.0),
+                  "nametag-store: 1001 m refused by the store");
+            check(store.options().values().max_distance_m == 24.25,
+                  "nametag-store: refusals leave the options alone");
+            std::ifstream after_in(nametag_file);
+            std::string after((std::istreambuf_iterator<char>(after_in)),
+                              std::istreambuf_iterator<char>());
+            check(before == after,
+                  "nametag-store: refusals leave the file alone");
+        }
+
+        // Malformed lines are ignored, valid lines still apply,
+        // and a later invalid duplicate never clobbers the
+        // earlier valid one.
+        {
+            std::ofstream junk(nametag_file, std::ios::trunc);
+            junk << "garbage-line-without-equals\n";
+            junk << "show_tags=yes\n";
+            junk << "show_tags=0\n";
+            junk << "max_distance_m=0\n";      // out of range
+            junk << "max_distance_m=20\n";     // valid, wins
+            junk << "max_distance_m=1001\n";   // refused, keeps 20
+            junk << "speaking_highlight=maybe\n";
+            junk << "speaking_highlight=0\n";
+            junk << "max_distance_m=abc\n";
+            junk << "max_distance_m=12.5junk\n";
+            junk << "max_distance_m=nan\n";
+            junk << "unknown_key=1\n";
+            junk << "=x\n";
+            junk << "show_tags=\n";
+            junk.close();
+            NameTagOptionsStore reloaded(nametag_file);
+            const NameTagOptionsValues& v = reloaded.options().values();
+            check(!v.show_tags,
+                  "nametag-store: junk file keeps the valid show tags");
+            check(v.max_distance_m == 20.0,
+                  "nametag-store: junk file keeps the valid distance");
+            check(!v.speaking_highlight,
+                  "nametag-store: junk file keeps the valid highlight");
+        }
+
+        // Reset restores the defaults and persists them.
+        {
+            NameTagOptionsStore store(nametag_file);
+            check(!store.options().is_default(),
+                  "nametag-store: non-default before reset");
+            store.reset();
+            check(store.options().is_default(),
+                  "nametag-store: reset restores the defaults");
+            NameTagOptionsStore reloaded(nametag_file);
+            check(reloaded.options().is_default(),
+                  "nametag-store: reset persists the defaults");
+        }
+
+        // In-memory only: setters still work, nothing is written.
+        {
+            NameTagOptionsStore store;
+            check(store.file_path().empty(),
+                  "nametag-store: in-memory store has no path");
+            check(store.set_show_tags(false),
+                  "nametag-store: in-memory setter works");
+            check(store.set_max_distance_m(10.0),
+                  "nametag-store: in-memory distance works");
+            check(!store.save(),
+                  "nametag-store: in-memory save reports nothing written");
+            check(store.options().values().max_distance_m == 10.0,
+                  "nametag-store: in-memory values still mutate");
+        }
+        std::filesystem::remove_all(nametag_tmp);
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
