@@ -86,6 +86,18 @@ M8 is complete. M9 is the communication pass: the pieces M4 (social + chat), M6 
 - [x] M9.6 chat scope selector (Dec 4, 2026): `ChatScopeSelector` (nearby / whisper / shout on the M7.1 pattern — the scope the next message goes to, the whisper target from the roster in ground-plane nearest order, `ready_to_send()` false for Whisper with no listed target, the target surviving a leave) — `include/linkpoint_oculus/xr_chat_scope.h` + `src/xr_chat_scope.cpp`, harness 4556 checks, 0 failures (173 new) — see docs/M9-CHAT-SCOPE.md. Logic half only; sending with a scope waits on the `lp_*` chat surface. The Filament leg drawing the panel is Windows-gated.
 - [x] M9.7 voice level meter (Dec 4, 2026): `VoiceLevelMeter` (the roster's speaking levels as a readout — who is loud, who is quiet, a per-avatar level bar, the wearer's own mic level — loudest first, ties by name, muted avatars show no level, the local level live for 2 s) — `include/linkpoint_oculus/xr_voice_levels.h` + `src/xr_voice_levels.cpp`, harness 4704 checks, 0 failures (148 new) — see docs/M9-VOICE-LEVELS.md. Display logic only; the levels themselves wait on the `lp_*` voice surface. The Filament leg drawing the meter is Windows-gated. **The M9 queue is now complete.**
 
+## In scope for M10 (in-VR interaction polish)
+
+M9 is complete. M10 is the polish pass on the interactions themselves: the follow-ups the earlier queues explicitly deferred, and the small pieces that make the headset usable for a whole session without reaching for the desktop. Full queue in docs/M10-POLISH.md.
+
+- [x] M10.1 gesture picker panel (Dec 4, 2026): `GesturePickerPanel` (the M9.4 GesturePlayer as rows on the M7.1 panel pattern — one row per gesture, Stop, Close — click to start / stop a gesture from inside the headset) — `include/linkpoint_oculus/xr_gesture_picker.h` + `src/xr_gesture_picker.cpp`, harness 4845 checks, 0 failures (141 new) — see docs/M10-GESTURE-PICKER.md. Pure shell presentation on the M9.4 player; sending a gesture to the grid waits on the `lp_*` animation surface. The Filament leg drawing the panel is Windows-gated.
+- [ ] M10.2 push-to-talk / mic mute — the local half of voice chat (mic mute toggle + push-to-talk hold, mute wins over hold). No audio capture; transport stays a base/core question (M5.6).
+- [ ] M10.3 canned chat phrases — quick replies on the M7.1 panel pattern feeding the M6 keyboard draft / M4 log local echo; sending to the grid waits on the `lp_*` chat surface.
+- [ ] M10.4 in-VR help / controls reference panel — a read-only panel listing the Touch bindings.
+- [ ] M10.5 chat log search / filter — filter the M4 chat log by text, logic half only.
+- [ ] M10.6 session summary — end-of-session stats from the subsystems that already exist (M8.6 play time, M4 messages, M9.4 gestures, M8.4 teleports), one block for the mirror window at logout.
+- [ ] M10.7 name-tag display options — shell preferences on the M4 roster (show / hide name tags, distance cutoff, speaking highlight), wired to the M7.1 settings panel.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

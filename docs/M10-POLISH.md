@@ -1,0 +1,74 @@
+# M10 in-VR interaction polish (Dec 4, 2026)
+
+M1–M4 landed the shell, M5 landed viewer-feature parity,
+M6 landed comfort, settings, and session polish, M7 landed
+session continuity and integration, M8 landed in-VR
+awareness and navigation, M9 landed in-VR communication.
+M10 is the polish pass on the interactions themselves: the
+follow-ups the earlier queues explicitly deferred, and the
+small pieces that make the headset usable for a whole
+session without reaching for the desktop. Each item follows
+the same split as M1–M9 — the harness-provable logic half
+lands here first, the Filament / Win32 leg and any `lp_*`
+core surface follow when their gates clear. The shell never
+reimplements protocol: anything that needs the grid waits
+on linkpoint-base.
+
+## Queue (in order)
+
+- [x] **M10.1 gesture picker panel** (Dec 4, 2026):
+  `GesturePickerPanel` — the M9.4 GesturePlayer as rows on
+  the M7.1 panel pattern (one row per gesture, Stop, Close),
+  so the wearer can pick an emote from inside the headset —
+  see docs/M10-GESTURE-PICKER.md. Pure shell presentation on
+  the M9.4 player; sending a gesture to the grid waits on the
+  `lp_*` animation surface. The Filament leg drawing the
+  panel is Windows-gated.
+- [ ] **M10.2 push-to-talk / mic mute** — the local half of
+  voice chat: a mic mute toggle and a push-to-talk hold state
+  (mute wins over hold, the state survives a session drop),
+  as the shell state the M5.6 transport will read once it
+  exists. No audio capture here; transport stays a base/core
+  question.
+- [ ] **M10.3 canned chat phrases** — quick replies on the
+  M7.1 panel pattern ("Hello!", "Follow me", "Thank you",
+  "BRB", …) that drop the phrase into the M6 keyboard draft
+  or straight into the M4 log as a local echo; sending to the
+  grid waits on the `lp_*` chat surface.
+- [ ] **M10.4 in-VR help / controls reference panel** — a
+  read-only panel on the M7.1 pattern listing the Touch
+  bindings (stick move, snap turn, squeeze + trigger
+  teleport, trigger click, grip context) so a new wearer can
+  learn the controls without leaving the headset.
+- [ ] **M10.5 chat log search / filter** — filter the M4 chat
+  log by text (case-insensitive substring over sender + text,
+  newest first, the unread badge unaffected by the filter),
+  logic half only.
+- [ ] **M10.6 session summary** — end-of-session stats
+  assembled from the subsystems that already exist (play
+  time from M8.6, messages sent / received from M4, gestures
+  played from M9.4, teleports from M8.4), one block for the
+  mirror window at logout.
+- [ ] **M10.7 name-tag display options** — shell preferences
+  on the M4 roster (show / hide name tags, the distance
+  cutoff, the speaking highlight), wired to the M7.1
+  settings panel the way the M6 comfort settings are.
+
+## Not in M10
+
+- Anything SteamVR-specific; Quest standalone (different
+  model, different repo if Joe ever wants it — see
+  SCOPE.md).
+- The M2 Filament seam and the real `xr*` action reads stay
+  Windows-gated wherever they sit; the M1 first Windows
+  build and first run against a real `linkpoint_base.dll`
+  stay Joe/hardware-gated.
+- M5.6 voice chat transport stays a base/core question —
+  it is not in M10 either; it moves when the core does.
+
+## Labels
+
+Everything in this queue is UNVERIFIED-ON-WINDOWS /
+UNVERIFIED-ON-HEADSET until a Windows + Rift run proves it,
+and UNVERIFIED-AGAINST-REAL-DLL until proven against live
+grid data.

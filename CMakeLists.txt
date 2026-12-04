@@ -69,6 +69,7 @@ add_library(lpoculus_core STATIC
     src/xr_avatar_details.cpp
     src/xr_mute_panel.cpp
     src/xr_gesture.cpp
+    src/xr_gesture_picker.cpp
     src/xr_typing.cpp
     src/xr_chat_scope.cpp
     src/xr_voice_levels.cpp
@@ -296,7 +297,13 @@ endif()
 # speaking levels as a readout — who is loud, who is quiet, a
 # per-avatar level bar, the wearer's own mic level — no OpenXR
 # calls, no rendering, no grid traffic; the levels themselves
-# wait on the lp_* voice surface in linkpoint-base).
+# wait on the lp_* voice surface in linkpoint-base), and the
+# M10 gesture picker panel (the M9.4 gesture player as rows on
+# the M7.1 panel pattern — one row per gesture, Stop, Close,
+# click to start / stop a gesture from inside the headset — no
+# OpenXR calls, no rendering, no grid traffic; sending a
+# gesture to the grid waits on the lp_* animation surface in
+# linkpoint-base).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

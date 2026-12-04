@@ -181,6 +181,7 @@
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_mute_panel.h"
 #include "linkpoint_oculus/xr_gesture.h"
+#include "linkpoint_oculus/xr_gesture_picker.h"
 #include "linkpoint_oculus/xr_typing.h"
 #include "linkpoint_oculus/xr_chat_scope.h"
 #include "linkpoint_oculus/xr_voice_levels.h"
@@ -14924,6 +14925,429 @@ int main(int argc, char** argv) {
                   "levels: narrow Bo bar");
             check(narrow_lines[2] == "Cy [----] 0.10",
                   "levels: narrow Cy bar");
+        }
+    }
+
+    // --- M10.1 gesture picker panel ------------------------------------
+    {
+        // Names.
+        check(std::string(GesturePickerPanel::event_name(
+                  GesturePickerEventKind::kGestureStarted)) ==
+                  "gesture-started",
+              "picker: started name");
+        check(std::string(GesturePickerPanel::event_name(
+                  GesturePickerEventKind::kGestureStopped)) ==
+                  "gesture-stopped",
+              "picker: stopped name");
+        check(std::string(GesturePickerPanel::event_name(
+                  GesturePickerEventKind::kGestureFinished)) ==
+                  "gesture-finished",
+              "picker: finished name");
+        check(std::string(GesturePickerPanel::event_name(
+                  GesturePickerEventKind::kClosed)) == "closed",
+              "picker: closed name");
+        check(std::string(GesturePickerPanel::event_name(
+                  static_cast<GesturePickerEventKind>(99))) == "unknown",
+              "picker: unknown event name");
+        check(std::string(GesturePickerPanel::row_kind_name(
+                  GesturePickerRowKind::kGesture)) == "gesture",
+              "picker: gesture row kind name");
+        check(std::string(GesturePickerPanel::row_kind_name(
+                  GesturePickerRowKind::kStop)) == "stop",
+              "picker: stop row kind name");
+        check(std::string(GesturePickerPanel::row_kind_name(
+                  GesturePickerRowKind::kClose)) == "close",
+              "picker: close row kind name");
+        check(std::string(GesturePickerPanel::row_kind_name(
+                  GesturePickerRowKind::kInvalid)) == "invalid",
+              "picker: invalid row kind name");
+
+        // Default panel geometry: the same reach and height as
+        // the settings, teleport, and friends panels.
+        {
+            UiPanel def = default_gesture_picker_panel(7);
+            check(def.id == 7, "picker: default id");
+            check(near3(def.center, 1.5, 0.0, 1.6),
+                  "picker: default centre");
+            check(near(def.width_m, 0.9), "picker: default width");
+            check(near(def.height_m, 1.0), "picker: default height");
+            check(valid_ui_panel(def), "picker: default panel valid");
+        }
+
+        // An invalid panel refuses everything and reads as
+        // nothing.
+        {
+            GesturePickerPanel null_player(nullptr);
+            check(!null_player.is_valid(), "picker: null player invalid");
+            check(null_player.row_count() == 0,
+                  "picker: null player row count 0");
+            check(null_player.row_kind(0) ==
+                      GesturePickerRowKind::kInvalid,
+                  "picker: null player row kind invalid");
+            check(null_player.row_at(0.5) == -1,
+                  "picker: null player row_at -1");
+            check(null_player.row_label(0).empty(),
+                  "picker: null player row label empty");
+            check(!null_player.handle_click(0.5, 0.95, 0.0),
+                  "picker: null player click refused");
+            check(null_player.last_error() ==
+                      "invalid gesture picker panel",
+                  "picker: null player click error");
+            check(!null_player.tick(0.0),
+                  "picker: null player tick refused");
+            check(null_player.current_kind() == GestureKind::kInvalid,
+                  "picker: null player current invalid");
+            check(!null_player.is_playing(),
+                  "picker: null player not playing");
+            check(null_player.summary_line(0.0) ==
+                      "gesture panel: invalid",
+                  "picker: null player summary");
+            GesturePlayer player;
+            UiPanel bad;
+            bad.id = 0;
+            bad.height_m = 0.0;
+            GesturePickerPanel bad_panel(&player, bad);
+            check(!bad_panel.is_valid(), "picker: bad panel invalid");
+            check(!bad_panel.handle_click(0.5, 0.95, 0.0),
+                  "picker: bad panel click refused");
+        }
+
+        // Rows: eight gestures, then Stop, then Close.
+        {
+            GesturePlayer player;
+            GesturePickerPanel panel(&player);
+            check(panel.is_valid(), "picker: valid");
+            check(panel.row_count() == 10, "picker: row count 10");
+            for (int row = 0; row < 8; ++row) {
+                check(panel.row_kind(row) ==
+                          GesturePickerRowKind::kGesture,
+                      "picker: gesture row kind");
+            }
+            check(panel.row_kind(8) == GesturePickerRowKind::kStop,
+                  "picker: stop row kind");
+            check(panel.row_kind(9) == GesturePickerRowKind::kClose,
+                  "picker: close row kind");
+            check(panel.row_kind(10) == GesturePickerRowKind::kInvalid,
+                  "picker: row 10 invalid");
+            check(panel.row_kind(-1) == GesturePickerRowKind::kInvalid,
+                  "picker: row -1 invalid");
+            check(GesturePickerPanel::gesture_for_row(0) ==
+                      GestureKind::kWave,
+                  "picker: row 0 is wave");
+            check(GesturePickerPanel::gesture_for_row(2) ==
+                      GestureKind::kPoint,
+                  "picker: row 2 is point");
+            check(GesturePickerPanel::gesture_for_row(7) ==
+                      GestureKind::kDance,
+                  "picker: row 7 is dance");
+            check(GesturePickerPanel::gesture_for_row(8) ==
+                      GestureKind::kInvalid,
+                  "picker: row 8 no gesture");
+            check(GesturePickerPanel::gesture_for_row(-1) ==
+                      GestureKind::kInvalid,
+                  "picker: row -1 no gesture");
+        }
+
+        // row_at: boundaries belong to the row below, with the
+        // +1e-9 epsilon on exact decimal boundaries.
+        {
+            GesturePlayer player;
+            GesturePickerPanel panel(&player);
+            check(panel.row_at(0.95) == 0, "picker: v 0.95 row 0");
+            check(panel.row_at(0.85) == 1, "picker: v 0.85 row 1");
+            check(panel.row_at(0.8) == 2, "picker: v 0.8 row 2");
+            check(panel.row_at(0.15) == 8, "picker: v 0.15 row 8");
+            check(panel.row_at(0.05) == 9, "picker: v 0.05 row 9");
+            check(panel.row_at(1.0) == 0, "picker: v 1.0 row 0");
+            check(panel.row_at(0.0) == 9, "picker: v 0.0 row 9");
+            check(panel.row_at(-0.1) == -1, "picker: v -0.1 refused");
+            check(panel.row_at(1.1) == -1, "picker: v 1.1 refused");
+            check(panel.row_at(
+                      std::numeric_limits<double>::quiet_NaN()) == -1,
+                  "picker: v NaN refused");
+        }
+
+        // Row labels: capitalised names with the looping flag
+        // or default duration, " [playing]" on the current
+        // gesture, Stop and Close.
+        {
+            GesturePlayer player;
+            GesturePickerPanel panel(&player);
+            check(panel.row_label(0) == "Wave (looping)",
+                  "picker: wave label");
+            check(panel.row_label(1) == "Nod (1.5 s)",
+                  "picker: nod label");
+            check(panel.row_label(2) == "Point (looping)",
+                  "picker: point label");
+            check(panel.row_label(3) == "Shrug (1.2 s)",
+                  "picker: shrug label");
+            check(panel.row_label(4) == "Bow (2.0 s)",
+                  "picker: bow label");
+            check(panel.row_label(5) == "Clap (looping)",
+                  "picker: clap label");
+            check(panel.row_label(6) == "Laugh (2.5 s)",
+                  "picker: laugh label");
+            check(panel.row_label(7) == "Dance (looping)",
+                  "picker: dance label");
+            check(panel.row_label(8) == "Stop gesture",
+                  "picker: stop label");
+            check(panel.row_label(9) == "Close",
+                  "picker: close label");
+            check(panel.row_label(10).empty(),
+                  "picker: row 10 label empty");
+            check(panel.row_label(-1).empty(),
+                  "picker: row -1 label empty");
+            check(panel.handle_click(0.5, 0.95, 0.0),
+                  "picker: wave click runs");
+            check(panel.row_label(0) == "Wave (looping) [playing]",
+                  "picker: playing wave label");
+            check(panel.row_label(1) == "Nod (1.5 s)",
+                  "picker: idle nod label unchanged");
+        }
+
+        // Clicks: start, replace, stop, the idle-Stop no-op,
+        // close, and the hidden-panel refusal.
+        {
+            GesturePlayer player;
+            GesturePickerPanel panel(&player);
+            check(panel.handle_click(0.5, 0.95, 0.0),
+                  "picker: start wave runs");
+            check(player.is_playing() &&
+                      player.current_kind() == GestureKind::kWave,
+                  "picker: wave playing");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          GesturePickerEventKind::kGestureStarted &&
+                      panel.events()[0].gesture == GestureKind::kWave &&
+                      near(panel.events()[0].at_s, 0.0),
+                  "picker: wave start event");
+            check(panel.summary_line(0.0) ==
+                      "Gesture: wave (looping, 0.0 s)",
+                  "picker: wave summary");
+            // Starting a second gesture stops the first one
+            // first, inside the player.
+            check(panel.handle_click(0.5, 0.85, 1.0),
+                  "picker: start nod runs");
+            check(player.current_kind() == GestureKind::kNod,
+                  "picker: nod replaces wave");
+            check(player.events().size() == 2 &&
+                      player.events()[0].kind ==
+                          GestureEventKind::kStopped &&
+                      player.events()[0].gesture == GestureKind::kWave &&
+                      player.events()[1].kind ==
+                          GestureEventKind::kStarted &&
+                      player.events()[1].gesture == GestureKind::kNod,
+                  "picker: replace stops wave first");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          GesturePickerEventKind::kGestureStarted &&
+                      panel.events()[0].gesture == GestureKind::kNod,
+                  "picker: nod start event only");
+            // Stop stops the playing gesture.
+            check(panel.handle_click(0.5, 0.15, 2.0),
+                  "picker: stop click runs");
+            check(!player.is_playing(), "picker: stopped idle");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          GesturePickerEventKind::kGestureStopped &&
+                      panel.events()[0].gesture == GestureKind::kNod &&
+                      near(panel.events()[0].at_s, 2.0),
+                  "picker: stop event");
+            // Stop while idle is a no-op success with no event.
+            check(panel.handle_click(0.5, 0.15, 2.5),
+                  "picker: idle stop runs");
+            check(panel.events().empty(),
+                  "picker: idle stop no event");
+            check(!player.is_playing(), "picker: idle stop stays idle");
+            check(panel.summary_line(2.5) == "Gesture: none",
+                  "picker: idle summary");
+            // Close carries the gesture that was playing.
+            check(panel.handle_click(0.5, 0.25, 3.0),
+                  "picker: start dance runs");
+            check(panel.handle_click(0.5, 0.05, 4.0),
+                  "picker: close click runs");
+            check(!panel.visible(), "picker: closed hidden");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          GesturePickerEventKind::kClosed &&
+                      panel.events()[0].gesture == GestureKind::kDance &&
+                      near(panel.events()[0].at_s, 4.0),
+                  "picker: close event carries dance");
+            check(player.is_playing(),
+                  "picker: close does not stop the gesture");
+            // A hidden panel refuses clicks.
+            check(!panel.handle_click(0.5, 0.95, 5.0),
+                  "picker: hidden click refused");
+            check(panel.last_error() ==
+                      "gesture picker panel is hidden",
+                  "picker: hidden click error");
+            check(player.current_kind() == GestureKind::kDance,
+                  "picker: hidden click leaves gesture alone");
+            panel.set_visible(true);
+            check(panel.handle_click(0.5, 0.95, 5.0),
+                  "picker: re-shown click runs");
+            check(player.current_kind() == GestureKind::kWave,
+                  "picker: re-shown click starts wave");
+        }
+
+        // Refusals: a backwards clock and non-finite inputs
+        // leave the gesture untouched.
+        {
+            GesturePlayer player;
+            GesturePickerPanel panel(&player);
+            check(panel.handle_click(0.5, 0.95, 5.0),
+                  "picker: refusal wave starts");
+            check(!panel.handle_click(0.5, 0.85, 4.0),
+                  "picker: backwards click refused");
+            check(panel.last_error() == "clock moved backwards",
+                  "picker: backwards click error");
+            check(player.current_kind() == GestureKind::kWave,
+                  "picker: backwards click leaves wave playing");
+            check(!panel.handle_click(
+                      0.5, 0.95,
+                      std::numeric_limits<double>::quiet_NaN()),
+                  "picker: NaN time refused");
+            check(panel.last_error() == "time must be finite",
+                  "picker: NaN time error");
+            check(!panel.handle_click(
+                      std::numeric_limits<double>::quiet_NaN(), 0.95,
+                      6.0),
+                  "picker: NaN u refused");
+            check(panel.last_error() ==
+                      "click coordinates must be finite",
+                  "picker: NaN u error");
+            check(!panel.handle_click(0.5,
+                                      std::numeric_limits<double>::quiet_NaN(),
+                                      6.0),
+                  "picker: NaN v refused");
+            check(!panel.handle_click(0.5, 1.5, 6.0),
+                  "picker: v outside refused");
+            check(panel.last_error() == "click is outside the panel",
+                  "picker: v outside error");
+            check(player.current_kind() == GestureKind::kWave,
+                  "picker: refused clicks leave wave playing");
+        }
+
+        // handle_ui_event: clicks on this panel's id run, other
+        // ids and other kinds are ignored.
+        {
+            GesturePlayer player;
+            GesturePickerPanel panel(&player);
+            UiEvent click;
+            click.kind = UiEventKind::kClick;
+            click.panel_id = 0;
+            click.u = 0.5;
+            click.v = 0.95;
+            check(panel.handle_ui_event(click, 0.0),
+                  "picker: ui click runs");
+            check(player.current_kind() == GestureKind::kWave,
+                  "picker: ui click starts wave");
+            UiEvent wrong;
+            wrong.kind = UiEventKind::kClick;
+            wrong.panel_id = 99;
+            wrong.u = 0.5;
+            wrong.v = 0.85;
+            check(!panel.handle_ui_event(wrong, 1.0),
+                  "picker: wrong panel id ignored");
+            check(player.current_kind() == GestureKind::kWave,
+                  "picker: wrong id leaves wave playing");
+            UiEvent hover_only;
+            hover_only.kind = UiEventKind::kHoverEnter;
+            hover_only.panel_id = 0;
+            hover_only.u = 0.5;
+            hover_only.v = 0.85;
+            check(!panel.handle_ui_event(hover_only, 1.0),
+                  "picker: hover event ignored");
+            check(player.current_kind() == GestureKind::kWave,
+                  "picker: hover leaves wave playing");
+        }
+
+        // tick: a one-shot gesture finishes at its exact end
+        // time while the panel is open; a looping gesture
+        // never finishes on a tick.
+        {
+            GesturePlayer player;
+            GesturePickerPanel panel(&player);
+            check(panel.handle_click(0.5, 0.85, 0.0),
+                  "picker: tick nod starts");
+            check(panel.tick(1.4), "picker: tick before end runs");
+            check(panel.events().empty(),
+                  "picker: tick before end no event");
+            check(player.is_playing(),
+                  "picker: nod still playing before end");
+            check(panel.tick(1.5), "picker: tick at end runs");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          GesturePickerEventKind::kGestureFinished &&
+                      panel.events()[0].gesture == GestureKind::kNod &&
+                      near(panel.events()[0].at_s, 1.5),
+                  "picker: finish event at exact end");
+            check(!player.is_playing(),
+                  "picker: nod idle after finish");
+            check(panel.handle_click(0.5, 0.95, 2.0),
+                  "picker: tick wave starts");
+            check(panel.tick(100.0), "picker: tick looping runs");
+            check(panel.events().empty(),
+                  "picker: looping tick no event");
+            check(player.is_playing(),
+                  "picker: wave still playing after tick");
+            check(!panel.tick(50.0),
+                  "picker: backwards tick refused");
+            check(panel.last_error() == "clock moved backwards",
+                  "picker: backwards tick error");
+            check(!panel.tick(
+                      std::numeric_limits<double>::quiet_NaN()),
+                  "picker: NaN tick refused");
+            check(panel.last_error() == "time must be finite",
+                  "picker: NaN tick error");
+            check(player.is_playing(),
+                  "picker: refused ticks leave wave playing");
+        }
+
+        // End to end through the laser pointer: the panel
+        // centre is (1.5, 0, 1.6), 1.0 m high, so the middle
+        // of the wave row (row 0 of 10, v 0.95) sits at
+        // (1.5, 0, 2.05) — and the ray from (0, 0, 2.05)
+        // through it is (1.5, 0, 0).
+        {
+            GesturePlayer player;
+            GesturePickerPanel panel(&player,
+                                     default_gesture_picker_panel(21));
+            UiPointer pointer;
+            check(pointer.add_panel(panel.panel()),
+                  "picker: pointer add panel runs");
+            const double ray_origin[3] = {0.0, 0.0, 2.05};
+            const double ray_dir[3] = {1.5, 0.0, 0.0};
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "picker: pointer aim runs");
+            check(pointer.hover().panel_id == 21,
+                  "picker: pointer hovers the panel");
+            check(near(pointer.hover().v, 0.95),
+                  "picker: pointer hover v is the wave row");
+            check(pointer.update(ray_origin, ray_dir, true),
+                  "picker: pointer press runs");
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "picker: pointer release runs");
+            bool saw_click = false;
+            UiEvent click_event;
+            for (const UiEvent& event : pointer.events()) {
+                if (event.kind == UiEventKind::kClick) {
+                    saw_click = true;
+                    click_event = event;
+                }
+            }
+            check(saw_click, "picker: pointer emits click");
+            check(click_event.panel_id == 21,
+                  "picker: click is on the panel");
+            check(panel.handle_ui_event(click_event, 0.0),
+                  "picker: pointer click runs");
+            check(player.current_kind() == GestureKind::kWave,
+                  "picker: pointer click starts wave");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          GesturePickerEventKind::kGestureStarted &&
+                      panel.events()[0].gesture == GestureKind::kWave,
+                  "picker: pointer click event");
         }
     }
 
