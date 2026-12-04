@@ -14,7 +14,11 @@
 //     session-only critical record, controller refusal);
 //   * the diagnostics auto-send toggle persists across runs
 //     (default ON, exact "auto_send=0" only, malformed lines
-//     ignored) and the persisted value gates capture().
+//     ignored) and the persisted value gates capture();
+//   * the M4 text chat / chat bubbles follow the log rules
+//     (history cap + retention, local echo, unread badge, bubble
+//     lifetime / anchor / visibility — no grid traffic, no text
+//     entry).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -46,6 +50,7 @@
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_rig.h"
+#include "linkpoint_oculus/xr_chat.h"
 #include "linkpoint_oculus/xr_social.h"
 #include "linkpoint_oculus/xr_ui.h"
 #include "linkpoint_oculus/xr_scene.h"
@@ -2479,6 +2484,198 @@ int main(int argc, char** argv) {
                   std::string(SocialRoster::event_name(
                       SocialEventKind::kSpeakingStopped)) == "speaking_stopped",
               "social: event names resolve");
+    }
+
+    // --- M4 text chat / chat bubbles ----------------------------------
+    {
+        auto make_message = [](const char* id, const char* name,
+                               const char* text, bool self = false) {
+            ChatMessage m;
+            m.agent_id = id;
+            m.display_name = name;
+            m.text = text;
+            m.from_self = self;
+            return m;
+        };
+        const double kHead[3] = {0.0, 0.0, 1.6};
+        const double kIdent[4] = {0.0, 0.0, 0.0, 1.0};  // looks along +X
+
+        // Config validation.
+        ChatConfig bad_cfg;
+        bad_cfg.max_messages = 0;
+        check(!valid_chat_config(bad_cfg), "chat: max 0 refused");
+        bad_cfg = ChatConfig();
+        bad_cfg.max_text_chars = 0;
+        check(!valid_chat_config(bad_cfg), "chat: max text 0 refused");
+        bad_cfg = ChatConfig();
+        bad_cfg.bubble_lifetime_s = 0.0;
+        check(!valid_chat_config(bad_cfg), "chat: lifetime 0 refused");
+        bad_cfg = ChatConfig();
+        bad_cfg.bubble_max_distance_m = 0.0;
+        check(!valid_chat_config(bad_cfg), "chat: bubble distance 0 refused");
+        bad_cfg = ChatConfig();
+        bad_cfg.bubble_half_fov_rad = 2.0;
+        check(!valid_chat_config(bad_cfg), "chat: half-FOV >= pi/2 refused");
+        bad_cfg = ChatConfig();
+        bad_cfg.retention_s = 0.0;
+        check(!valid_chat_config(bad_cfg), "chat: retention 0 refused");
+        check(valid_chat_config(ChatConfig()), "chat: default config valid");
+
+        // Message validation.
+        check(!valid_chat_message(make_message("", "N", "hi"), 1024),
+              "chat: empty id refused");
+        check(!valid_chat_message(make_message("a", "", "hi"), 1024),
+              "chat: empty name refused");
+        check(!valid_chat_message(make_message("a", "N", ""), 1024),
+              "chat: empty text refused");
+        check(!valid_chat_message(make_message("a", "N", "toolong"), 3),
+              "chat: text past cap refused");
+        check(valid_chat_message(make_message("a", "N", "hi"), 1024),
+              "chat: good message valid");
+
+        // Post: order, stamping, local echo, unread.
+        ChatLog log;
+        check(log.post(make_message("a", "A", "first"), 1.0) &&
+                  log.count() == 1 && log.messages()[0].posted_s == 1.0 &&
+                  !log.messages()[0].from_self &&
+                  log.unread_count() == 1,
+              "chat: post stamps, counts unread");
+        check(log.post(make_message("me", "Me", "hello", true), 2.0) &&
+                  log.count() == 2 && log.messages()[1].from_self &&
+                  log.messages()[1].text == "hello" &&
+                  log.unread_count() == 2,
+              "chat: local echo posts in order");
+        log.mark_read();
+        check(log.unread_count() == 0, "chat: mark_read clears unread");
+        check(log.post(make_message("b", "B", "third"), 3.0) &&
+                  log.unread_count() == 1,
+              "chat: later post is unread again");
+        // Backwards clock and bad input leave the log untouched.
+        check(!log.post(make_message("c", "C", "late"), 2.5) &&
+                  log.count() == 3 && !log.last_error().empty(),
+              "chat: backwards clock refused");
+        check(!log.post(make_message("c", "C", ""), 4.0) &&
+                  log.count() == 3,
+              "chat: empty text refused, log untouched");
+        check(!log.post(make_message("c", "C", "x"), -1.0) &&
+                  log.count() == 3,
+              "chat: negative now refused");
+        ChatConfig bad_log_cfg;
+        bad_log_cfg.max_messages = 0;
+        ChatLog bad_log(bad_log_cfg);
+        check(!bad_log.post(make_message("a", "A", "hi"), 0.0),
+              "chat: bad config refuses posts");
+
+        // Cap: the oldest drops when a post passes max_messages,
+        // and the read watermark slides so unread stays honest.
+        ChatConfig tiny_cfg;
+        tiny_cfg.max_messages = 2;
+        ChatLog tiny(tiny_cfg);
+        tiny.post(make_message("a", "A", "one"), 0.0);
+        tiny.post(make_message("a", "A", "two"), 1.0);
+        tiny.mark_read();
+        check(tiny.post(make_message("a", "A", "three"), 2.0) &&
+                  tiny.count() == 2 &&
+                  tiny.messages()[0].text == "two" &&
+                  tiny.messages()[1].text == "three" &&
+                  tiny.unread_count() == 1,
+              "chat: cap drops oldest, unread slides");
+        // Cap drop of an unread message: unread falls with it.
+        ChatLog tiny2(tiny_cfg);
+        tiny2.post(make_message("a", "A", "one"), 0.0);
+        tiny2.post(make_message("a", "A", "two"), 1.0);
+        check(tiny2.post(make_message("a", "A", "three"), 2.0) &&
+                  tiny2.count() == 2 && tiny2.unread_count() == 2,
+              "chat: cap drop of unread lowers unread");
+        tiny2.clear();
+        check(tiny2.count() == 0 && tiny2.unread_count() == 0 &&
+                  tiny2.messages().empty(),
+              "chat: clear empties log and unread");
+
+        // latest_from: newest per sender, missing sender is no error.
+        ChatLog from_log;
+        from_log.post(make_message("a", "A", "a1"), 0.0);
+        from_log.post(make_message("b", "B", "b1"), 1.0);
+        from_log.post(make_message("a", "A", "a2"), 2.0);
+        ChatMessage latest;
+        check(from_log.latest_from("a", &latest) && latest.text == "a2" &&
+                  latest.posted_s == 2.0,
+              "chat: latest_from returns newest per sender");
+        check(!from_log.latest_from("ghost", &latest) &&
+                  from_log.last_error().empty(),
+              "chat: latest_from missing sender is no error");
+
+        // Prune: retention boundary is exclusive (exactly-retained
+        // stays), the watermark slides, backwards now refuses.
+        ChatConfig ret_cfg;
+        ret_cfg.retention_s = 10.0;
+        ChatLog ret(ret_cfg);
+        ret.post(make_message("a", "A", "old"), 0.0);
+        ret.post(make_message("a", "A", "mid"), 5.0);
+        ret.post(make_message("a", "A", "new"), 9.0);
+        ret.mark_read();
+        check(ret.prune(10.0) == 0 && ret.count() == 3,
+              "chat: exactly-retained is not pruned");
+        check(ret.prune(10.01) == 1 && ret.count() == 2 &&
+                  ret.messages()[0].text == "mid" &&
+                  ret.unread_count() == 0,
+              "chat: prune drops stale, watermark slides");
+        check(ret.prune(8.99) == 0 && !ret.last_error().empty(),
+              "chat: prune refuses backwards now");
+
+        // Bubbles: latest live message, anchor, lifetime boundary,
+        // visibility ahead / behind / past distance / at the head.
+        ChatLog bubbles;
+        const double kSender[3] = {5.0, 0.0, 0.0};  // ahead, 5 m
+        bubbles.post(make_message("a", "A", "hello there"), 0.0);
+        ChatBubble bubble;
+        check(bubbles.bubble_for("a", kSender, kHead, kIdent, 0.0, &bubble) &&
+                  bubble.text == "hello there" && bubble.age_s == 0.0 &&
+                  bubble.visible && near3(bubble.anchor, 5.0, 0.0, 0.35),
+              "chat: bubble anchors above feet, visible ahead");
+        check(bubbles.bubble_for("a", kSender, kHead, kIdent, 8.0, &bubble) &&
+                  bubble.age_s == 8.0,
+              "chat: bubble at exactly lifetime still shows");
+        check(!bubbles.bubble_for("a", kSender, kHead, kIdent, 8.01, &bubble),
+              "chat: bubble past lifetime is gone");
+        check(!bubbles.bubble_for("ghost", kSender, kHead, kIdent, 0.0,
+                                  &bubble),
+              "chat: bubble for a silent sender is absent");
+        // A newer message from the same sender replaces the bubble.
+        bubbles.post(make_message("a", "A", "second line"), 4.0);
+        check(bubbles.bubble_for("a", kSender, kHead, kIdent, 5.0, &bubble) &&
+                  bubble.text == "second line" && bubble.age_s == 1.0,
+              "chat: bubble follows the sender's latest message");
+        // Another sender's message does not change this bubble.
+        bubbles.post(make_message("b", "B", "other"), 5.0);
+        check(bubbles.bubble_for("a", kSender, kHead, kIdent, 6.0, &bubble) &&
+                  bubble.text == "second line",
+              "chat: bubble ignores other senders");
+        // Behind the wearer: the bubble exists but is hidden.
+        const double kBehind[3] = {-5.0, 0.0, 0.0};
+        check(bubbles.bubble_for("a", kBehind, kHead, kIdent, 6.0, &bubble) &&
+                  !bubble.visible,
+              "chat: bubble behind the wearer is hidden");
+        // Past max distance: hidden.
+        const double kFar[3] = {100.0, 0.0, 0.0};
+        check(bubbles.bubble_for("a", kFar, kHead, kIdent, 6.0, &bubble) &&
+                  !bubble.visible,
+              "chat: bubble past max distance is hidden");
+        // Sender at the head, feet 0.35 m below it: the anchor lands
+        // exactly on the head, so the zero-distance path is visible.
+        const double kAtHead[3] = {0.0, 0.0, 1.25};
+        check(bubbles.bubble_for("a", kAtHead, kHead, kIdent, 6.0, &bubble) &&
+                  bubble.visible,
+              "chat: bubble at the head is visible");
+        // Bad args refuse with an error; backwards now refuses.
+        check(!bubbles.bubble_for("a", nullptr, kHead, kIdent, 6.0, &bubble) &&
+                  !bubbles.last_error().empty(),
+              "chat: bubble refuses NULL sender position");
+        check(!bubbles.bubble_for("a", kSender, kHead, kIdent, -1.0, &bubble),
+              "chat: bubble refuses negative now");
+        check(!bubbles.bubble_for("a", kSender, kHead, kIdent, 3.5, &bubble) &&
+                  !bubbles.last_error().empty(),
+              "chat: bubble refuses backwards now");
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
