@@ -30,6 +30,7 @@
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_session.h"
+#include "linkpoint_oculus/xr_swapchain.h"
 
 using namespace lpoculus;
 
@@ -151,6 +152,206 @@ int main(int argc, char** argv) {
         check(near(ndc[0], 0.0) && near(ndc[1], 0.0), "centre projects to 0,0");
         check(!fov_to_projection(fov, 0.0, 100.0, m), "near=0 refused");
         check(!fov_to_projection(fov, 10.0, 1.0, m), "far<near refused");
+    }
+    // --- M2 stereo swapchain spike --------------------------------
+    {
+        // Format negotiation: first preferred format the runtime
+        // actually supports wins; nothing matching is kNoFormat.
+        const int64_t supported[] = {kVkFormatR8G8B8A8Unorm,
+                                     kVkFormatB8G8B8R8A8Srgb};
+        check(choose_swapchain_format(supported, 2, kPreferredFormats,
+                                      kPreferredFormatCount) ==
+                  kVkFormatB8G8B8R8A8Srgb,
+              "m2: sRGB preferred over UNORM when both supported");
+        const int64_t only_unorm[] = {kVkFormatR8G8B8A8Unorm};
+        check(choose_swapchain_format(only_unorm, 1, kPreferredFormats,
+                                      kPreferredFormatCount) ==
+                  kVkFormatR8G8B8A8Unorm,
+              "m2: UNORM fallback when no sRGB enumerated");
+        const int64_t exotic[] = {9999};
+        check(choose_swapchain_format(exotic, 1, kPreferredFormats,
+                                      kPreferredFormatCount) == kNoFormat,
+              "m2: unknown format is kNoFormat");
+        check(choose_swapchain_format(nullptr, 0, kPreferredFormats,
+                                      kPreferredFormatCount) == kNoFormat,
+              "m2: NULL supported is kNoFormat");
+        check(choose_swapchain_format(supported, 2, nullptr, 0) == kNoFormat,
+              "m2: empty preferred is kNoFormat");
+        check(choose_swapchain_format(supported, 0, kPreferredFormats,
+                                      kPreferredFormatCount) == kNoFormat,
+              "m2: empty supported is kNoFormat");
+        // Extents: 1..4096 each side.
+        check(valid_extent(1024, 1024), "m2: 1024x1024 extent valid");
+        check(valid_extent(4096, 4096), "m2: 4096 extent valid");
+        check(!valid_extent(0, 1024), "m2: zero width refused");
+        check(!valid_extent(1024, 4097), "m2: 4097 height refused");
+        // Sub-rects: per-eye is the whole image; side-by-side splits
+        // cleanly; odd widths refuse the split.
+        ImageRect r;
+        check(eye_subrect(0, SwapchainLayout::kPerEyeImages, 1024, 768, &r) &&
+                  r.x == 0 && r.y == 0 && r.width == 1024 && r.height == 768,
+              "m2: per-eye left is the whole image");
+        check(eye_subrect(1, SwapchainLayout::kPerEyeImages, 1024, 768, &r) &&
+                  r.width == 1024,
+              "m2: per-eye right is the whole image");
+        check(eye_subrect(0, SwapchainLayout::kSingleImageSideBySide, 2048, 768,
+                          &r) &&
+                  r.x == 0 && r.width == 1024 && r.height == 768,
+              "m2: side-by-side left is the left half");
+        check(eye_subrect(1, SwapchainLayout::kSingleImageSideBySide, 2048, 768,
+                          &r) &&
+                  r.x == 1024 && r.width == 1024,
+              "m2: side-by-side right is the right half");
+        check(!eye_subrect(0, SwapchainLayout::kSingleImageSideBySide, 2047, 768,
+                           &r),
+              "m2: odd width refuses the side-by-side split");
+        check(!eye_subrect(2, SwapchainLayout::kPerEyeImages, 1024, 768, &r),
+              "m2: bad eye refused");
+        check(!eye_subrect(0, SwapchainLayout::kPerEyeImages, 1024, 768, nullptr),
+              "m2: NULL rect refused");
+        // Config: format + extent + 2..8 images.
+        SwapchainConfig cfg;
+        cfg.format = kVkFormatR8G8B8A8Srgb;
+        cfg.width = 1024;
+        cfg.height = 1024;
+        cfg.image_count = 3;
+        check(valid_swapchain_config(cfg), "m2: sane config valid");
+        cfg.format = kNoFormat;
+        check(!valid_swapchain_config(cfg), "m2: no-format config refused");
+        cfg.format = kVkFormatR8G8B8A8Srgb;
+        cfg.image_count = 1;
+        check(!valid_swapchain_config(cfg), "m2: single image refused");
+        cfg.image_count = 9;
+        check(!valid_swapchain_config(cfg), "m2: nine images refused");
+        cfg.image_count = 8;
+        check(valid_swapchain_config(cfg), "m2: eight images valid");
+        cfg.width = 0;
+        check(!valid_swapchain_config(cfg), "m2: zero-width config refused");
+        // View matrix: identity head, forward +X maps to view -Z,
+        // right +Y to view +X, up +Z to view +Y.
+        {
+            const double head[3] = {0.0, 0.0, 0.0};
+            const double identity[4] = {0.0, 0.0, 0.0, 1.0};
+            double m[16];
+            check(eye_view_matrix(head, identity, 0, kDefaultIpdMeters, m),
+                  "m2: left view matrix builds");
+            check(near(m[0], 0.0) && near(m[1], 1.0) && near(m[2], 0.0) &&
+                      near(m[3], 0.032),
+                  "m2: left view row0 is right +Y, IPD shift +0.032");
+            check(near(m[4], 0.0) && near(m[5], 0.0) && near(m[6], 1.0) &&
+                      near(m[7], 0.0),
+                  "m2: left view row1 is up +Z");
+            check(near(m[8], -1.0) && near(m[9], 0.0) && near(m[10], 0.0) &&
+                      near(m[11], 0.0),
+                  "m2: left view row2 is -forward");
+            check(near(m[15], 1.0), "m2: view matrix bottom row is 0,0,0,1");
+            double mr[16];
+            check(eye_view_matrix(head, identity, 1, kDefaultIpdMeters, mr),
+                  "m2: right view matrix builds");
+            check(near(mr[3], -0.032), "m2: right view IPD shift -0.032");
+            // A point 1 m ahead of the left eye lands on the centre
+            // ray: view (0,0,-1), then NDC (0,0) through the 45-degree
+            // symmetric projection.
+            double ndc[3];
+            const double a = 0.7853981633974483;
+            const Fov fov{-a, a, a, -a};
+            double proj[16];
+            check(fov_to_projection(fov, 0.1, 100.0, proj),
+                  "m2: stereo projection builds");
+            check(project(m, 1.0, -0.032, 0.0, ndc),
+                  "m2: ahead-of-eye point projects through view matrix");
+            check(near(ndc[0], 0.0) && near(ndc[1], 0.0) &&
+                      near(ndc[2], -1.0),
+                  "m2: view maps the centre ray to (0,0,-1)");
+            check(project(proj, 0.0, 0.0, -1.0, ndc),
+                  "m2: view-space centre projects through projection");
+            check(near(ndc[0], 0.0) && near(ndc[1], 0.0) &&
+                      ndc[2] > -1.0 && ndc[2] < 1.0,
+                  "m2: projection keeps the centre ray at NDC 0,0");
+            // 90-degree yaw about Z: forward +Y, right -X. A point
+            // 1 m along +Y is dead ahead.
+            const double s = std::sqrt(2.0) / 2.0;
+            const double yaw[4] = {0.0, 0.0, s, s};
+            double my[16];
+            check(eye_view_matrix(head, yaw, 0, 0.0, my),
+                  "m2: yawed view matrix builds");
+            check(near(my[0], -1.0) && near(my[1], 0.0) && near(my[2], 0.0),
+                  "m2: yawed view row0 is right -X");
+            check(near(my[8], 0.0) && near(my[9], -1.0) && near(my[10], 0.0),
+                  "m2: yawed view row2 is -forward -Y");
+            check(project(my, 0.0, 1.0, 0.0, ndc),
+                  "m2: yawed ahead point projects");
+            check(near(ndc[0], 0.0) && near(ndc[1], 0.0),
+                  "m2: yawed centre ray is NDC 0,0");
+            check(!eye_view_matrix(head, identity, 2, 0.064, m),
+                  "m2: bad eye refused in view matrix");
+            check(!eye_view_matrix(head, identity, 0, -0.01, m),
+                  "m2: negative IPD refused in view matrix");
+        }
+        // Per-eye frame from a runtime pose: verbatim pose kept,
+        // projection matches the seam, bad near/far refused.
+        {
+            const double pos[3] = {1.0, 2.0, 1.7};
+            const double identity[4] = {0.0, 0.0, 0.0, 1.0};
+            const double a = 0.7853981633974483;
+            const Fov fov{-a, a, a, -a};
+            EyeFrame frame;
+            check(build_eye_frame(pos, identity, fov, 0.1, 100.0, &frame),
+                  "m2: eye frame builds");
+            check(frame.valid, "m2: eye frame marked valid");
+            check(near3(frame.position, 1.0, 2.0, 1.7),
+                  "m2: eye frame keeps the runtime pose verbatim");
+            check(near(frame.projection[0], 1.0),
+                  "m2: eye frame projection matches the seam");
+            check(!build_eye_frame(pos, identity, fov, 0.0, 100.0, &frame),
+                  "m2: eye frame refuses near=0");
+            check(!frame.valid, "m2: failed eye frame is not valid");
+            check(!build_eye_frame(nullptr, identity, fov, 0.1, 100.0, &frame),
+                  "m2: eye frame refuses NULL position");
+        }
+        // Frame loop: the OpenXR order, enforced; anything else is
+        // refused with no state change; only end_frame counts.
+        {
+            FrameLoop loop;
+            check(loop.state() == FrameState::kIdle, "m2: loop starts IDLE");
+            check(loop.frame_index() == 0, "m2: loop frame index starts 0");
+            check(!loop.acquire_image(), "m2: acquire before begin refused");
+            check(!loop.wait_image(), "m2: wait before begin refused");
+            check(!loop.release_image(), "m2: release before begin refused");
+            check(!loop.end_frame(), "m2: end before begin refused");
+            check(!loop.abort_frame(), "m2: abort with no frame refused");
+            check(loop.state() == FrameState::kIdle,
+                  "m2: refused calls leave IDLE");
+            check(loop.begin_frame(), "m2: begin legal from IDLE");
+            check(!loop.begin_frame(), "m2: second begin refused");
+            check(!loop.wait_image(), "m2: wait before acquire refused");
+            check(loop.acquire_image(), "m2: acquire legal after begin");
+            check(!loop.end_frame(), "m2: end before release refused");
+            check(loop.wait_image(), "m2: wait legal after acquire");
+            check(loop.release_image(), "m2: release legal after wait");
+            check(loop.end_frame(), "m2: end legal after release");
+            check(loop.state() == FrameState::kIdle,
+                  "m2: completed frame returns to IDLE");
+            check(loop.frame_index() == 1, "m2: one completed frame counted");
+            check(loop.begin_frame() && loop.acquire_image() &&
+                      loop.wait_image() && loop.release_image() &&
+                      loop.end_frame(),
+                  "m2: second full frame runs");
+            check(loop.frame_index() == 2, "m2: two completed frames counted");
+            check(loop.begin_frame() && loop.acquire_image() &&
+                      loop.wait_image(),
+                  "m2: third frame reaches IMAGE_READY");
+            check(loop.abort_frame(), "m2: abort legal mid-frame");
+            check(loop.state() == FrameState::kIdle,
+                  "m2: abort returns to IDLE");
+            check(loop.frame_index() == 2,
+                  "m2: aborted frame is not counted");
+            check(!loop.last_error().empty(),
+                  "m2: last_error records the refusal");
+            check(std::strcmp(FrameLoop::state_name(FrameState::kImageReady),
+                              "IMAGE_READY") == 0,
+                  "m2: state_name IMAGE_READY");
+        }
     }
     // --- Session graph ----------------------------------------------
     {

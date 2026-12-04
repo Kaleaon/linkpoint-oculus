@@ -34,6 +34,7 @@ set(LINKPOINT_BASE_DIR "" CACHE PATH
 add_library(lpoculus_core STATIC
     src/xr_probe.cpp
     src/xr_session.cpp
+    src/xr_swapchain.cpp
     src/base_bridge.cpp
     src/diagnostics.cpp
     src/login_controller.cpp)
@@ -79,9 +80,11 @@ endif()
 # Platform-independent logic/link check: XR math vs the base seam's
 # test vectors, the session graph, probe honesty, bridge honesty,
 # the worker-thread login controller (against the mock base
-# library below — no grid, no network, no sockets), and the
+# library below — no grid, no network, no sockets), the
 # diagnostics module (buffer/redactor/reporter/queue/crash marker
-# against a fake HTTP post — no network).
+# against a fake HTTP post — no network), and the M2 stereo
+# swapchain spike (format negotiation, per-eye frames, frame-loop
+# order — no OpenXR calls, no Filament).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

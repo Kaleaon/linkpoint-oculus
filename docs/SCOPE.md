@@ -8,6 +8,13 @@
 - [x] Base bridge: the dynamic bridge is written and harness-proven (`src/base_bridge.cpp`, resolves `lp_login`/`lp_logout`/`lp_base_version` from the mingwX64 DLL at runtime; `kNotLinked` when absent). Worker-thread login wiring landed Dec 3, 2026 (`src/login_controller.cpp` + mirror-window button wiring, `WM_APP+1` outcome hop; harness 74 checks, 0 failures against a mock base) — see docs/M1-LOGIN-WIRING.md. Remaining: first run against a real DLL (Windows, hardware-gated) and ToS/critical-message acceptance UI (wiring passes 0 until the user accepts in-app).
 - [x] Diagnostics wiring per the family spec (log buffer + redacted queued reports) — landed Dec 3, 2026 (`include/linkpoint_oculus/diagnostics.h` + `src/diagnostics.cpp`, WinHTTP POST leg, crash markers, mirror-window MANUAL button + auto-send toggle, launch/login flush; harness 142 checks, 0 failures) — see docs/M1-DIAGNOSTICS.md. Transport (Vercel ingest) not live yet — reports queue on-device until it deploys. M1 is done except the hardware-gated items below.
 
+## In scope for M2 (stereo in-world)
+
+- [x] Stereo spike, logic half (Dec 3, 2026): swapchain format negotiation (runtime-enumerated only, sRGB first), per-eye frames (pose + FOV -> projection + view via the xr_math seam), the OpenXR frame loop as an enforced state machine (begin -> acquire -> wait -> render -> release -> end, abort path, only end_frame counts), swapchain layout (per-eye images / side-by-side split) — `include/linkpoint_oculus/xr_swapchain.h` + `src/xr_swapchain.cpp`, harness 217 checks, 0 failures — see docs/M2-SPIKE.md. The Filament seam (handing the acquired VkImage to Filament) and the real xr* wiring are Windows-gated; the spike renders nothing yet.
+- [ ] Filament seam: choose + prove (against the 1.81 headers on Windows) how the acquired XR VkImage reaches Filament — external swapchain image vs render-to-offscreen + blit.
+- [ ] One coloured scene, both eyes: clear colour per eye, then a flat-shaded cube, driven by the landed frame loop.
+- [ ] Grid content in stereo (avatar + world) once the spike renders.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
