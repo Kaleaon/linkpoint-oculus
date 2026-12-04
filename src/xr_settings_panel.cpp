@@ -93,7 +93,14 @@ int SettingsPanel::row_at(double v) {
     // Rows run top to bottom as v runs 1 to 0: row 0 is
     // v in (6/7, 1], row 6 is v in [0, 1/7). A click
     // exactly on a boundary belongs to the row below it.
-    int row = static_cast<int>((1.0 - v) * kSettingsPanelRowCount);
+    // The +1e-9 is load-bearing: 1.0 - 1.0/7.0 is one ulp
+    // below 6.0/7.0, so (1.0 - v) * 7 lands just under 1.0
+    // and would map a click exactly on the 6/7 boundary to
+    // the row above it instead of the row below; the
+    // epsilon (1e-10 m on the panel at most) puts exact
+    // decimal boundaries back on their documented row —
+    // the same fix as the teleport and onboarding panels.
+    int row = static_cast<int>((1.0 - v) * kSettingsPanelRowCount + 1e-9);
     if (row >= kSettingsPanelRowCount) row = kSettingsPanelRowCount - 1;
     return row;
 }

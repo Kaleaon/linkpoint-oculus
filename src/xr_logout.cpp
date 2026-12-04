@@ -80,7 +80,14 @@ int LogoutFlow::row_at(double v) {
     // Rows run top to bottom as v runs 1 to 0: row 0 is
     // v in (0.5, 1], row 1 is v in [0, 0.5]. A click
     // exactly on the boundary belongs to the row below it.
-    int row = static_cast<int>((1.0 - v) * kLogoutPanelRowCount);
+    // The +1e-9 is the same epsilon as the settings,
+    // teleport, and onboarding panels: it puts exact
+    // boundaries back on their documented row when the
+    // subtraction lands a ulp under the integer (the 2-row
+    // 0.5 case is exact in binary, so this panel shows no
+    // failure without it — the epsilon keeps all four
+    // panels on one convention).
+    int row = static_cast<int>((1.0 - v) * kLogoutPanelRowCount + 1e-9);
     if (row >= kLogoutPanelRowCount) row = kLogoutPanelRowCount - 1;
     return row;
 }

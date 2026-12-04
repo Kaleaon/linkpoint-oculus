@@ -7011,6 +7011,12 @@ int main(int argc, char** argv) {
                   "panel: v 0.85 is row 1");
             check(SettingsPanel::row_at(6.0 / 7.0) == 1,
                   "panel: boundary v 6/7 belongs to row 1");
+            // 1.0 - 1.0/7.0 is one ulp below 6.0/7.0: the
+            // same boundary, produced by subtraction from
+            // the top edge the way a ray hit computes v.
+            // Without the epsilon it maps to row 0.
+            check(SettingsPanel::row_at(1.0 - 1.0 / 7.0) == 1,
+                  "panel: boundary v 1-1/7 belongs to row 1");
             check(SettingsPanel::row_at(-0.01) == -1,
                   "panel: v below 0 is no row");
             check(SettingsPanel::row_at(1.01) == -1,
@@ -7104,6 +7110,18 @@ int main(int argc, char** argv) {
             }
             check(panel.row_label(1) == "Snap angle: 45 deg",
                   "panel: snap label back at 45 deg");
+        }
+        // A click exactly on the 6/7 boundary, produced as
+        // 1 - 1/7, hits the snap-angle row, not turn mode.
+        {
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            check(panel.handle_click(0.5, 1.0 - 1.0 / 7.0),
+                  "panel: boundary click lands");
+            check(near(settings.values().snap_turn_angle_deg, 90.0),
+                  "panel: boundary click cycles snap angle");
+            check(settings.values().turn_mode == TurnMode::kSnap,
+                  "panel: boundary click leaves turn mode alone");
         }
         // Locomotion + posture toggle.
         {
@@ -7964,6 +7982,10 @@ int main(int argc, char** argv) {
         check(LogoutFlow::row_at(0.51) == 0, "logout: row_at above middle");
         check(LogoutFlow::row_at(0.5) == 1,
               "logout: row_at boundary belongs to the row below");
+        // The same boundary produced by subtraction from
+        // the top edge, the way a ray hit computes v.
+        check(LogoutFlow::row_at(1.0 - 1.0 / 2.0) == 1,
+              "logout: boundary v 1-1/2 belongs to row 1");
         check(LogoutFlow::row_at(0.1) == 1, "logout: row_at bottom");
         check(LogoutFlow::row_at(0.0) == 1, "logout: row_at bottom edge");
         check(LogoutFlow::row_at(-0.1) == -1, "logout: row_at below");
