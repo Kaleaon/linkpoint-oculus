@@ -59,11 +59,15 @@ on linkpoint-base.
   the logout — see docs/M7-LOGOUT.md. The Filament leg
   drawing the panel and where it floats are
   Windows-gated; where the panel lives is Joe's call.
-- [ ] **M7.5 quick teleport panel** — landmarks + home on
-  one panel (the M5.5 `LandmarkStore` + the M3 rig's
-  teleport), wired to the M7.1 panel pattern. Teleport
-  execution waits on the core; the panel + target
-  selection is pure shell logic.
+- [x] **M7.5 quick teleport panel** (Dec 4, 2026):
+  `TeleportPanel` — landmarks + home on one panel (the
+  M5.5 `LandmarkStore` + the M3 rig's teleport, wired to
+  the M7.1 panel pattern: Home row, one row per landmark
+  in name order, Close row; `refresh()` grows the panel
+  height with the store; the rig move is local only) —
+  see docs/M7-TELEPORT.md. Teleport execution waits on
+  the core; the panel + target selection is pure shell
+  logic.
 - [ ] **M7.6 first-run onboarding in VR** — ToS +
   comfort defaults as a walkthrough in the headset (the
   M1 `TosAcceptance` record + the M6 defaults), so a

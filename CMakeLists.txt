@@ -56,6 +56,7 @@ add_library(lpoculus_core STATIC
     src/xr_session_resume.cpp
     src/xr_mirror_status.cpp
     src/xr_logout.cpp
+    src/xr_teleport_panel.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -196,7 +197,11 @@ endif()
 # session teardown in order — frame loop stops, resumer
 # stops, bridge logs out, bridge unloads — no OpenXR
 # calls, no rendering; the logout runs against the mock
-# base library).
+# base library), and the M7 quick teleport panel
+# (landmarks + home on one panel, the M5.5 store wired to
+# the M3 rig through the M7.1 panel pattern — no OpenXR
+# calls, no rendering, no grid traffic; the rig move is
+# local only until the core agent-update path exists).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

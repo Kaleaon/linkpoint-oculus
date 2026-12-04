@@ -112,6 +112,7 @@
 #include "linkpoint_oculus/xr_comfort.h"
 #include "linkpoint_oculus/xr_settings.h"
 #include "linkpoint_oculus/xr_settings_panel.h"
+#include "linkpoint_oculus/xr_teleport_panel.h"
 #include "linkpoint_oculus/xr_session_resume.h"
 #include "linkpoint_oculus/xr_logout.h"
 #include "linkpoint_oculus/xr_media.h"
@@ -8175,6 +8176,370 @@ int main(int argc, char** argv) {
                   "logout: ui click on the confirm row runs");
             check(flow.state() == LogoutState::kDone,
                   "logout: ui confirm finishes the flow");
+        }
+    }
+
+    // --- M7.5 quick teleport panel ----------------------------------
+    {
+        // Names.
+        check(std::string(TeleportPanel::event_name(
+                  TeleportPanelEventKind::kTeleported)) == "teleported",
+              "teleport: event name teleported");
+        check(std::string(TeleportPanel::event_name(
+                  TeleportPanelEventKind::kClosed)) == "closed",
+              "teleport: event name closed");
+        check(std::string(TeleportPanel::row_kind_name(
+                  TeleportPanelRowKind::kHome)) == "home",
+              "teleport: row kind name home");
+        check(std::string(TeleportPanel::row_kind_name(
+                  TeleportPanelRowKind::kLandmark)) == "landmark",
+              "teleport: row kind name landmark");
+        check(std::string(TeleportPanel::row_kind_name(
+                  TeleportPanelRowKind::kClose)) == "close",
+              "teleport: row kind name close");
+        check(std::string(TeleportPanel::row_kind_name(
+                  TeleportPanelRowKind::kInvalid)) == "invalid",
+              "teleport: row kind name invalid");
+
+        // Default panel geometry + validity with an empty store.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            UiPanel def = default_teleport_panel();
+            check(valid_ui_panel(def), "teleport: default panel valid");
+            check(def.id == 0, "teleport: default panel id 0");
+            check(near3(def.center, 1.5, 0.0, 1.6),
+                  "teleport: default centre 1.5 m out at 1.6 m");
+            check(near(def.width_m, 0.9),
+                  "teleport: default width 0.9 m");
+            check(near(def.height_m, 0.2),
+                  "teleport: default height 0.2 m (Home + Close)");
+            TeleportPanel panel(&store, &rig);
+            check(panel.is_valid(), "teleport: default panel valid");
+            check(panel.visible(), "teleport: visible by default");
+            check(panel.store() == &store,
+                  "teleport: store pointer kept");
+            check(panel.rig() == &rig, "teleport: rig pointer kept");
+            check(panel.row_count() == 2,
+                  "teleport: empty store is two rows");
+            check(panel.row_kind(0) == TeleportPanelRowKind::kHome,
+                  "teleport: row 0 is Home");
+            check(panel.row_kind(1) == TeleportPanelRowKind::kClose,
+                  "teleport: row 1 is Close");
+            check(panel.row_kind(2) == TeleportPanelRowKind::kInvalid,
+                  "teleport: row 2 invalid");
+            check(panel.row_label(0) == "Home",
+                  "teleport: Home label");
+            check(panel.row_label(1) == "Close",
+                  "teleport: Close label");
+            check(panel.row_label(2).empty(),
+                  "teleport: out-of-range label empty");
+            check(near(panel.panel().height_m /
+                           static_cast<double>(panel.row_count()),
+                       0.1),
+                  "teleport: rows are 0.1 m high");
+        }
+        // Null store / null rig / invalid panel refuse.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel null_store(nullptr, &rig);
+            check(!null_store.is_valid(),
+                  "teleport: null store invalid");
+            check(!null_store.handle_click(0.5, 0.9),
+                  "teleport: null store refuses clicks");
+            TeleportPanel null_rig(&store, nullptr);
+            check(!null_rig.is_valid(), "teleport: null rig invalid");
+            check(!null_rig.handle_click(0.5, 0.9),
+                  "teleport: null rig refuses clicks");
+            UiPanel bad = default_teleport_panel(0);
+            bad.width_m = 0.0;
+            TeleportPanel bad_panel(&store, &rig, bad);
+            check(!bad_panel.is_valid(),
+                  "teleport: bad panel invalid");
+            check(!bad_panel.handle_click(0.5, 0.9),
+                  "teleport: bad panel refuses clicks");
+        }
+        // row_at with an empty store (2 rows).
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel panel(&store, &rig);
+            check(panel.row_at(0.9) == 0, "teleport: row_at top");
+            check(panel.row_at(1.0) == 0, "teleport: row_at top edge");
+            check(panel.row_at(0.51) == 0,
+                  "teleport: row_at above middle");
+            check(panel.row_at(0.5) == 1,
+                  "teleport: row_at boundary belongs to the row below");
+            check(panel.row_at(0.1) == 1, "teleport: row_at bottom");
+            check(panel.row_at(0.0) == 1, "teleport: row_at bottom edge");
+            check(panel.row_at(-0.1) == -1, "teleport: row_at below");
+            check(panel.row_at(1.1) == -1, "teleport: row_at above");
+            check(panel.row_at(std::numeric_limits<double>::quiet_NaN()) ==
+                      -1,
+                  "teleport: row_at NaN");
+        }
+        // Home: set / refusals / the Home click.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel panel(&store, &rig);
+            const double home[3] = {128.0, 128.0, 25.0};
+            check(panel.set_home(home, 45.0), "teleport: set_home ok");
+            check(near3(panel.home_feet(), 128.0, 128.0, 25.0),
+                  "teleport: home feet read back");
+            check(near(panel.home_yaw_degrees(), 45.0),
+                  "teleport: home yaw read back");
+            check(!panel.set_home(nullptr, 45.0),
+                  "teleport: null home feet refused");
+            const double nan_home[3] = {std::numeric_limits<double>::quiet_NaN(),
+                                        128.0, 25.0};
+            check(!panel.set_home(nan_home, 45.0),
+                  "teleport: non-finite home feet refused");
+            check(!panel.set_home(home,
+                                  std::numeric_limits<double>::quiet_NaN()),
+                  "teleport: non-finite home yaw refused");
+            check(near3(panel.home_feet(), 128.0, 128.0, 25.0),
+                  "teleport: refused set_home leaves home alone");
+            const double start[3] = {10.0, 20.0, 0.0};
+            check(rig.reset(start, 90.0), "teleport: rig reset for home");
+            check(panel.handle_click(0.5, 0.9),
+                  "teleport: Home click runs");
+            check(near3(rig.feet(), 128.0, 128.0, 25.0),
+                  "teleport: Home click moves the rig feet");
+            check(near(rig.yaw_degrees(), 45.0),
+                  "teleport: Home click sets the home yaw");
+            check(panel.events().size() == 1,
+                  "teleport: Home click emits one event");
+            check(panel.events()[0].kind ==
+                      TeleportPanelEventKind::kTeleported,
+                  "teleport: Home click event is teleported");
+            check(panel.events()[0].name == "Home",
+                  "teleport: Home click event name");
+            check(near3(panel.events()[0].position, 128.0, 128.0, 25.0),
+                  "teleport: Home click event position");
+        }
+        // Default home is the origin at yaw 0.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel panel(&store, &rig);
+            const double start[3] = {5.0, 5.0, 5.0};
+            check(rig.reset(start, 30.0),
+                  "teleport: rig reset for default home");
+            check(panel.handle_click(0.5, 0.9),
+                  "teleport: default Home click runs");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "teleport: default home is the origin");
+            check(near(rig.yaw_degrees(), 0.0),
+                  "teleport: default home yaw is 0");
+        }
+        // Landmark rows: order, labels, row_at, the landmark
+        // click (yaw preserved, elevated z kept), refresh().
+        {
+            auto mark = [](const char* id, const char* name,
+                           const char* region, double x, double y,
+                           double z) {
+                Landmark m;
+                m.id = id;
+                m.name = name;
+                m.region = region;
+                m.position[0] = x;
+                m.position[1] = y;
+                m.position[2] = z;
+                return m;
+            };
+            LandmarkStore store;
+            AvatarRig rig;
+            check(store.add_landmark(mark("l1", "Zebra", "Caledon", 200,
+                                         200, 10)) &&
+                      store.add_landmark(mark("l2", "Apple", "Caledon",
+                                             10, 20, 30)) &&
+                      store.add_landmark(mark("l3", "Mango", "Bay City",
+                                             50, 60, 70)),
+                  "teleport: landmarks added");
+            TeleportPanel panel(&store, &rig);
+            check(panel.row_count() == 5,
+                  "teleport: three landmarks is five rows");
+            check(near(panel.panel().height_m, 0.5),
+                  "teleport: height grows to five rows");
+            check(panel.row_label(0) == "Home",
+                  "teleport: landmark panel Home label");
+            check(panel.row_label(1) == "Apple",
+                  "teleport: landmarks listed name ascending");
+            check(panel.row_label(2) == "Mango",
+                  "teleport: second landmark label");
+            check(panel.row_label(3) == "Zebra",
+                  "teleport: third landmark label");
+            check(panel.row_label(4) == "Close",
+                  "teleport: landmark panel Close label");
+            check(panel.row_kind(1) == TeleportPanelRowKind::kLandmark,
+                  "teleport: row 1 is a landmark");
+            check(panel.row_kind(3) == TeleportPanelRowKind::kLandmark,
+                  "teleport: row 3 is a landmark");
+            check(panel.row_kind(4) == TeleportPanelRowKind::kClose,
+                  "teleport: row 4 is Close");
+            check(panel.row_kind(5) == TeleportPanelRowKind::kInvalid,
+                  "teleport: row 5 invalid");
+            check(panel.row_kind(-1) == TeleportPanelRowKind::kInvalid,
+                  "teleport: row -1 invalid");
+            check(panel.row_at(0.9) == 0, "teleport: five-row top");
+            check(panel.row_at(0.8) == 1,
+                  "teleport: five-row boundary belongs below");
+            check(panel.row_at(0.7) == 1, "teleport: five-row second");
+            check(panel.row_at(0.6) == 2,
+                  "teleport: five-row boundary belongs below");
+            check(panel.row_at(0.5) == 2, "teleport: five-row middle");
+            check(panel.row_at(0.4) == 3,
+                  "teleport: five-row boundary belongs below");
+            check(panel.row_at(0.3) == 3, "teleport: five-row fourth");
+            check(panel.row_at(0.2) == 4,
+                  "teleport: five-row boundary belongs below");
+            check(panel.row_at(0.1) == 4, "teleport: five-row bottom");
+            check(panel.row_at(0.0) == 4,
+                  "teleport: five-row bottom edge");
+            const double start[3] = {0.0, 0.0, 0.0};
+            check(rig.reset(start, 90.0),
+                  "teleport: rig reset for landmark click");
+            check(panel.handle_click(0.5, 0.5),
+                  "teleport: Mango click runs");
+            check(near3(rig.feet(), 50.0, 60.0, 70.0),
+                  "teleport: landmark click moves the rig feet");
+            check(near(rig.yaw_degrees(), 90.0),
+                  "teleport: landmark click preserves yaw");
+            check(panel.events()[0].name == "Mango",
+                  "teleport: landmark click event name");
+            check(near3(panel.events()[0].position, 50.0, 60.0, 70.0),
+                  "teleport: landmark click event position");
+            check(panel.handle_click(0.5, 0.3),
+                  "teleport: Zebra click runs");
+            check(near3(rig.feet(), 200.0, 200.0, 10.0),
+                  "teleport: elevated landmark z is kept");
+            check(near(rig.yaw_degrees(), 90.0),
+                  "teleport: elevated click preserves yaw");
+        }
+        // Close hides the panel; a hidden panel refuses clicks.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel panel(&store, &rig);
+            const double start[3] = {7.0, 8.0, 0.0};
+            check(rig.reset(start, 15.0),
+                  "teleport: rig reset for close");
+            check(panel.handle_click(0.5, 0.1),
+                  "teleport: Close click runs");
+            check(!panel.visible(), "teleport: Close hides the panel");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          TeleportPanelEventKind::kClosed,
+                  "teleport: Close emits kClosed");
+            check(near3(rig.feet(), 7.0, 8.0, 0.0),
+                  "teleport: Close leaves the rig alone");
+            check(!panel.handle_click(0.5, 0.9),
+                  "teleport: hidden panel refuses clicks");
+            check(near3(rig.feet(), 7.0, 8.0, 0.0),
+                  "teleport: refused click leaves the rig alone");
+            panel.set_visible(true);
+            check(panel.handle_click(0.5, 0.9),
+                  "teleport: re-shown panel takes clicks again");
+        }
+        // Refusals: non-finite coordinates, v outside [0, 1].
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel panel(&store, &rig);
+            const double start[3] = {3.0, 4.0, 0.0};
+            check(rig.reset(start, 0.0),
+                  "teleport: rig reset for refusals");
+            check(!panel.handle_click(
+                      std::numeric_limits<double>::quiet_NaN(), 0.9),
+                  "teleport: NaN u refused");
+            check(!panel.handle_click(
+                      0.5, std::numeric_limits<double>::quiet_NaN()),
+                  "teleport: NaN v refused");
+            check(!panel.handle_click(0.5, -0.1),
+                  "teleport: v below the panel refused");
+            check(!panel.handle_click(0.5, 1.1),
+                  "teleport: v above the panel refused");
+            check(near3(rig.feet(), 3.0, 4.0, 0.0),
+                  "teleport: refused clicks leave the rig alone");
+            check(panel.events().empty(),
+                  "teleport: refused clicks emit no events");
+        }
+        // refresh(): the geometry follows the live store, the
+        // labels follow it without a refresh, and a removed
+        // landmark simply stops being a row.
+        {
+            auto mark = [](const char* id, const char* name,
+                           const char* region, double x, double y,
+                           double z) {
+                Landmark m;
+                m.id = id;
+                m.name = name;
+                m.region = region;
+                m.position[0] = x;
+                m.position[1] = y;
+                m.position[2] = z;
+                return m;
+            };
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel panel(&store, &rig);
+            check(near(panel.panel().height_m, 0.2),
+                  "teleport: empty store height 0.2 m");
+            check(store.add_landmark(mark("l1", "Shop", "Bay City", 10,
+                                         20, 30)),
+                  "teleport: landmark added for refresh");
+            check(panel.row_count() == 3,
+                  "teleport: row count follows the store live");
+            check(panel.row_label(1) == "Shop",
+                  "teleport: label follows the store without refresh");
+            check(near(panel.panel().height_m, 0.2),
+                  "teleport: height is stale until refresh");
+            panel.refresh();
+            check(near(panel.panel().height_m, 0.3),
+                  "teleport: refresh grows the height");
+            check(store.remove_landmark("l1"),
+                  "teleport: landmark removed for refresh");
+            check(panel.row_count() == 2,
+                  "teleport: row count drops on remove");
+            check(panel.row_label(1) == "Close",
+                  "teleport: removed landmark stops being a row");
+            panel.refresh();
+            check(near(panel.panel().height_m, 0.2),
+                  "teleport: refresh shrinks the height");
+            const double start[3] = {0.0, 0.0, 0.0};
+            check(rig.reset(start, 0.0),
+                  "teleport: rig reset after refresh");
+            check(panel.handle_click(0.5, 0.9),
+                  "teleport: Home still works after refresh");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "teleport: Home after refresh teleports");
+        }
+        // The UiPointer wiring: only a click on this panel's id
+        // applies, and only while it is visible.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            UiPanel panel_geom = default_teleport_panel(11);
+            TeleportPanel panel(&store, &rig, panel_geom);
+            const double start[3] = {9.0, 9.0, 0.0};
+            check(rig.reset(start, 60.0),
+                  "teleport: rig reset for ui-event run");
+            UiEvent other_panel{UiEventKind::kClick, 99, 0.5, 0.9};
+            check(!panel.handle_ui_event(other_panel),
+                  "teleport: click on another panel ignored");
+            UiEvent hover{UiEventKind::kHoverEnter, 11, 0.5, 0.9};
+            check(!panel.handle_ui_event(hover),
+                  "teleport: hover is not a click");
+            UiEvent click{UiEventKind::kClick, 11, 0.5, 0.9};
+            check(panel.handle_ui_event(click),
+                  "teleport: ui click on the Home row runs");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "teleport: ui click teleports home");
+            panel.set_visible(false);
+            check(!panel.handle_ui_event(click),
+                  "teleport: ui click on a hidden panel ignored");
         }
     }
 
