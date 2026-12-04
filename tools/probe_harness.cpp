@@ -95,6 +95,7 @@
 #include "linkpoint_oculus/xr_pick.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_recenter.h"
+#include "linkpoint_oculus/xr_frame_timing.h"
 #include "linkpoint_oculus/xr_rig.h"
 #include "linkpoint_oculus/xr_chat.h"
 #include "linkpoint_oculus/xr_gizmo.h"
@@ -5411,6 +5412,231 @@ int main(int argc, char** argv) {
             check(near(cal.effective_eye_height_m(rig.eye_height_m()),
                       1.65),
                   "recenter: rig composition effective eye height is tracked");
+        }
+    }
+
+    // --- M6.4 frame timing / performance HUD ----------------------
+    {
+        // Empty before any frame: every stat reads 0 and the HUD
+        // says there are no frames yet.
+        {
+            FrameTiming ft;
+            check(near(ft.target_interval_s(), 1.0 / 90.0),
+                  "frame: default target interval is 1/90 s");
+            check(ft.frame_count() == 0,
+                  "frame: no frames before any recording");
+            check(ft.window_frame_count() == 0,
+                  "frame: empty window before any recording");
+            check(ft.dropped_frame_count() == 0,
+                  "frame: no dropped frames before any recording");
+            check(ft.mean_frame_time_ms() == 0.0,
+                  "frame: mean 0 before any recording");
+            check(ft.p95_frame_time_ms() == 0.0,
+                  "frame: p95 0 before any recording");
+            check(ft.fps() == 0.0,
+                  "frame: fps 0 before any recording");
+            check(ft.hud_line() == "no frames yet",
+                  "frame: HUD reads no frames yet");
+            check(ft.last_error().empty(),
+                  "frame: no error before any recording");
+        }
+
+        // One frame at exactly the target interval: the mean and
+        // the p95 are that frame, fps is the refresh rate, and
+        // nothing is dropped.
+        {
+            FrameTiming ft;
+            check(ft.record_frame(1.0 / 90.0),
+                  "frame: recording a target-interval frame succeeds");
+            check(ft.frame_count() == 1,
+                  "frame: count 1 after one frame");
+            check(ft.window_frame_count() == 1,
+                  "frame: window 1 after one frame");
+            check(ft.dropped_frame_count() == 0,
+                  "frame: a target-interval frame is not dropped");
+            check(near(ft.mean_frame_time_ms(), 1000.0 / 90.0),
+                  "frame: mean of one frame is its duration");
+            check(near(ft.p95_frame_time_ms(), 1000.0 / 90.0),
+                  "frame: p95 of one frame is its duration");
+            check(near(ft.fps(), 90.0),
+                  "frame: fps is 90 at the target interval");
+            check(ft.hud_line() ==
+                      "frame 11.1 ms mean, 11.1 ms p95, 90.0 fps, "
+                      "0 dropped",
+                  "frame: HUD line for one target-interval frame");
+        }
+
+        // Mean and p95 over a known window: 19 frames at 10 ms
+        // and 1 at 100 ms — the mean is 14.5 ms, and the p95 is
+        // still 10 ms because only 5% of the window is slow.
+        {
+            FrameTiming ft;
+            for (int i = 0; i < 19; ++i) {
+                check(ft.record_frame(0.010),
+                      "frame: recording a 10 ms frame succeeds");
+            }
+            check(ft.record_frame(0.100),
+                  "frame: recording a 100 ms frame succeeds");
+            check(ft.frame_count() == 20,
+                  "frame: count 20 after twenty frames");
+            check(near(ft.mean_frame_time_ms(), 14.5),
+                  "frame: mean over 19 fast + 1 slow is 14.5 ms");
+            check(near(ft.p95_frame_time_ms(), 10.0),
+                  "frame: p95 stays 10 ms when only 5% are slow");
+            check(near(ft.fps(), 1000.0 / 14.5),
+                  "frame: fps follows the mean");
+            check(ft.dropped_frame_count() == 1,
+                  "frame: the 100 ms frame is dropped at 90 Hz");
+        }
+
+        // The p95 moves when the slow tail grows past 5%: 94
+        // frames at 10 ms and 6 at 50 ms — the nearest-rank
+        // index (ceil(0.95 * 100) - 1 = 94) lands on a slow
+        // frame.
+        {
+            FrameTiming ft;
+            for (int i = 0; i < 94; ++i) ft.record_frame(0.010);
+            for (int i = 0; i < 6; ++i) ft.record_frame(0.050);
+            check(near(ft.mean_frame_time_ms(), 12.4),
+                  "frame: mean over 94 fast + 6 slow is 12.4 ms");
+            check(near(ft.p95_frame_time_ms(), 50.0),
+                  "frame: p95 is 50 ms when 6% are slow");
+            check(ft.dropped_frame_count() == 6,
+                  "frame: all six 50 ms frames are dropped");
+            check(ft.hud_line() ==
+                      "frame 12.4 ms mean, 50.0 ms p95, 80.6 fps, "
+                      "6 dropped",
+                  "frame: HUD line with a slow tail");
+        }
+
+        // The dropped boundary is exclusive: a frame exactly
+        // 2x the target is not dropped, one past it is.
+        {
+            FrameTiming ft;
+            check(ft.record_frame(2.0 / 90.0),
+                  "frame: recording a 2x-target frame succeeds");
+            check(ft.dropped_frame_count() == 0,
+                  "frame: exactly 2x the target is not dropped");
+            check(ft.record_frame(2.0 / 90.0 + 0.0001),
+                  "frame: recording a just-past-2x frame succeeds");
+            check(ft.dropped_frame_count() == 1,
+                  "frame: just past 2x the target is dropped");
+        }
+
+        // The window holds only the last 120 frames: 10 frames
+        // at 100 ms followed by 120 at 10 ms leave a window of
+        // all 10 ms frames, while the dropped count keeps the
+        // ten slow ones (it is cumulative, not windowed).
+        {
+            FrameTiming ft;
+            for (int i = 0; i < 10; ++i) ft.record_frame(0.100);
+            for (int i = 0; i < 120; ++i) ft.record_frame(0.010);
+            check(ft.frame_count() == 130,
+                  "frame: count 130 after 130 frames");
+            check(ft.window_frame_count() == 120,
+                  "frame: window caps at 120 frames");
+            check(near(ft.mean_frame_time_ms(), 10.0),
+                  "frame: mean is 10 ms once the slow frames age out");
+            check(near(ft.p95_frame_time_ms(), 10.0),
+                  "frame: p95 is 10 ms once the slow frames age out");
+            check(ft.dropped_frame_count() == 10,
+                  "frame: dropped count keeps the aged-out slow frames");
+        }
+
+        // The target interval is settable (a Rift S runs at
+        // 80 Hz) and the dropped rule follows the new target.
+        {
+            FrameTiming ft;
+            check(ft.set_target_interval_s(1.0 / 80.0),
+                  "frame: setting the Rift S interval succeeds");
+            check(near(ft.target_interval_s(), 1.0 / 80.0),
+                  "frame: target interval reads 1/80 s");
+            check(ft.record_frame(1.0 / 45.0),
+                  "frame: recording a 1/45 s frame succeeds");
+            check(ft.dropped_frame_count() == 0,
+                  "frame: 1/45 s is not dropped at 80 Hz");
+            check(ft.record_frame(1.0 / 30.0),
+                  "frame: recording a 1/30 s frame succeeds");
+            check(ft.dropped_frame_count() == 1,
+                  "frame: 1/30 s is dropped at 80 Hz");
+        }
+
+        // Refusals leave the state untouched: a bad target
+        // interval keeps the old one, a bad frame duration
+        // records nothing.
+        {
+            FrameTiming ft;
+            check(ft.record_frame(1.0 / 90.0),
+                  "frame: refusal setup succeeds");
+            const double interval_before = ft.target_interval_s();
+            check(!ft.set_target_interval_s(0.0),
+                  "frame: zero target interval refused");
+            check(!ft.set_target_interval_s(-1.0 / 90.0),
+                  "frame: negative target interval refused");
+            check(!ft.set_target_interval_s(std::nan("")),
+                  "frame: NaN target interval refused");
+            check(!ft.set_target_interval_s(2.0),
+                  "frame: 2 s target interval refused");
+            check(near(ft.target_interval_s(), interval_before),
+                  "frame: refusals keep the target interval");
+            check(!ft.record_frame(0.0),
+                  "frame: zero frame duration refused");
+            check(!ft.record_frame(-0.001),
+                  "frame: negative frame duration refused");
+            check(!ft.record_frame(std::nan("")),
+                  "frame: NaN frame duration refused");
+            check(!ft.record_frame(
+                      std::numeric_limits<double>::infinity()),
+                  "frame: infinite frame duration refused");
+            check(ft.frame_count() == 1,
+                  "frame: refusals record no frames");
+            check(ft.window_frame_count() == 1,
+                  "frame: refusals leave the window alone");
+            check(ft.dropped_frame_count() == 0,
+                  "frame: refusals drop no frames");
+            check(!ft.last_error().empty(),
+                  "frame: refusal sets last_error");
+            check(near(ft.mean_frame_time_ms(), 1000.0 / 90.0),
+                  "frame: refusals keep the mean");
+        }
+
+        // Refusals on a fresh timing leave it empty.
+        {
+            FrameTiming ft;
+            check(!ft.record_frame(0.0),
+                  "frame: fresh refusal on a zero duration");
+            check(ft.frame_count() == 0,
+                  "frame: fresh refusal records nothing");
+            check(ft.hud_line() == "no frames yet",
+                  "frame: fresh refusal keeps the HUD empty");
+        }
+
+        // Reset clears the window, the counts, and the dropped
+        // total, and the HUD goes back to empty.
+        {
+            FrameTiming ft;
+            for (int i = 0; i < 5; ++i) ft.record_frame(0.100);
+            check(ft.frame_count() == 5,
+                  "frame: reset setup records five frames");
+            check(ft.dropped_frame_count() == 5,
+                  "frame: reset setup drops five frames");
+            ft.reset();
+            check(ft.frame_count() == 0,
+                  "frame: reset clears the frame count");
+            check(ft.window_frame_count() == 0,
+                  "frame: reset clears the window");
+            check(ft.dropped_frame_count() == 0,
+                  "frame: reset clears the dropped count");
+            check(ft.mean_frame_time_ms() == 0.0,
+                  "frame: reset clears the mean");
+            check(ft.p95_frame_time_ms() == 0.0,
+                  "frame: reset clears the p95");
+            check(ft.fps() == 0.0,
+                  "frame: reset clears the fps");
+            check(ft.hud_line() == "no frames yet",
+                  "frame: reset restores the empty HUD");
+            check(near(ft.target_interval_s(), 1.0 / 90.0),
+                  "frame: reset keeps the target interval");
         }
     }
 

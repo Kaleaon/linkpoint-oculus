@@ -46,6 +46,7 @@ add_library(lpoculus_core STATIC
     src/xr_appearance.cpp
     src/xr_media.cpp
     src/xr_comfort.cpp
+    src/xr_frame_timing.cpp
     src/xr_recenter.cpp
     src/xr_settings.cpp
     src/xr_social.cpp
@@ -152,7 +153,11 @@ endif()
 # the headset's forward, floor offset from the tracked eye
 # height clamped to [-1, +1] m, identity before any recenter,
 # refusals leave the calibration untouched — no OpenXR calls,
-# no grid traffic, no rendering).
+# no grid traffic, no rendering), and the M6 frame timing /
+# performance HUD (rolling mean / p95 frame time over the
+# last 120 frames, dropped-frame count past 2x the target
+# interval, the one-line HUD string — statistics only, no
+# OpenXR calls, no grid traffic, no rendering).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

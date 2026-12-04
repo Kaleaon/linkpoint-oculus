@@ -36,10 +36,11 @@ needs the grid waits on linkpoint-base.
   — see docs/M6-RECENTER.md. The real `xrLocateSpace` reads
   are Windows-gated; the calibration is per-session, not
   persisted.
-- [ ] **M6.4 frame timing / performance HUD**: rolling frame
-  time (mean / p95 over the last 120 frames), dropped-frame
-  count (frames past 2x the target interval), and a
-  one-line HUD string the mirror window can print. Logic
+- [x] **M6.4 frame timing / performance HUD** (Dec 4, 2026):
+  `FrameTiming` — rolling frame time (mean / p95 over the
+  last 120 frames), dropped-frame count (frames past 2x the
+  target interval), and a one-line HUD string the mirror
+  window can print — see docs/M6-FRAME-TIMING.md. Logic
   half: statistics only, no rendering — the Filament leg
   drawing the HUD is Windows-gated.
 - [ ] **M6.5 boundary / guardian proximity**: play-space
