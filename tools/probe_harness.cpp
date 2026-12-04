@@ -42,6 +42,11 @@
 //     (one URL per prim, play / pause / stop, volume, seek,
 //     duration, loop wrap, end-of-media — no OpenXR calls,
 //     no grid traffic, no media execution).
+//   * the M6 comfort settings follow the comfort rules
+//     (snap / smooth turn, snap angle steps, smooth /
+//     teleport locomotion, seated / standing eye heights,
+//     walk speed, movement vignette — no OpenXR calls, no
+//     grid traffic, no rendering).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -70,6 +75,7 @@
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/tos_acceptance.h"
 #include "linkpoint_oculus/xr_appearance.h"
+#include "linkpoint_oculus/xr_comfort.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
@@ -4632,6 +4638,256 @@ int main(int argc, char** argv) {
               "media: clearing an unknown prim refused");
         check(!surf.media("", &entry),
               "media: empty prim id lookup refused");
+    }
+
+    // --- M6 comfort settings ------------------------------------------
+    {
+        // Names.
+        check(std::strcmp(turn_mode_name(TurnMode::kSnap), "snap") == 0,
+              "comfort: snap turn mode named");
+        check(std::strcmp(turn_mode_name(TurnMode::kSmooth), "smooth") == 0,
+              "comfort: smooth turn mode named");
+        check(std::strcmp(turn_mode_name(static_cast<TurnMode>(7)),
+                          "unknown") == 0,
+              "comfort: unknown turn mode named unknown");
+        check(std::strcmp(locomotion_mode_name(LocomotionMode::kSmooth),
+                          "smooth") == 0,
+              "comfort: smooth locomotion named");
+        check(std::strcmp(
+                  locomotion_mode_name(LocomotionMode::kTeleport),
+                  "teleport") == 0,
+              "comfort: teleport locomotion named");
+        check(std::strcmp(
+                  locomotion_mode_name(static_cast<LocomotionMode>(7)),
+                  "unknown") == 0,
+              "comfort: unknown locomotion named unknown");
+        check(std::strcmp(
+                  ComfortSettings::event_name(
+                      ComfortEventKind::kSettingChanged),
+                  "setting_changed") == 0,
+              "comfort: setting_changed event named");
+        check(std::strcmp(ComfortSettings::event_name(
+                              ComfortEventKind::kReset),
+                          "reset") == 0,
+              "comfort: reset event named");
+        check(std::strcmp(ComfortSettings::event_name(
+                              static_cast<ComfortEventKind>(7)),
+                          "unknown") == 0,
+              "comfort: unknown event named unknown");
+
+        // Defaults.
+        ComfortSettingsValues def = default_comfort_values();
+        check(valid_comfort_values(def), "comfort: defaults are valid");
+        check(def.turn_mode == TurnMode::kSnap,
+              "comfort: default turn mode is snap");
+        check(def.snap_turn_angle_deg == 45.0,
+              "comfort: default snap angle is 45");
+        check(def.locomotion_mode == LocomotionMode::kSmooth,
+              "comfort: default locomotion is smooth");
+        check(!def.seated, "comfort: default is standing");
+        check(def.standing_eye_height_m == 1.7,
+              "comfort: default standing height is 1.7");
+        check(def.seated_eye_height_m == 1.2,
+              "comfort: default seated height is 1.2");
+        check(def.walk_speed_m_s == 3.0,
+              "comfort: default walk speed is 3.0");
+        check(def.vignette_strength == 0.0,
+              "comfort: default vignette is off");
+
+        ComfortSettings settings;
+        check(settings.is_default(), "comfort: fresh settings default");
+        check(settings.effective_eye_height_m() == 1.7,
+              "comfort: standing eye height is effective");
+        check(settings.turn_step_deg() == 45.0,
+              "comfort: snap step is the snap angle");
+        check(!settings.vignette_active(),
+              "comfort: vignette inactive at zero strength");
+
+        // Validation boundaries.
+        ComfortSettingsValues bad = def;
+        bad.snap_turn_angle_deg = 37.0;
+        check(!valid_comfort_values(bad),
+              "comfort: free snap angle refused");
+        bad = def;
+        bad.snap_turn_angle_deg = 0.0;
+        check(!valid_comfort_values(bad),
+              "comfort: zero snap angle refused");
+        bad = def;
+        bad.turn_mode = static_cast<TurnMode>(7);
+        check(!valid_comfort_values(bad),
+              "comfort: unknown turn mode refused");
+        bad = def;
+        bad.locomotion_mode = static_cast<LocomotionMode>(7);
+        check(!valid_comfort_values(bad),
+              "comfort: unknown locomotion refused");
+        bad = def;
+        bad.standing_eye_height_m = 0.9;
+        check(!valid_comfort_values(bad),
+              "comfort: standing height below range refused");
+        bad = def;
+        bad.standing_eye_height_m = 2.3;
+        check(!valid_comfort_values(bad),
+              "comfort: standing height above range refused");
+        bad = def;
+        bad.seated_eye_height_m = 0.7;
+        check(!valid_comfort_values(bad),
+              "comfort: seated height below range refused");
+        bad = def;
+        bad.seated_eye_height_m = 1.7;
+        check(!valid_comfort_values(bad),
+              "comfort: seated height above range refused");
+        bad = def;
+        bad.walk_speed_m_s = 0.4;
+        check(!valid_comfort_values(bad),
+              "comfort: walk speed below range refused");
+        bad = def;
+        bad.walk_speed_m_s = 6.1;
+        check(!valid_comfort_values(bad),
+              "comfort: walk speed above range refused");
+        bad = def;
+        bad.vignette_strength = -0.1;
+        check(!valid_comfort_values(bad),
+              "comfort: negative vignette refused");
+        bad = def;
+        bad.vignette_strength = 1.1;
+        check(!valid_comfort_values(bad),
+              "comfort: vignette above 1 refused");
+        bad = def;
+        bad.walk_speed_m_s = std::nan("");
+        check(!valid_comfort_values(bad),
+              "comfort: NaN walk speed refused");
+        // Every offered snap angle is valid.
+        for (double angle : {15.0, 30.0, 45.0, 90.0}) {
+            bad = def;
+            bad.snap_turn_angle_deg = angle;
+            check(valid_comfort_values(bad),
+                  "comfort: offered snap angle accepted");
+        }
+
+        // Turn mode + snap angle.
+        check(settings.set_turn_mode(TurnMode::kSmooth),
+              "comfort: smooth turn accepted");
+        check(settings.events().size() == 1 &&
+                  settings.events()[0].kind ==
+                      ComfortEventKind::kSettingChanged &&
+                  settings.events()[0].setting == "turn_mode" &&
+                  settings.events()[0].value == 1.0,
+              "comfort: turn mode change emits its event");
+        check(settings.turn_step_deg() == 0.0,
+              "comfort: smooth turning has no step");
+        check(!settings.is_default(),
+              "comfort: changed settings are not default");
+        check(!settings.set_turn_mode(static_cast<TurnMode>(7)),
+              "comfort: unknown turn mode setter refused");
+        check(settings.values().turn_mode == TurnMode::kSmooth,
+              "comfort: refused turn mode leaves the mode alone");
+        check(settings.events().empty(),
+              "comfort: refused setter emits nothing");
+        check(!settings.last_error().empty(),
+              "comfort: refused setter sets an error");
+        check(settings.set_snap_turn_angle_deg(90.0),
+              "comfort: 90 degree snap accepted");
+        check(settings.turn_step_deg() == 0.0,
+              "comfort: angle change does not re-snap smooth mode");
+        check(settings.set_turn_mode(TurnMode::kSnap),
+              "comfort: snap turn restored");
+        check(settings.turn_step_deg() == 90.0,
+              "comfort: snap step follows the stored angle");
+        check(!settings.set_snap_turn_angle_deg(37.0),
+              "comfort: free snap angle setter refused");
+        check(settings.values().snap_turn_angle_deg == 90.0,
+              "comfort: refused angle leaves the angle alone");
+        check(!settings.set_snap_turn_angle_deg(std::nan("")),
+              "comfort: NaN snap angle refused");
+
+        // Locomotion mode + vignette.
+        check(settings.set_locomotion_mode(LocomotionMode::kTeleport),
+              "comfort: teleport locomotion accepted");
+        check(settings.events().size() == 1 &&
+                  settings.events()[0].setting == "locomotion_mode" &&
+                  settings.events()[0].value == 1.0,
+              "comfort: locomotion change emits its event");
+        check(!settings.set_locomotion_mode(
+                  static_cast<LocomotionMode>(7)),
+              "comfort: unknown locomotion setter refused");
+        check(settings.set_vignette_strength(0.5),
+              "comfort: vignette 0.5 accepted");
+        check(!settings.vignette_active(),
+              "comfort: vignette inactive while teleporting");
+        check(settings.set_locomotion_mode(LocomotionMode::kSmooth),
+              "comfort: smooth locomotion restored");
+        check(settings.vignette_active(),
+              "comfort: vignette active while smooth at 0.5");
+        check(settings.set_vignette_strength(0.0),
+              "comfort: vignette back to off");
+        check(!settings.vignette_active(),
+              "comfort: vignette inactive at zero again");
+        check(!settings.set_vignette_strength(1.1),
+              "comfort: vignette above 1 refused");
+        check(settings.values().vignette_strength == 0.0,
+              "comfort: refused vignette leaves the strength alone");
+        check(!settings.set_vignette_strength(-1.0),
+              "comfort: negative vignette refused");
+
+        // Seated / standing + eye heights.
+        check(settings.set_seated(true), "comfort: sit down accepted");
+        check(settings.events().size() == 1 &&
+                  settings.events()[0].setting == "seated" &&
+                  settings.events()[0].value == 1.0,
+              "comfort: seated change emits its event");
+        check(settings.effective_eye_height_m() == 1.2,
+              "comfort: seated eye height is effective");
+        check(settings.set_seated_eye_height_m(1.5),
+              "comfort: seated height 1.5 accepted");
+        check(settings.effective_eye_height_m() == 1.5,
+              "comfort: seated height change is effective");
+        check(!settings.set_seated_eye_height_m(1.7),
+              "comfort: seated height above range refused");
+        check(settings.values().seated_eye_height_m == 1.5,
+              "comfort: refused seated height leaves it alone");
+        check(settings.set_standing_eye_height_m(1.9),
+              "comfort: standing height 1.9 accepted");
+        check(settings.effective_eye_height_m() == 1.5,
+              "comfort: standing height does not move a seated user");
+        check(!settings.set_standing_eye_height_m(0.9),
+              "comfort: standing height below range refused");
+        check(settings.values().standing_eye_height_m == 1.9,
+              "comfort: refused standing height leaves it alone");
+        check(settings.set_seated(false), "comfort: stand up accepted");
+        check(settings.effective_eye_height_m() == 1.9,
+              "comfort: standing height is effective again");
+        check(settings.events().size() == 1 &&
+                  settings.events()[0].setting == "seated" &&
+                  settings.events()[0].value == 0.0,
+              "comfort: standing change emits zero value");
+
+        // Walk speed.
+        check(settings.set_walk_speed_m_s(4.5),
+              "comfort: walk speed 4.5 accepted");
+        check(settings.events().size() == 1 &&
+                  settings.events()[0].setting == "walk_speed_m_s" &&
+                  settings.events()[0].value == 4.5,
+              "comfort: walk speed change emits its event");
+        check(!settings.set_walk_speed_m_s(0.4),
+              "comfort: walk speed below range refused");
+        check(settings.values().walk_speed_m_s == 4.5,
+              "comfort: refused walk speed leaves it alone");
+        check(!settings.set_walk_speed_m_s(std::nan("")),
+              "comfort: NaN walk speed refused");
+
+        // Reset.
+        settings.reset();
+        check(settings.events().size() == 1 &&
+                  settings.events()[0].kind ==
+                      ComfortEventKind::kReset &&
+                  settings.events()[0].setting.empty(),
+              "comfort: reset emits one kReset");
+        check(settings.is_default(),
+              "comfort: reset restores the defaults");
+        check(settings.effective_eye_height_m() == 1.7,
+              "comfort: reset restores the standing height");
+        check(settings.turn_step_deg() == 45.0,
+              "comfort: reset restores the 45 step");
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

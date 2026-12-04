@@ -1,0 +1,81 @@
+# M6 comfort, settings & session polish (Dec 4, 2026)
+
+M1–M4 landed the shell, M5 landed viewer-feature parity. M6
+is the polish pass: the comfort, settings, and session
+behaviour that makes the viewer livable for long sessions in
+a headset. Each item follows the same split as M1–M5 — the
+harness-provable logic half lands here first, the Filament /
+Win32 leg and any `lp_*` core surface follow when their gates
+clear. The shell never reimplements protocol: anything that
+needs the grid waits on linkpoint-base.
+
+## Queue (in order)
+
+- [x] **M6.1 comfort settings** (Dec 4, 2026):
+  `ComfortSettings` — snap / smooth turn (snap angle 15 /
+  30 / 45 / 90, default 45), smooth / teleport locomotion
+  preference, seated / standing eye heights (1.7 m / 1.2 m
+  defaults), walk speed (default 3.0 m/s), movement
+  vignette strength (default off, active only while smooth)
+  — see docs/M6-COMFORT.md. Pure shell preferences, no
+  `lp_*` surface involved. The VR settings panel and the
+  Filament vignette leg are Windows-gated.
+- [ ] **M6.2 settings persistence**: save / load the M6.1
+  comfort settings (and later the M6 settings) to a
+  per-user text file, DiagnosticsPrefs pattern — exact
+  `key=value` lines only, malformed lines ignored, missing
+  file means defaults. Logic half: serialise + parse +
+  round-trip. No UI, no network.
+- [ ] **M6.3 recenter / play-space calibration**: recenter
+  the yaw (the rig's forward becomes the headset's forward)
+  and set the floor height from the headset's tracked
+  position; a recenter request records the yaw offset and
+  the floor offset the rig applies. Logic half: offset math
+  + clamping (floor offset sane range, yaw normalised to
+  [0, 360)). The real `xrLocateSpace` reads are
+  Windows-gated.
+- [ ] **M6.4 frame timing / performance HUD**: rolling frame
+  time (mean / p95 over the last 120 frames), dropped-frame
+  count (frames past 2x the target interval), and a
+  one-line HUD string the mirror window can print. Logic
+  half: statistics only, no rendering — the Filament leg
+  drawing the HUD is Windows-gated.
+- [ ] **M6.5 boundary / guardian proximity**: play-space
+  bounds (rectangle, metres), distance from the head pose
+  to the nearest edge, and a three-level proximity state
+  (clear / near / at-edge) with hysteresis so the warning
+  does not flicker. Logic half: geometry only — the real
+  OpenXR boundary reads (`xrGetReferenceSpaceBoundsRect`)
+  are Windows-gated.
+- [ ] **M6.6 in-VR text entry**: the missing leg from M4
+  chat — a laser-pointer keyboard panel (keys, shift,
+  backspace, submit / dismiss) feeding the chat log's
+  local echo. Logic half: key map + edit buffer state
+  machine. The Filament leg drawing the keyboard is
+  Windows-gated; what the panel looks like is Joe's call
+  when work reaches it.
+- [ ] **M6.7 idle / auto-away**: idle timer from the last
+  controller input, away state after a configurable
+  threshold (default 10 minutes), auto-away clears on the
+  next input. Logic half: timer + state only — whether
+  away is reported to the grid waits on the `lp_*`
+  presence surface (base-gated, follow-up).
+
+## Not in M6
+
+- Anything SteamVR-specific; Quest standalone (different
+  model, different repo if Joe ever wants it — see
+  SCOPE.md).
+- The M2 Filament seam and the real `xr*` action reads stay
+  Windows-gated wherever they sit; the M1 first Windows
+  build and first run against a real `linkpoint_base.dll`
+  stay Joe/hardware-gated.
+- M5.6 voice chat transport stays a base/core question —
+  it is not in M6 either; it moves when the core does.
+
+## Labels
+
+Everything in this queue is UNVERIFIED-ON-WINDOWS /
+UNVERIFIED-ON-HEADSET until a Windows + Rift run proves it,
+and UNVERIFIED-AGAINST-REAL-DLL until proven against live
+grid data.

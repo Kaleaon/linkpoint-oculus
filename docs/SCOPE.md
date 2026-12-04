@@ -33,11 +33,23 @@ M1–M4 landed the shell; M5 is parity: the viewer features a flat Linkpoint use
 
 - [x] M5.1 object picking — touch / sit / pay (Dec 3, 2026): `ObjectPicker` (ray/sphere hit, hover + press / release / click / context / deselect, `update_no_ray` never invents a click) — `include/linkpoint_oculus/xr_pick.h` + `src/xr_pick.cpp`, harness 710 checks, 0 failures — see docs/M5-PICK.md. Sit / pay execution waits on the `lp_*` object-action surface in linkpoint-base (follow-up, not a blocker); the Filament leg drawing the highlight is Windows-gated.
 - [x] M5.2 inventory in VR (browse / wear / rez) — logic half (Dec 4, 2026): `InventoryBrowser` (tree walk + navigation + wear / attach / rez state machine) — `include/linkpoint_oculus/xr_inventory.h` + `src/xr_inventory.cpp`, harness 859 checks, 0 failures — see docs/M5-INVENTORY.md. Base-gated: no `lp_*` inventory surface exists yet. The Filament leg drawing the VR panel is Windows-gated.
-- [ ] M5.3 avatar appearance / wearables — base-gated: no appearance surface exists yet.
+- [x] M5.3 avatar appearance / wearables (Dec 4, 2026): `AvatarAppearance` (15 SL wearable slots: 4 body parts + 11 clothing, replace on wear, same-id refusals, outfit snapshots with slot-ordered apply + no-op re-apply, bake-dirty flag) — `include/linkpoint_oculus/xr_appearance.h` + `src/xr_appearance.cpp`, harness 998 checks, 0 failures — see docs/M5-APPEARANCE.md. Base-gated: no `lp_*` appearance surface exists yet. The baked-appearance upload and the Filament avatar leg are Windows-gated.
 - [x] M5.4 build / edit prims in VR — logic half (Dec 3, 2026): prim transform gizmo math (`TransformGizmo`, world-axis handles + centre sphere, grab / drag / release, translate / rotate / scale with snapping) — `include/linkpoint_oculus/xr_gizmo.h` + `src/xr_gizmo.cpp`, harness 790 checks, 0 failures — see docs/M5-GIZMO.md. Applying the edited transform is base-gated: no `lp_*` object-update surface exists yet. The VR edit panel's contents are still Joe's call.
 - [x] M5.5 search / directory + landmarks — logic half (Dec 4, 2026): `SearchDirectory` (ranked result list, name matches first, case-insensitive, empty query refused, results are a snapshot until re-searched) + `LandmarkStore` (named landmarks, `teleport_target()` hands the rig the feet position) — `include/linkpoint_oculus/xr_search.h` + `src/xr_search.cpp`, harness 935 checks, 0 failures — see docs/M5-SEARCH.md. Base-gated: no `lp_*` search surface exists yet. The Filament leg drawing the VR panel is Windows-gated.
 - [ ] M5.6 voice chat transport — base/core question, carried from M4.
 - [x] M5.7 media on a prim / MOAP — logic half (Dec 4, 2026): `MediaSurface` (one URL per prim, play / pause / stop, volume, seek, duration, loop wrap, end-of-media) — `include/linkpoint_oculus/xr_media.h` + `src/xr_media.cpp`, harness 1111 checks, 0 failures — see docs/M5-MEDIA.md. Base-gated: no `lp_*` media surface exists yet. The Filament media-texture leg is Windows-gated.
+
+## In scope for M6 (comfort, settings & session polish)
+
+M5 is complete except M5.6 voice transport (a base/core question). M6 is the polish pass: comfort, settings, and session behaviour for long sessions in a headset. Full queue in docs/M6-POLISH.md.
+
+- [x] M6.1 comfort settings — logic half (Dec 4, 2026): `ComfortSettings` (snap / smooth turn with 15 / 30 / 45 / 90° snap angles, smooth / teleport locomotion preference, seated / standing eye heights, walk speed, movement vignette active only while smooth) — `include/linkpoint_oculus/xr_comfort.h` + `src/xr_comfort.cpp`, harness checks, 0 failures — see docs/M6-COMFORT.md. Pure shell preferences, no `lp_*` surface involved. The VR settings panel and the Filament vignette leg are Windows-gated.
+- [ ] M6.2 settings persistence (save / load the comfort settings, DiagnosticsPrefs pattern).
+- [ ] M6.3 recenter / play-space calibration (yaw + floor offsets for the rig).
+- [ ] M6.4 frame timing / performance HUD (rolling frame stats, dropped-frame count).
+- [ ] M6.5 boundary / guardian proximity (play-space rectangle, three-level proximity with hysteresis).
+- [ ] M6.6 in-VR text entry (laser-pointer keyboard feeding the M4 chat log).
+- [ ] M6.7 idle / auto-away (idle timer, away state; grid reporting is base-gated).
 
 ## Explicitly NOT in M1
 
