@@ -25,10 +25,13 @@ waits on linkpoint-base.
   walk + navigation + wear state machine (harness 859 checks, 0
   failures) — see docs/M5-INVENTORY.md. Base-gated: no `lp_*`
   inventory surface exists in linkpoint-base yet.
-- [ ] **M5.3 avatar appearance / wearables**: baked appearance,
-  attachments, outfit changes in VR. Logic half: wearable slots +
-  outfit state. Base-gated: appearance surface does not exist in
-  linkpoint-base yet.
+- [x] **M5.3 avatar appearance / wearables** (Dec 4, 2026): baked
+  appearance, attachments, outfit changes in VR. Logic half:
+  `AvatarAppearance` — wearable slots (4 body parts + 11
+  clothing, replace on wear) + outfit snapshots + bake-dirty
+  flag (harness 998 checks, 0 failures) — see
+  docs/M5-APPEARANCE.md. Base-gated: appearance surface does
+  not exist in linkpoint-base yet.
 - [x] **M5.4 build / edit prims in VR** (Dec 3, 2026): select a
   prim (M5.1), move / rotate / scale it with the Touch
   controllers. Logic half: prim transform gizmo math —

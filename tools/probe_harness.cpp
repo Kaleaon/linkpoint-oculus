@@ -34,6 +34,10 @@
 //     rules (ranked results, kind filter, result snapshot,
 //     landmark store + teleport target — no OpenXR calls, no
 //     grid traffic, no teleport execution).
+//   * the M5 avatar appearance / wearables follow the
+//     appearance rules (one wearable per slot, replace on
+//     wear, outfit snapshots, bake-dirty flag — no OpenXR
+//     calls, no grid traffic, no appearance execution).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -61,6 +65,7 @@
 #include "linkpoint_oculus/diagnostics_prefs.h"
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/tos_acceptance.h"
+#include "linkpoint_oculus/xr_appearance.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -4088,6 +4093,271 @@ int main(int argc, char** argv) {
                   "search: unknown teleport target refused, out untouched");
             check(!store.teleport_target("l1", nullptr),
                   "search: null teleport output refused");
+        }
+    }
+
+    // --- M5 avatar appearance / wearables -------------------------
+    {
+        auto wear = [](const char* id, const char* name, WearableSlot slot) {
+            Wearable w;
+            w.id = id;
+            w.name = name;
+            w.slot = slot;
+            return w;
+        };
+        // Slot names + body-part split.
+        check(std::string(wearable_slot_name(WearableSlot::kShape)) ==
+                  "shape",
+              "appearance: shape slot named");
+        check(std::string(wearable_slot_name(WearableSlot::kTattoo)) ==
+                  "tattoo",
+              "appearance: tattoo slot named");
+        check(std::string(wearable_slot_name(
+                  static_cast<WearableSlot>(99))) == "unknown",
+              "appearance: unknown slot named unknown");
+        check(is_body_part(WearableSlot::kShape) &&
+                  is_body_part(WearableSlot::kSkin) &&
+                  is_body_part(WearableSlot::kHair) &&
+                  is_body_part(WearableSlot::kEyes) &&
+                  !is_body_part(WearableSlot::kShirt) &&
+                  !is_body_part(WearableSlot::kTattoo),
+              "appearance: body parts are shape/skin/hair/eyes only");
+
+        // Wearable validity.
+        check(valid_wearable(wear("w1", "Skin", WearableSlot::kSkin)),
+              "appearance: valid wearable accepted");
+        check(!valid_wearable(wear("", "Skin", WearableSlot::kSkin)),
+              "appearance: empty id refused");
+        check(!valid_wearable(
+                  wear(std::string(129, 'x').c_str(), "Skin",
+                       WearableSlot::kSkin)),
+              "appearance: overlong id refused");
+        check(!valid_wearable(wear("w1", "", WearableSlot::kSkin)),
+              "appearance: empty name refused");
+        check(!valid_wearable(
+                  wear("w1", "Skin", static_cast<WearableSlot>(99))),
+              "appearance: unknown slot refused");
+
+        // Config validity.
+        check(valid_appearance_config(AppearanceConfig()),
+              "appearance: default config valid");
+        check(!valid_appearance_config(AppearanceConfig{0}),
+              "appearance: max outfits 0 refused");
+        check(!valid_appearance_config(AppearanceConfig{257}),
+              "appearance: max outfits past cap refused");
+
+        // Wear into empty slots; bake flag; lookups.
+        {
+            AvatarAppearance app;
+            check(!app.needs_bake(), "appearance: fresh avatar is baked");
+            check(app.wear(wear("skin1", "Skin", WearableSlot::kSkin)) &&
+                      app.wear(wear("shirt1", "Shirt",
+                                   WearableSlot::kShirt)) &&
+                      app.count() == 2,
+                  "appearance: wear into empty slots");
+            check(app.needs_bake(), "appearance: wear marks dirty");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind == AppearanceEventKind::kWorn &&
+                      app.events()[0].item_id == "shirt1" &&
+                      app.events()[0].slot == WearableSlot::kShirt,
+                  "appearance: wear emits one kWorn event");
+            Wearable found;
+            check(app.worn(WearableSlot::kSkin, &found) &&
+                      found.id == "skin1" && found.name == "Skin",
+                  "appearance: worn lookup by slot");
+            check(!app.worn(WearableSlot::kPants, &found),
+                  "appearance: empty slot lookup misses");
+            check(app.is_worn("skin1") && !app.is_worn("nope"),
+                  "appearance: is_worn");
+            WearableSlot slot;
+            check(app.slot_of("shirt1", &slot) &&
+                      slot == WearableSlot::kShirt,
+                  "appearance: slot_of finds the slot");
+            check(!app.slot_of("nope", &slot),
+                  "appearance: slot_of misses unknown id");
+            std::vector<Wearable> items = app.worn_items();
+            check(items.size() == 2 && items[0].slot == WearableSlot::kSkin &&
+                      items[1].slot == WearableSlot::kShirt,
+                  "appearance: worn_items in slot order");
+            check(!app.worn(static_cast<WearableSlot>(99), &found),
+                  "appearance: unknown slot lookup refused");
+        }
+
+        // Wear refusals: same id twice, same id in another slot.
+        {
+            AvatarAppearance app;
+            app.wear(wear("skin1", "Skin", WearableSlot::kSkin));
+            check(!app.wear(wear("skin1", "Skin", WearableSlot::kSkin)),
+                  "appearance: wearing the same id again refused");
+            check(app.count() == 1 && app.events().empty(),
+                  "appearance: refused wear leaves state and events alone");
+            check(!app.wear(wear("skin1", "Skin", WearableSlot::kShirt)),
+                  "appearance: same id in another slot refused");
+            check(!app.wear(wear("", "Skin", WearableSlot::kSkin)),
+                  "appearance: invalid wearable refused");
+            check(app.count() == 1, "appearance: refusals change nothing");
+        }
+
+        // Replace on wear into an occupied slot.
+        {
+            AvatarAppearance app;
+            app.wear(wear("shirt1", "Old Shirt", WearableSlot::kShirt));
+            app.mark_baked();
+            check(app.wear(wear("shirt2", "New Shirt",
+                               WearableSlot::kShirt)) &&
+                      app.count() == 1,
+                  "appearance: wear into occupied slot replaces");
+            check(app.events().size() == 2 &&
+                      app.events()[0].kind ==
+                          AppearanceEventKind::kRemoved &&
+                      app.events()[0].item_id == "shirt1" &&
+                      app.events()[1].kind == AppearanceEventKind::kWorn &&
+                      app.events()[1].item_id == "shirt2",
+                  "appearance: replace emits removed then worn");
+            Wearable found;
+            check(app.worn(WearableSlot::kShirt, &found) &&
+                      found.id == "shirt2",
+                  "appearance: replacement is the new wearable");
+            check(app.needs_bake(), "appearance: replace marks dirty");
+        }
+
+        // Remove by slot and by id.
+        {
+            AvatarAppearance app;
+            app.wear(wear("skin1", "Skin", WearableSlot::kSkin));
+            app.wear(wear("shirt1", "Shirt", WearableSlot::kShirt));
+            app.mark_baked();
+            check(!app.remove_slot(WearableSlot::kPants),
+                  "appearance: remove from empty slot refused");
+            check(!app.remove_slot(static_cast<WearableSlot>(99)),
+                  "appearance: remove from unknown slot refused");
+            check(!app.remove_item("nope"),
+                  "appearance: remove unknown id refused");
+            check(app.remove_slot(WearableSlot::kSkin) &&
+                      app.count() == 1 &&
+                      app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          AppearanceEventKind::kRemoved &&
+                      app.events()[0].item_id == "skin1",
+                  "appearance: remove_slot takes it off");
+            check(app.needs_bake(), "appearance: remove marks dirty");
+            app.mark_baked();
+            check(app.remove_item("shirt1") && app.count() == 0,
+                  "appearance: remove_item takes it off");
+            check(app.needs_bake(), "appearance: remove_item marks dirty");
+        }
+
+        // Bake flag: mark_baked clears, wear sets again.
+        {
+            AvatarAppearance app;
+            app.wear(wear("skin1", "Skin", WearableSlot::kSkin));
+            check(app.needs_bake(), "appearance: dirty after wear");
+            app.mark_baked();
+            check(!app.needs_bake(), "appearance: mark_baked clears");
+            app.mark_baked();
+            check(!app.needs_bake(), "appearance: mark_baked idempotent");
+        }
+
+        // Outfits: save / duplicate / cap / apply / remove.
+        {
+            AvatarAppearance app(AppearanceConfig{2});
+            app.wear(wear("skin1", "Skin", WearableSlot::kSkin));
+            app.wear(wear("shirt1", "Shirt", WearableSlot::kShirt));
+            check(app.save_outfit("Day") &&
+                      app.outfit_count() == 1 &&
+                      app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          AppearanceEventKind::kOutfitSaved &&
+                      app.events()[0].outfit_name == "Day",
+                  "appearance: save outfit");
+            check(!app.save_outfit("Day"),
+                  "appearance: duplicate outfit name refused");
+            check(!app.save_outfit(""),
+                  "appearance: empty outfit name refused");
+            check(!app.save_outfit(std::string(129, 'o')),
+                  "appearance: overlong outfit name refused");
+            check(app.save_outfit("Night") && app.outfit_count() == 2,
+                  "appearance: second outfit saves");
+            check(!app.save_outfit("Third"),
+                  "appearance: outfit cap refused");
+            check(app.outfit_names().size() == 2 &&
+                      app.outfit_names()[0] == "Day" &&
+                      app.outfit_names()[1] == "Night",
+                  "appearance: outfit names sorted");
+            check(app.has_outfit("Day") && !app.has_outfit("Nope"),
+                  "appearance: has_outfit");
+            Outfit saved;
+            check(app.outfit("Day", &saved) && saved.items.size() == 2 &&
+                      saved.items.at(WearableSlot::kSkin).id == "skin1",
+                  "appearance: outfit lookup returns the snapshot");
+            check(!app.outfit("Nope", &saved),
+                  "appearance: unknown outfit lookup misses");
+        }
+
+        // Saved outfits are snapshots: later wears don't change them.
+        {
+            AvatarAppearance app;
+            app.wear(wear("shirt1", "Shirt", WearableSlot::kShirt));
+            app.save_outfit("Casual");
+            app.wear(wear("shirt2", "Jacket", WearableSlot::kShirt));
+            Outfit saved;
+            check(app.outfit("Casual", &saved) &&
+                      saved.items.at(WearableSlot::kShirt).id == "shirt1",
+                  "appearance: saved outfit is a snapshot");
+        }
+
+        // Apply: replaces the worn set exactly, slot order.
+        {
+            AvatarAppearance app;
+            app.wear(wear("skin1", "Skin", WearableSlot::kSkin));
+            app.wear(wear("shirt1", "Shirt", WearableSlot::kShirt));
+            app.wear(wear("pants1", "Pants", WearableSlot::kPants));
+            app.save_outfit("Full");
+            app.remove_slot(WearableSlot::kShirt);
+            app.remove_slot(WearableSlot::kPants);
+            app.wear(wear("shoes1", "Shoes", WearableSlot::kShoes));
+            app.mark_baked();
+            check(app.apply_outfit("Full") && app.count() == 3,
+                  "appearance: apply restores the snapshot");
+            check(app.is_worn("skin1") && app.is_worn("shirt1") &&
+                      app.is_worn("pants1") && !app.is_worn("shoes1"),
+                  "appearance: apply adds missing, drops extra");
+            check(app.events().size() == 4 &&
+                      app.events()[0].kind ==
+                          AppearanceEventKind::kWorn &&
+                      app.events()[0].slot == WearableSlot::kShirt &&
+                      app.events()[1].kind ==
+                          AppearanceEventKind::kWorn &&
+                      app.events()[1].slot == WearableSlot::kPants &&
+                      app.events()[2].kind ==
+                          AppearanceEventKind::kRemoved &&
+                      app.events()[2].slot == WearableSlot::kShoes &&
+                      app.events()[3].kind ==
+                          AppearanceEventKind::kOutfitApplied,
+                  "appearance: apply events in slot order");
+            check(app.needs_bake(), "appearance: apply marks dirty");
+            // Applying the outfit already worn: no-op success.
+            app.mark_baked();
+            std::size_t before = app.events().size();
+            check(app.apply_outfit("Full"),
+                  "appearance: re-applying the worn outfit succeeds");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          AppearanceEventKind::kOutfitApplied,
+                  "appearance: no-op apply emits only the applied record");
+            check(!app.needs_bake(),
+                  "appearance: no-op apply leaves the bake flag alone");
+            (void)before;
+            check(!app.apply_outfit("Nope"),
+                  "appearance: unknown outfit apply refused");
+            check(app.remove_outfit("Full") &&
+                      app.outfit_count() == 0 &&
+                      app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          AppearanceEventKind::kOutfitRemoved,
+                  "appearance: remove outfit");
+            check(!app.remove_outfit("Full"),
+                  "appearance: removing an unknown outfit refused");
         }
     }
 
