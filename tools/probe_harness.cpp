@@ -73,6 +73,12 @@
 //     after a configurable threshold, auto-away clears on
 //     the next input, backwards clock refused — no OpenXR
 //     calls, no grid traffic, no rendering).
+//   * the M7 session resume / reconnect follows the
+//     resume rules (backed-off retries, reconnecting vs
+//     failed, the settings and roster surviving the drop,
+//     stop cancelling a run in flight — the login replay
+//     runs against the mock base library, no grid, no
+//     network, no sockets).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -106,6 +112,7 @@
 #include "linkpoint_oculus/xr_comfort.h"
 #include "linkpoint_oculus/xr_settings.h"
 #include "linkpoint_oculus/xr_settings_panel.h"
+#include "linkpoint_oculus/xr_session_resume.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
@@ -7320,6 +7327,397 @@ int main(int argc, char** argv) {
             settings.set_vignette_strength(0.5);
             check(panel.row_label(5) == "Vignette: 0.50",
                   "panel: vignette label follows an outside change");
+        }
+    }
+
+    // --- M7.2 session resume / reconnect --------------------------
+    // The retry policy is pure arithmetic (no clock, no
+    // thread); the state machine is driven by tick(); the
+    // end-to-end reconnect replays the stored login through
+    // the controller against the mock base library.
+    {
+        // Policy: base 1 s, doubling, capped at 60 s.
+        check(near(SessionResumer::next_delay_s(ResumeConfig(), 0), 1.0),
+              "resume: delay before retry 1 is 1 s");
+        check(near(SessionResumer::next_delay_s(ResumeConfig(), 1), 2.0),
+              "resume: delay before retry 2 is 2 s");
+        check(near(SessionResumer::next_delay_s(ResumeConfig(), 2), 4.0),
+              "resume: delay before retry 3 is 4 s");
+        check(near(SessionResumer::next_delay_s(ResumeConfig(), 3), 8.0),
+              "resume: delay before retry 4 is 8 s");
+        check(near(SessionResumer::next_delay_s(ResumeConfig(), 4), 16.0),
+              "resume: delay before retry 5 is 16 s");
+        check(near(SessionResumer::next_delay_s(ResumeConfig(), 5), 32.0),
+              "resume: delay before retry 6 is 32 s");
+        check(near(SessionResumer::next_delay_s(ResumeConfig(), 6), 60.0),
+              "resume: delay caps at 60 s");
+        check(near(SessionResumer::next_delay_s(ResumeConfig(), 20), 60.0),
+              "resume: delay stays capped");
+        const ResumeConfig fast{0.1, 0.25, 3};
+        check(near(SessionResumer::next_delay_s(fast, 0), 0.1),
+              "resume: fast config delay 1 is 0.1 s");
+        check(near(SessionResumer::next_delay_s(fast, 1), 0.2),
+              "resume: fast config delay 2 is 0.2 s");
+        check(near(SessionResumer::next_delay_s(fast, 2), 0.25),
+              "resume: fast config delay caps at 0.25 s");
+        // Config validation.
+        check(valid_resume_config(ResumeConfig()),
+              "resume: default config valid");
+        check(valid_resume_config(fast), "resume: fast config valid");
+        check(!valid_resume_config(ResumeConfig{0.0, 60.0, 5}),
+              "resume: zero base delay invalid");
+        check(!valid_resume_config(ResumeConfig{61.0, 60.0, 5}),
+              "resume: base over 60 s invalid");
+        check(!valid_resume_config(ResumeConfig{10.0, 5.0, 5}),
+              "resume: cap below base invalid");
+        check(!valid_resume_config(ResumeConfig{1.0, 601.0, 5}),
+              "resume: cap over 600 s invalid");
+        check(!valid_resume_config(ResumeConfig{1.0, 60.0, 0}),
+              "resume: zero max attempts invalid");
+        check(!valid_resume_config(ResumeConfig{1.0, 60.0, 21}),
+              "resume: 21 max attempts invalid");
+        // Names.
+        check(std::string(SessionResumer::state_name(
+                  ResumeState::kConnected)) == "connected",
+              "resume: state name connected");
+        check(std::string(SessionResumer::state_name(
+                  ResumeState::kReconnecting)) == "reconnecting",
+              "resume: state name reconnecting");
+        check(std::string(SessionResumer::state_name(
+                  ResumeState::kFailed)) == "failed",
+              "resume: state name failed");
+        check(std::string(SessionResumer::event_name(
+                  ResumeEventKind::kAttemptStarted)) == "attempt-started",
+              "resume: event name attempt-started");
+        check(std::string(SessionResumer::event_name(
+                  ResumeEventKind::kReconnected)) == "reconnected",
+              "resume: event name reconnected");
+        // Idle refusals: no session yet, so there is nothing
+        // to drop and nothing to retry.
+        {
+            BaseBridge bridge;
+            LoginController ctl(bridge);
+            SessionResumer resumer(ctl);
+            check(resumer.state() == ResumeState::kIdle,
+                  "resume: idle before any login");
+            check(resumer.settings() == nullptr,
+                  "resume: null settings allowed");
+            check(resumer.roster() == nullptr,
+                  "resume: null roster allowed");
+            check(!resumer.has_stored_credentials(),
+                  "resume: no credentials before login");
+            check(!resumer.on_dropped(1.0),
+                  "resume: drop with no session refused");
+            check(resumer.state() == ResumeState::kIdle,
+                  "resume: refused drop leaves state");
+            check(!resumer.tick(1.0),
+                  "resume: tick with no session starts nothing");
+            check(resumer.status_line(1.0) == "no session",
+                  "resume: idle status line");
+            resumer.stop();
+            check(resumer.state() == ResumeState::kStopped,
+                  "resume: stop from idle is harmless");
+            check(resumer.status_line(2.0) == "reconnect stopped",
+                  "resume: stopped status line");
+            check(!resumer.tick(3.0),
+                  "resume: tick after stop starts nothing");
+            // A fresh login revives a stopped resumer.
+            const LpLoginRequest req =
+                mock_request("Test User", "not-a-real-password");
+            LpLoginResult result{};
+            check(resumer.on_connected(req, result),
+                  "resume: fresh login after stop accepted");
+            check(resumer.state() == ResumeState::kConnected,
+                  "resume: connected after fresh login");
+            check(resumer.has_stored_credentials(),
+                  "resume: credentials stored after login");
+        }
+        // Backwards clock refused; a controller that refuses
+        // to start counts as a failed attempt, not a stall.
+        {
+            BaseBridge bridge;  // never loaded: start() refuses
+            LoginController ctl(bridge);
+            SessionResumer resumer(ctl);
+            const LpLoginRequest req =
+                mock_request("Test User", "not-a-real-password");
+            LpLoginResult result{};
+            check(resumer.on_connected(req, result),
+                  "resume: on_connected accepted");
+            check(resumer.on_dropped(50.0), "resume: drop accepted");
+            check(!resumer.tick(40.0),
+                  "resume: backwards tick refused");
+            check(!resumer.last_error().empty(),
+                  "resume: backwards tick sets an error");
+            check(resumer.state() == ResumeState::kDropped,
+                  "resume: backwards tick leaves state");
+            check(resumer.status_line(49.0).empty(),
+                  "resume: backwards status refused");
+            check(!resumer.tick(51.0),
+                  "resume: refused start counts as a failed attempt");
+            check(resumer.attempts() == 1,
+                  "resume: refused start counted");
+            check(resumer.state() == ResumeState::kDropped,
+                  "resume: refused start stays dropped");
+            check(!resumer.tick(52.0),
+                  "resume: next retry not yet due after refusal");
+            resumer.stop();
+        }
+    }
+
+    // --- M7.2 end-to-end reconnect (mock base) --------------------
+    // The drop / retry / reconnect cycle against the mock
+    // library, and the exhausted-retries failure path.
+    // Without the mock path these tests are skipped, not faked.
+    if (argc < 2) {
+        std::printf("no mock base path given — session-resume tests "
+                    "skipped\n");
+    } else {
+        // Waits for a resumer event; records every event seen.
+        struct ResumeWaiter {
+            std::mutex mutex;
+            std::condition_variable cv;
+            std::vector<ResumeEvent> seen;
+            void operator()(const ResumeEvent& e) {
+                std::lock_guard<std::mutex> lock(mutex);
+                seen.push_back(e);
+                cv.notify_all();
+            }
+            bool wait_kind(ResumeEventKind kind, int ms) {
+                return wait_count(kind, 1, ms);
+            }
+            bool wait_count(ResumeEventKind kind, int n, int ms) {
+                std::unique_lock<std::mutex> lock(mutex);
+                return cv.wait_for(
+                    lock, std::chrono::milliseconds(ms),
+                    [this, kind, n] { return count_locked(kind) >= n; });
+            }
+            int count_locked(ResumeEventKind kind) const {
+                int n = 0;
+                for (const ResumeEvent& e : seen)
+                    if (e.kind == kind) ++n;
+                return n;
+            }
+        };
+
+        // Happy path: drop, retry at the base delay, reconnect,
+        // and the settings + roster are exactly what they were.
+        {
+            BaseBridge mock;
+            check(mock.load(argv[1]), "resume: mock base loads");
+            LoginController ctl(mock);
+            ComfortSettings settings;
+            check(settings.set_snap_turn_angle_deg(45.0),
+                  "resume: snap angle 45 set");
+            check(settings.set_locomotion_mode(LocomotionMode::kTeleport),
+                  "resume: teleport set");
+            check(settings.set_seated(true), "resume: seated set");
+            SocialRoster roster;
+            AvatarPresence alice{};
+            alice.agent_id = "avatar-alice";
+            alice.display_name = "Alice";
+            alice.position[0] = 1.0;
+            check(roster.update_presence(alice, 0.0),
+                  "resume: Alice arrives");
+            AvatarPresence bob{};
+            bob.agent_id = "avatar-bob";
+            bob.display_name = "Bob";
+            bob.position[0] = 2.0;
+            check(roster.update_presence(bob, 0.0),
+                  "resume: Bob arrives");
+            check(roster.mute("avatar-alice"),
+                  "resume: Alice muted before the drop");
+            SessionResumer resumer(ctl, ResumeConfig(), &settings,
+                                   &roster);
+            ResumeWaiter waiter;
+            resumer.set_event_callback(std::ref(waiter));
+            check(resumer.settings() == &settings,
+                  "resume: settings pointer kept");
+            check(resumer.roster() == &roster,
+                  "resume: roster pointer kept");
+            // First login through the real controller.
+            CallbackWaiter login_waiter;
+            const LpLoginRequest req =
+                mock_request("Test User", "not-a-real-password");
+            check(ctl.start(req, std::ref(login_waiter)),
+                  "resume: first login starts");
+            check(login_waiter.wait(5000),
+                  "resume: first login callback fired");
+            check(login_waiter.outcome.status == BaseBridge::Status::kOk,
+                  "resume: first login ok");
+            check(resumer.on_connected(req, login_waiter.outcome.result),
+                  "resume: on_connected accepted");
+            check(resumer.state() == ResumeState::kConnected,
+                  "resume: connected after first login");
+            check(std::strcmp(resumer.last_result().agent_id,
+                              "00000000-0000-0000-0000-000000000001") == 0,
+                  "resume: last result stored");
+            check(resumer.status_line(0.0) == "connected",
+                  "resume: connected status line");
+            ctl.join();
+            // Drop at t=10: first retry at 11.
+            check(resumer.on_dropped(10.0), "resume: drop accepted");
+            check(resumer.state() == ResumeState::kDropped,
+                  "resume: dropped after drop");
+            check(resumer.status_line(10.0) ==
+                      "connection dropped — retry 1/5 in 1s",
+                  "resume: dropped status line");
+            check(!resumer.tick(10.5),
+                  "resume: tick before retry starts nothing");
+            check(resumer.tick(11.0),
+                  "resume: tick at retry time starts an attempt");
+            check(resumer.state() == ResumeState::kReconnecting,
+                  "resume: reconnecting during retry");
+            check(resumer.attempts() == 1,
+                  "resume: one attempt started");
+            check(resumer.status_line(11.0) ==
+                      "reconnecting (attempt 1/5)",
+                  "resume: reconnecting status line");
+            check(waiter.wait_kind(ResumeEventKind::kReconnected, 5000),
+                  "resume: reconnected event fired");
+            check(resumer.state() == ResumeState::kConnected,
+                  "resume: connected after retry");
+            check(resumer.attempts() == 0,
+                  "resume: attempts reset after reconnect");
+            ctl.join();
+            // Survival: the settings and the roster are what
+            // they were before the drop.
+            check(near(settings.values().snap_turn_angle_deg, 45.0),
+                  "resume: snap angle survived the drop");
+            check(settings.values().locomotion_mode ==
+                      LocomotionMode::kTeleport,
+                  "resume: locomotion survived the drop");
+            check(settings.values().seated,
+                  "resume: posture survived the drop");
+            check(roster.count() == 2,
+                  "resume: roster size survived the drop");
+            check(roster.has("avatar-alice") &&
+                      roster.has("avatar-bob"),
+                  "resume: roster members survived the drop");
+            check(roster.is_muted("avatar-alice"),
+                  "resume: mute survived the drop");
+            // Second drop: the attempts start again at the
+            // base delay, not where the first drop left off.
+            check(resumer.on_dropped(20.0),
+                  "resume: second drop accepted");
+            check(resumer.tick(21.0),
+                  "resume: second drop retries at the base delay");
+            check(waiter.wait_count(ResumeEventKind::kReconnected, 2,
+                                    5000),
+                  "resume: second reconnect fired");
+            check(resumer.state() == ResumeState::kConnected,
+                  "resume: connected after second retry");
+            ctl.join();
+            resumer.stop();
+            check(resumer.state() == ResumeState::kStopped,
+                  "resume: stopped after the cycle");
+            check(!resumer.has_stored_credentials(),
+                  "resume: stop drops the credentials");
+            check(resumer.status_line(30.0) == "reconnect stopped",
+                  "resume: stopped status after the cycle");
+        }
+        // Failure path: every retry fails, the attempts are
+        // spent, and the shell stops retrying.
+        {
+            BaseBridge mock;
+            check(mock.load(argv[1]), "resume-fail: mock base loads");
+            LoginController ctl(mock);
+            const ResumeConfig fast{0.1, 0.4, 3};
+            SessionResumer resumer(ctl, fast);
+            ResumeWaiter waiter;
+            resumer.set_event_callback(std::ref(waiter));
+            const LpLoginRequest req =
+                mock_request("Test User", "wrong-password");
+            LpLoginResult fake{};
+            check(resumer.on_connected(req, fake),
+                  "resume-fail: on_connected accepted");
+            check(resumer.on_dropped(100.0),
+                  "resume-fail: drop accepted");
+            check(resumer.status_line(100.0) ==
+                      "connection dropped — retry 1/3 in 0s",
+                  "resume-fail: dropped status line");
+            check(!resumer.tick(100.05),
+                  "resume-fail: early tick starts nothing");
+            // First retry at 100.1; the tick lands just past it
+            // (exact-equality times are 1-ulp fragile in binary
+            // floating point, so the test ticks past the boundary).
+            check(resumer.tick(100.11),
+                  "resume-fail: first retry starts");
+            check(waiter.wait_count(ResumeEventKind::kAttemptFailed, 1,
+                                    5000),
+                  "resume-fail: first attempt failed");
+            check(resumer.state() == ResumeState::kDropped,
+                  "resume-fail: dropped after first failure");
+            check(resumer.attempts() == 1,
+                  "resume-fail: one failed attempt");
+            // Next retry at 100.1 + delay(1) 0.2 = 100.3.
+            check(!resumer.tick(100.2),
+                  "resume-fail: second retry not yet due");
+            check(resumer.tick(100.32),
+                  "resume-fail: second retry starts");
+            check(waiter.wait_count(ResumeEventKind::kAttemptFailed, 2,
+                                    5000),
+                  "resume-fail: second attempt failed");
+            // Next retry at 100.3 + delay(2) 0.4 = 100.7.
+            check(!resumer.tick(100.5),
+                  "resume-fail: third retry not yet due");
+            check(resumer.tick(100.72),
+                  "resume-fail: third retry starts");
+            check(waiter.wait_kind(ResumeEventKind::kFailed, 5000),
+                  "resume-fail: failed event fired");
+            check(resumer.state() == ResumeState::kFailed,
+                  "resume-fail: failed after three attempts");
+            check(resumer.status_line(100.72) ==
+                      "reconnect failed after 3 attempts",
+                  "resume-fail: failed status line");
+            check(!resumer.tick(200.0),
+                  "resume-fail: tick after failure starts nothing");
+            check(!resumer.on_dropped(200.0),
+                  "resume-fail: drop with no session refused");
+            // A fresh login revives the resumer.
+            check(resumer.on_connected(req, fake),
+                  "resume-fail: fresh login after failure");
+            check(resumer.state() == ResumeState::kConnected,
+                  "resume-fail: connected after fresh login");
+            check(resumer.attempts() == 0,
+                  "resume-fail: attempts reset by fresh login");
+            resumer.stop();
+            ctl.join();
+        }
+        // Stop during a retry: the in-flight attempt is
+        // cancelled, the callback is suppressed, and a
+        // login is refused while the retry is in flight.
+        {
+            BaseBridge mock;
+            check(mock.load(argv[1]), "resume-stop: mock base loads");
+            LoginController ctl(mock);
+            SessionResumer resumer(ctl);
+            ResumeWaiter waiter;
+            resumer.set_event_callback(std::ref(waiter));
+            const LpLoginRequest req =
+                mock_request("slow-user", "not-a-real-password");
+            LpLoginResult result{};
+            check(resumer.on_connected(req, result),
+                  "resume-stop: on_connected accepted");
+            check(resumer.on_dropped(0.0),
+                  "resume-stop: drop accepted");
+            check(resumer.tick(1.0),
+                  "resume-stop: slow retry starts");
+            check(resumer.state() == ResumeState::kReconnecting,
+                  "resume-stop: reconnecting during retry");
+            check(!resumer.on_connected(req, result),
+                  "resume-stop: login refused mid-retry");
+            check(resumer.state() == ResumeState::kReconnecting,
+                  "resume-stop: refusal leaves state");
+            resumer.stop();
+            check(resumer.state() == ResumeState::kStopped,
+                  "resume-stop: stopped");
+            check(!resumer.has_stored_credentials(),
+                  "resume-stop: stop drops the credentials");
+            check(ctl.state() == LoginController::State::kCancelled,
+                  "resume-stop: controller cancelled");
+            check(!waiter.wait_kind(ResumeEventKind::kReconnected, 500),
+                  "resume-stop: cancelled run reports nothing");
+            ctl.join();
         }
     }
 

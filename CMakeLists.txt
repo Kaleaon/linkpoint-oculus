@@ -53,6 +53,7 @@ add_library(lpoculus_core STATIC
     src/xr_idle.cpp
     src/xr_settings.cpp
     src/xr_settings_panel.cpp
+    src/xr_session_resume.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -178,7 +179,12 @@ endif()
 # to the M3 laser-pointer UI: seven clickable rows, click
 # to toggle / cycle / step / reset, labels for the
 # Filament leg — no OpenXR calls, no grid traffic, no
-# rendering).
+# rendering), and the M7 session resume / reconnect (the
+# login controller extended: a dropped session reconnects
+# on an exponential backoff, the settings and roster
+# survive the drop, the mirror window shows reconnecting
+# vs failed — no OpenXR calls, no rendering; the login
+# replay runs against the mock base library).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

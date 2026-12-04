@@ -29,13 +29,17 @@ on linkpoint-base.
   panel and where it floats in the world are
   Windows-gated; where the panel lives is Joe's call
   when work reaches it.
-- [ ] **M7.2 session resume / reconnect** — the login
-  controller extended: a dropped session reconnects
-  (backed-off retries, state machine, the mirror window
-  showing reconnecting vs failed), the session's
-  settings and roster survive the drop. Base-gated
-  where it needs a reconnect surface; the retry policy
-  itself is pure shell logic.
+- [x] **M7.2 session resume / reconnect** (Dec 4, 2026):
+  `SessionResumer` — the login controller extended: a
+  dropped session reconnects on an exponential backoff
+  (base 1 s, doubling, capped at 60 s, 5 attempts), the
+  mirror window shows reconnecting vs failed, and the
+  session's settings and roster survive the drop — see
+  docs/M7-RESUME.md. The password lives in memory while
+  the session is live (zeroed on stop) so a drop can
+  reconnect without retyping. Base-gated where it needs
+  a real `lp_reconnect` surface; until then the shell
+  replays `lp_login`.
 - [ ] **M7.3 mirror-window status consolidation** — one
   status block for the mirror window: login state +
   frame timing + boundary proximity + idle / away +
