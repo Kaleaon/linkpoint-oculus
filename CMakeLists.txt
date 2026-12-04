@@ -46,6 +46,7 @@ add_library(lpoculus_core STATIC
     src/xr_appearance.cpp
     src/xr_media.cpp
     src/xr_comfort.cpp
+    src/xr_settings.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -141,7 +142,11 @@ endif()
 # the M6 comfort settings (snap / smooth turn, snap angle
 # steps, smooth / teleport locomotion, seated / standing eye
 # heights, walk speed, movement vignette — no OpenXR calls,
-# no grid traffic, no rendering).
+# no grid traffic, no rendering), and the M6 settings
+# persistence (save / load the comfort settings, exact
+# key=value lines, malformed lines ignored, missing file
+# means defaults, setters gate every value — no OpenXR
+# calls, no grid traffic, no rendering).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

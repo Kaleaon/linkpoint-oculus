@@ -44,7 +44,7 @@ M1–M4 landed the shell; M5 is parity: the viewer features a flat Linkpoint use
 M5 is complete except M5.6 voice transport (a base/core question). M6 is the polish pass: comfort, settings, and session behaviour for long sessions in a headset. Full queue in docs/M6-POLISH.md.
 
 - [x] M6.1 comfort settings — logic half (Dec 4, 2026): `ComfortSettings` (snap / smooth turn with 15 / 30 / 45 / 90° snap angles, smooth / teleport locomotion preference, seated / standing eye heights, walk speed, movement vignette active only while smooth) — `include/linkpoint_oculus/xr_comfort.h` + `src/xr_comfort.cpp`, harness checks, 0 failures — see docs/M6-COMFORT.md. Pure shell preferences, no `lp_*` surface involved. The VR settings panel and the Filament vignette leg are Windows-gated.
-- [ ] M6.2 settings persistence (save / load the comfort settings, DiagnosticsPrefs pattern).
+- [x] M6.2 settings persistence (save / load the comfort settings, DiagnosticsPrefs pattern) — logic half (Dec 4, 2026): `ComfortSettingsStore` (exact `key=value` lines, malformed lines ignored, missing file means defaults, setters gate every value, write-through on success) — `include/linkpoint_oculus/xr_settings.h` + `src/xr_settings.cpp`, harness 1257 checks, 0 failures — see docs/M6-SETTINGS.md. No UI, no network.
 - [ ] M6.3 recenter / play-space calibration (yaw + floor offsets for the rig).
 - [ ] M6.4 frame timing / performance HUD (rolling frame stats, dropped-frame count).
 - [ ] M6.5 boundary / guardian proximity (play-space rectangle, three-level proximity with hysteresis).

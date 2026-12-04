@@ -20,12 +20,13 @@ needs the grid waits on linkpoint-base.
   — see docs/M6-COMFORT.md. Pure shell preferences, no
   `lp_*` surface involved. The VR settings panel and the
   Filament vignette leg are Windows-gated.
-- [ ] **M6.2 settings persistence**: save / load the M6.1
-  comfort settings (and later the M6 settings) to a
-  per-user text file, DiagnosticsPrefs pattern — exact
-  `key=value` lines only, malformed lines ignored, missing
-  file means defaults. Logic half: serialise + parse +
-  round-trip. No UI, no network.
+- [x] **M6.2 settings persistence** (Dec 4, 2026):
+  `ComfortSettingsStore` — save / load the M6.1 comfort
+  settings to a per-user text file, DiagnosticsPrefs pattern
+  (exact `key=value` lines, malformed lines ignored, missing
+  file means defaults, setters gate every value,
+  write-through on success) — see docs/M6-SETTINGS.md. No UI,
+  no network.
 - [ ] **M6.3 recenter / play-space calibration**: recenter
   the yaw (the rig's forward becomes the headset's forward)
   and set the floor height from the headset's tracked

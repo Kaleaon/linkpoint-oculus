@@ -47,6 +47,11 @@
 //     teleport locomotion, seated / standing eye heights,
 //     walk speed, movement vignette — no OpenXR calls, no
 //     grid traffic, no rendering).
+//   * the M6 comfort settings persist across runs
+//     (DiagnosticsPrefs pattern: exact key=value lines,
+//     malformed lines ignored, missing file means defaults,
+//     setters gate every value, write-through on success —
+//     no OpenXR calls, no grid traffic, no rendering).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -76,6 +81,7 @@
 #include "linkpoint_oculus/tos_acceptance.h"
 #include "linkpoint_oculus/xr_appearance.h"
 #include "linkpoint_oculus/xr_comfort.h"
+#include "linkpoint_oculus/xr_settings.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
@@ -4888,6 +4894,224 @@ int main(int argc, char** argv) {
               "comfort: reset restores the standing height");
         check(settings.turn_step_deg() == 45.0,
               "comfort: reset restores the 45 step");
+    }
+
+    // --- M6 settings persistence --------------------------------------
+    // Save / load the comfort settings (DiagnosticsPrefs pattern):
+    // missing file means defaults, malformed lines are ignored,
+    // setters are the gate for every value in the file, and a
+    // successful setter writes through immediately.
+    {
+        const std::filesystem::path settings_tmp =
+            unique_harness_dir("lpoculus_settings_harness");
+        std::filesystem::remove_all(settings_tmp);
+        std::filesystem::create_directories(settings_tmp);
+        const std::string settings_file =
+            (settings_tmp / "comfort_settings.txt").string();
+
+        // Default path.
+        check(!ComfortSettingsStore::default_comfort_settings_path()
+                   .empty(),
+              "settings: default path set");
+        check(ComfortSettingsStore::default_comfort_settings_path()
+                      .find("comfort_settings.txt") != std::string::npos,
+              "settings: default path named");
+
+        // Missing file starts on the defaults; saving writes the
+        // eight lines in the fixed order.
+        {
+            ComfortSettingsStore store(settings_file);
+            check(store.settings().is_default(),
+                  "settings: missing file starts on defaults");
+            check(store.file_path() == settings_file,
+                  "settings: file path kept");
+            check(store.save(), "settings: save of defaults succeeds");
+            check(std::filesystem::exists(settings_file),
+                  "settings: save creates the file");
+            std::ifstream in(settings_file);
+            std::vector<std::string> lines;
+            std::string line;
+            while (std::getline(in, line)) lines.push_back(line);
+            check(lines.size() == 8, "settings: file holds eight lines");
+            if (lines.size() == 8) {
+                check(lines[0] == "turn_mode=snap",
+                      "settings: line 1 is the turn mode");
+                check(lines[1] == "snap_turn_angle_deg=45",
+                      "settings: line 2 is the snap angle");
+                check(lines[2] == "locomotion_mode=smooth",
+                      "settings: line 3 is the locomotion mode");
+                check(lines[3] == "seated=0",
+                      "settings: line 4 is seated");
+                check(lines[4].rfind("standing_eye_height_m=", 0) == 0,
+                      "settings: line 5 is the standing height");
+                check(lines[5].rfind("seated_eye_height_m=", 0) == 0,
+                      "settings: line 6 is the seated height");
+                check(lines[6].rfind("walk_speed_m_s=", 0) == 0,
+                      "settings: line 7 is the walk speed");
+                check(lines[7].rfind("vignette_strength=", 0) == 0,
+                      "settings: line 8 is the vignette");
+                std::size_t used = 0;
+                check(std::stod(lines[4].substr(
+                          std::string("standing_eye_height_m=").size()),
+                          &used) == 1.7,
+                      "settings: standing height line parses to 1.7");
+            }
+        }
+
+        // Round-trip: every setting changed, reloaded store reads
+        // back exactly what was set — doubles bit for bit.
+        {
+            ComfortSettingsStore store(settings_file);
+            check(store.set_turn_mode(TurnMode::kSmooth),
+                  "settings: smooth turn set through the store");
+            check(store.set_snap_turn_angle_deg(90.0),
+                  "settings: 90 snap angle set through the store");
+            check(store.set_locomotion_mode(LocomotionMode::kTeleport),
+                  "settings: teleport set through the store");
+            check(store.set_seated(true),
+                  "settings: seated set through the store");
+            check(store.set_standing_eye_height_m(1.85),
+                  "settings: standing height set through the store");
+            check(store.set_seated_eye_height_m(1.05),
+                  "settings: seated height set through the store");
+            check(store.set_walk_speed_m_s(4.25),
+                  "settings: walk speed set through the store");
+            check(store.set_vignette_strength(0.6),
+                  "settings: vignette set through the store");
+            check(!store.settings().is_default(),
+                  "settings: changed settings are not default");
+        }
+        {
+            ComfortSettingsStore reloaded(settings_file);
+            const ComfortSettingsValues& v = reloaded.settings().values();
+            check(v.turn_mode == TurnMode::kSmooth,
+                  "settings: turn mode survives reload");
+            check(v.snap_turn_angle_deg == 90.0,
+                  "settings: snap angle survives reload");
+            check(v.locomotion_mode == LocomotionMode::kTeleport,
+                  "settings: locomotion survives reload");
+            check(v.seated, "settings: seated survives reload");
+            check(v.standing_eye_height_m == 1.85,
+                  "settings: standing height survives reload");
+            check(v.seated_eye_height_m == 1.05,
+                  "settings: seated height survives reload");
+            check(v.walk_speed_m_s == 4.25,
+                  "settings: walk speed survives reload");
+            check(v.vignette_strength == 0.6,
+                  "settings: vignette survives reload");
+            check(reloaded.settings().effective_eye_height_m() == 1.05,
+                  "settings: reloaded seated height is effective");
+            check(reloaded.settings().turn_step_deg() == 0.0,
+                  "settings: reloaded smooth turn has no step");
+        }
+
+        // Write-through: the file already holds the new value
+        // after each setter, before any explicit save().
+        {
+            ComfortSettingsStore store(settings_file);
+            store.set_walk_speed_m_s(5.5);
+            std::ifstream in(settings_file);
+            std::string content((std::istreambuf_iterator<char>(in)),
+                                std::istreambuf_iterator<char>());
+            check(content.find("walk_speed_m_s=5.5") !=
+                      std::string::npos,
+                  "settings: setter writes through to the file");
+        }
+
+        // A refused setter leaves the settings untouched and
+        // does not rewrite the file.
+        {
+            std::ifstream before_in(settings_file);
+            std::string before((std::istreambuf_iterator<char>(before_in)),
+                               std::istreambuf_iterator<char>());
+            ComfortSettingsStore store(settings_file);
+            check(!store.set_snap_turn_angle_deg(37.0),
+                  "settings: free snap angle refused by the store");
+            check(!store.set_standing_eye_height_m(9.9),
+                  "settings: out-of-range height refused by the store");
+            check(!store.set_turn_mode(static_cast<TurnMode>(7)),
+                  "settings: unknown turn mode refused by the store");
+            check(store.settings().values().walk_speed_m_s == 5.5,
+                  "settings: refusals leave the settings alone");
+            std::ifstream after_in(settings_file);
+            std::string after((std::istreambuf_iterator<char>(after_in)),
+                              std::istreambuf_iterator<char>());
+            check(before == after,
+                  "settings: refusals leave the file alone");
+        }
+
+        // Malformed lines are ignored, valid lines still apply,
+        // and a later invalid duplicate never clobbers the
+        // earlier valid one.
+        {
+            std::ofstream junk(settings_file, std::ios::trunc);
+            junk << "garbage-line-without-equals\n";
+            junk << "turn_mode=sideways\n";
+            junk << "turn_mode=smooth\n";
+            junk << "snap_turn_angle_deg=37\n";   // free angle
+            junk << "snap_turn_angle_deg=30\n";   // valid, wins
+            junk << "snap_turn_angle_deg=12\n";   // refused, keeps 30
+            junk << "locomotion_mode=teleport\n";
+            junk << "seated=yes\n";
+            junk << "seated=1\n";
+            junk << "standing_eye_height_m=9.9\n";  // out of range
+            junk << "standing_eye_height_m=1.6\n";  // valid, wins
+            junk << "seated_eye_height_m=abc\n";
+            junk << "walk_speed_m_s=3.5junk\n";
+            junk << "walk_speed_m_s=2.5\n";
+            junk << "vignette_strength=nan\n";
+            junk << "vignette_strength=0.25\n";
+            junk << "unknown_key=1\n";
+            junk << "=x\n";
+            junk << "turn_mode=\n";
+            junk.close();
+            ComfortSettingsStore reloaded(settings_file);
+            const ComfortSettingsValues& v = reloaded.settings().values();
+            check(v.turn_mode == TurnMode::kSmooth,
+                  "settings: junk file keeps the valid turn mode");
+            check(v.snap_turn_angle_deg == 30.0,
+                  "settings: junk file keeps the valid snap angle");
+            check(v.locomotion_mode == LocomotionMode::kTeleport,
+                  "settings: junk file keeps the valid locomotion");
+            check(v.seated, "settings: junk file keeps the valid seated");
+            check(v.standing_eye_height_m == 1.6,
+                  "settings: junk file keeps the valid standing height");
+            check(v.seated_eye_height_m == 1.2,
+                  "settings: junk file leaves the seated height default");
+            check(v.walk_speed_m_s == 2.5,
+                  "settings: junk file keeps the valid walk speed");
+            check(v.vignette_strength == 0.25,
+                  "settings: junk file keeps the valid vignette");
+        }
+
+        // Reset restores the defaults and persists them.
+        {
+            ComfortSettingsStore store(settings_file);
+            check(!store.settings().is_default(),
+                  "settings: non-default before reset");
+            store.reset();
+            check(store.settings().is_default(),
+                  "settings: reset restores the defaults");
+            ComfortSettingsStore reloaded(settings_file);
+            check(reloaded.settings().is_default(),
+                  "settings: reset persists the defaults");
+        }
+
+        // In-memory only: setters still work, nothing is written.
+        {
+            ComfortSettingsStore store;
+            check(store.file_path().empty(),
+                  "settings: in-memory store has no path");
+            check(store.set_turn_mode(TurnMode::kSmooth),
+                  "settings: in-memory setter works");
+            check(store.set_walk_speed_m_s(4.0),
+                  "settings: in-memory walk speed works");
+            check(!store.save(),
+                  "settings: in-memory save reports nothing written");
+            check(store.settings().values().walk_speed_m_s == 4.0,
+                  "settings: in-memory values still mutate");
+        }
+        std::filesystem::remove_all(settings_tmp);
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
