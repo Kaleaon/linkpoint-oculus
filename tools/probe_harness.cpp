@@ -113,6 +113,7 @@
 #include "linkpoint_oculus/xr_settings.h"
 #include "linkpoint_oculus/xr_settings_panel.h"
 #include "linkpoint_oculus/xr_session_resume.h"
+#include "linkpoint_oculus/xr_logout.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
@@ -7946,6 +7947,235 @@ int main(int argc, char** argv) {
               "status-login: failed line");
         check(status.warning_active(), "status-login: failed warns");
         ctl.join();
+    }
+
+    {
+        // --- M7.4 in-VR logout / quit flow -------------------------
+        // The confirm panel (M7.1 pattern) and the teardown
+        // order: frame loop stops, resumer stops, bridge
+        // logs out, bridge unloads. The hooks record the
+        // order; the mock base's lp_logout is a no-op, so
+        // the harness proves the call is made in the right
+        // order, not what the real DLL does with it.
+        check(LogoutFlow::row_at(0.9) == 0, "logout: row_at top");
+        check(LogoutFlow::row_at(1.0) == 0, "logout: row_at top edge");
+        check(LogoutFlow::row_at(0.51) == 0, "logout: row_at above middle");
+        check(LogoutFlow::row_at(0.5) == 1,
+              "logout: row_at boundary belongs to the row below");
+        check(LogoutFlow::row_at(0.1) == 1, "logout: row_at bottom");
+        check(LogoutFlow::row_at(0.0) == 1, "logout: row_at bottom edge");
+        check(LogoutFlow::row_at(-0.1) == -1, "logout: row_at below");
+        check(LogoutFlow::row_at(1.1) == -1, "logout: row_at above");
+        check(LogoutFlow::row_at(std::numeric_limits<double>::quiet_NaN()) ==
+                  -1,
+              "logout: row_at NaN");
+        check(std::string(LogoutFlow::state_name(LogoutState::kConfirming)) ==
+                  "confirming",
+              "logout: state name");
+        check(std::string(LogoutFlow::mode_name(LogoutMode::kQuit)) == "quit",
+              "logout: mode name");
+        check(std::string(LogoutFlow::outcome_name(LogoutOutcome::kQuit)) ==
+                  "quit",
+              "logout: outcome name");
+        check(std::string(LogoutFlow::event_name(LogoutEventKind::kOpened)) ==
+                  "opened",
+              "logout: event name");
+        check(std::string(LogoutFlow::row_name(LogoutPanelRow::kCancel)) ==
+                  "cancel",
+              "logout: row name");
+        {
+            UiPanel panel = default_logout_panel(7);
+            check(valid_ui_panel(panel), "logout: default panel valid");
+            check(panel.width_m == 0.9 && panel.height_m == 0.4,
+                  "logout: default panel size");
+        }
+        {
+            // An invalid panel refuses every request and click.
+            UiPanel bad = default_logout_panel(0);
+            bad.width_m = 0.0;
+            LogoutFlow flow(nullptr, nullptr, bad);
+            check(!flow.is_valid(), "logout: bad panel invalid");
+            check(!flow.request_logout(), "logout: bad panel refuses open");
+            check(!flow.confirm(), "logout: bad panel refuses confirm");
+            check(!flow.cancel(), "logout: bad panel refuses cancel");
+            check(!flow.handle_click(0.5, 0.9),
+                  "logout: bad panel refuses click");
+        }
+        {
+            // Labels are empty while hidden, and the confirm
+            // label follows the mode once the panel opens.
+            LogoutFlow flow(nullptr, nullptr);
+            check(flow.is_valid(), "logout: default flow valid");
+            check(flow.state() == LogoutState::kHidden,
+                  "logout: starts hidden");
+            check(!flow.visible(), "logout: starts invisible");
+            check(flow.row_label(0).empty(),
+                  "logout: no label while hidden");
+            check(flow.row_label(2).empty(), "logout: bad row no label");
+            check(!flow.confirm(), "logout: confirm refused while hidden");
+            check(!flow.cancel(), "logout: cancel refused while hidden");
+            check(!flow.handle_click(0.5, 0.9),
+                  "logout: click refused while hidden");
+            check(flow.request_logout(), "logout: request opens");
+            check(flow.state() == LogoutState::kConfirming,
+                  "logout: confirming after request");
+            check(flow.visible(), "logout: visible after request");
+            check(flow.mode() == LogoutMode::kLogout,
+                  "logout: logout mode");
+            check(flow.row_label(0) == "Log out — confirm",
+                  "logout: logout confirm label");
+            check(flow.row_label(1) == "Cancel", "logout: cancel label");
+            check(!flow.request_quit(),
+                  "logout: second request refused while confirming");
+            check(flow.mode() == LogoutMode::kLogout,
+                  "logout: refused request keeps the mode");
+            check(!flow.handle_click(
+                      std::numeric_limits<double>::quiet_NaN(), 0.9),
+                  "logout: NaN u refused");
+            check(!flow.handle_click(0.5, 1.5),
+                  "logout: v outside refused");
+            check(flow.state() == LogoutState::kConfirming,
+                  "logout: refusals leave the flow open");
+        }
+        {
+            // Cancel through the panel closes it with nothing
+            // torn down.
+            int calls = 0;
+            LogoutTeardownHooks hooks;
+            hooks.stop_frame_loop = [&calls] { ++calls; };
+            hooks.unload_bridge = [&calls] { ++calls; };
+            LogoutFlow flow(nullptr, nullptr, hooks);
+            check(flow.request_logout(), "logout: cancel-run opens");
+            check(flow.handle_click(0.5, 0.1),
+                  "logout: cancel row click runs");
+            check(flow.state() == LogoutState::kHidden,
+                  "logout: cancel returns to hidden");
+            check(flow.outcome() == LogoutOutcome::kNone,
+                  "logout: cancel outcome none");
+            check(!flow.quit_requested(), "logout: cancel is not a quit");
+            check(calls == 0, "logout: cancel tears nothing down");
+            check(flow.teardown_steps().empty(),
+                  "logout: cancel records no steps");
+            check(flow.events().size() == 2 &&
+                      flow.events()[0].kind == LogoutEventKind::kOpened &&
+                      flow.events()[1].kind == LogoutEventKind::kCancelled,
+                  "logout: cancel events in order");
+        }
+        {
+            // Confirm through the panel runs the full teardown
+            // in order, with every hook called exactly once.
+            std::vector<std::string> order;
+            LogoutTeardownHooks hooks;
+            hooks.stop_frame_loop = [&order] {
+                order.push_back("frame_loop_stopped");
+            };
+            hooks.unload_bridge = [&order] {
+                order.push_back("bridge_unloaded");
+            };
+            BaseBridge bridge;
+            check(bridge.load(argv[1]), "logout: mock loaded");
+            LoginController ctl(bridge);
+            SessionResumer resumer(ctl);
+            check(resumer.on_connected(
+                      mock_request("resume-user", "not-a-real-password"),
+                      LpLoginResult()),
+                  "logout: resumer connected");
+            check(resumer.has_stored_credentials(),
+                  "logout: credentials stored before logout");
+            LogoutFlow flow(&bridge, &resumer, hooks);
+            check(flow.request_logout(), "logout: confirm-run opens");
+            check(flow.handle_click(0.5, 0.9),
+                  "logout: confirm row click runs");
+            check(flow.state() == LogoutState::kDone,
+                  "logout: done after confirm");
+            check(!flow.visible(), "logout: hidden after confirm");
+            check(flow.outcome() == LogoutOutcome::kLoggedOut,
+                  "logout: logout outcome");
+            check(!flow.quit_requested(), "logout: logout is not a quit");
+            check(flow.teardown_steps().size() == 4,
+                  "logout: four teardown steps");
+            check(flow.teardown_steps()[0] ==
+                      std::string(kLogoutStepFrameLoop),
+                  "logout: step 1 frame loop");
+            check(flow.teardown_steps()[1] == std::string(kLogoutStepResumer),
+                  "logout: step 2 resumer");
+            check(flow.teardown_steps()[2] ==
+                      std::string(kLogoutStepBridgeLogout),
+                  "logout: step 3 bridge logout");
+            check(flow.teardown_steps()[3] ==
+                      std::string(kLogoutStepBridgeUnload),
+                  "logout: step 4 bridge unload");
+            check(order.size() == 2 &&
+                      order[0] == "frame_loop_stopped" &&
+                      order[1] == "bridge_unloaded",
+                  "logout: hooks ran in teardown order");
+            check(resumer.state() == ResumeState::kStopped,
+                  "logout: resumer stopped by the teardown");
+            check(!resumer.has_stored_credentials(),
+                  "logout: stored password zeroed by the teardown");
+            check(flow.events().size() == 6 &&
+                      flow.events()[0].kind == LogoutEventKind::kOpened &&
+                      flow.events()[1].kind == LogoutEventKind::kConfirmed &&
+                      flow.events()[2].kind ==
+                          LogoutEventKind::kTeardownStep &&
+                      flow.events()[2].step == "frame_loop_stopped" &&
+                      flow.events()[5].step == "bridge_unloaded",
+                  "logout: confirm events in order");
+            check(!flow.confirm(), "logout: confirm refused once done");
+            check(!flow.cancel(), "logout: cancel refused once done");
+            // A new flow after the last one finished is a
+            // fresh start: steps and events reset.
+            check(flow.request_quit(), "logout: re-request after done");
+            check(flow.mode() == LogoutMode::kQuit,
+                  "logout: re-request takes the quit mode");
+            check(flow.teardown_steps().empty(),
+                  "logout: re-request resets the steps");
+            check(flow.events().size() == 1 &&
+                      flow.events()[0].kind == LogoutEventKind::kOpened,
+                  "logout: re-request resets the events");
+            check(flow.row_label(0) == "Quit app — confirm",
+                  "logout: quit confirm label");
+            check(flow.confirm(), "logout: quit confirm runs");
+            check(flow.outcome() == LogoutOutcome::kQuit,
+                  "logout: quit outcome");
+            check(flow.quit_requested(), "logout: quit requested");
+            ctl.join();
+        }
+        {
+            // Null components skip their steps; the flow still
+            // completes and the recorded order stays honest.
+            LogoutFlow flow(nullptr, nullptr);
+            check(flow.request_quit(), "logout: null-components opens");
+            check(flow.confirm(), "logout: null-components confirms");
+            check(flow.teardown_steps().empty(),
+                  "logout: null components record no steps");
+            check(flow.outcome() == LogoutOutcome::kQuit,
+                  "logout: null-components quit outcome");
+        }
+        {
+            // The UiPointer wiring: only a click on this
+            // panel's id applies, and only while it is open.
+            UiPanel panel = default_logout_panel(11);
+            LogoutFlow flow(nullptr, nullptr, panel);
+            UiEvent other_panel{UiEventKind::kClick, 99, 0.5, 0.9};
+            check(!flow.handle_ui_event(other_panel),
+                  "logout: click on another panel ignored");
+            UiEvent hover{UiEventKind::kHoverEnter, 11, 0.5, 0.9};
+            check(flow.request_logout(), "logout: ui-event run opens");
+            check(!flow.handle_ui_event(hover),
+                  "logout: hover is not a click");
+            UiEvent click{UiEventKind::kClick, 11, 0.5, 0.1};
+            check(flow.handle_ui_event(click),
+                  "logout: ui click on the cancel row runs");
+            check(flow.state() == LogoutState::kHidden,
+                  "logout: ui cancel closes the panel");
+            check(flow.request_logout(), "logout: ui-event run re-opens");
+            UiEvent confirm{UiEventKind::kClick, 11, 0.5, 0.9};
+            check(flow.handle_ui_event(confirm),
+                  "logout: ui click on the confirm row runs");
+            check(flow.state() == LogoutState::kDone,
+                  "logout: ui confirm finishes the flow");
+        }
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

@@ -49,12 +49,16 @@ on linkpoint-base.
   retries) — see docs/M7-STATUS.md. Pure shell
   presentation, no `lp_*` surface involved. The Win32 leg
   that paints the block is Windows-gated.
-- [ ] **M7.4 in-VR logout / quit flow** — a confirm panel
-  (the M7.1 panel pattern), logout through the base
-  bridge, session teardown order (frame loop stops,
-  session ends, bridge unloads). Base-gated on the
-  logout path; the confirm state machine is pure shell
-  logic.
+- [x] **M7.4 in-VR logout / quit flow** (Dec 4, 2026):
+  `LogoutFlow` — a confirm panel (the M7.1 panel
+  pattern: two rows, confirm / cancel, `handle_ui_event()`
+  taking a UiPointer click straight off the aim ray),
+  logout and quit sharing one teardown in order (frame
+  loop stops, resumer stops, bridge logs out, bridge
+  unloads), the resumer's stored password zeroed before
+  the logout — see docs/M7-LOGOUT.md. The Filament leg
+  drawing the panel and where it floats are
+  Windows-gated; where the panel lives is Joe's call.
 - [ ] **M7.5 quick teleport panel** — landmarks + home on
   one panel (the M5.5 `LandmarkStore` + the M3 rig's
   teleport), wired to the M7.1 panel pattern. Teleport

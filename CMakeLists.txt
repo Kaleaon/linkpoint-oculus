@@ -55,6 +55,7 @@ add_library(lpoculus_core STATIC
     src/xr_settings_panel.cpp
     src/xr_session_resume.cpp
     src/xr_mirror_status.cpp
+    src/xr_logout.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -190,7 +191,12 @@ endif()
 # status block — login + frame timing + boundary + idle
 # + comfort — assembled from the subsystems that already
 # exist, with a warning signal — no OpenXR calls, no
-# rendering, no grid traffic).
+# rendering, no grid traffic), and the M7 in-VR logout /
+# quit flow (a confirm panel on the M7.1 pattern, the
+# session teardown in order — frame loop stops, resumer
+# stops, bridge logs out, bridge unloads — no OpenXR
+# calls, no rendering; the logout runs against the mock
+# base library).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)
