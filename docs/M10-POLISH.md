@@ -54,10 +54,15 @@ on linkpoint-base.
   squeeze + trigger is both the teleport gesture (M3) and
   the object-context gesture (M5.1), and the app routing
   must decide by aim target.
-- [ ] **M10.5 chat log search / filter** — filter the M4 chat
-  log by text (case-insensitive substring over sender + text,
-  newest first, the unread badge unaffected by the filter),
-  logic half only.
+- [x] **M10.5 chat log search / filter** (Dec 4, 2026):
+  `ChatLogFilter` — filter the M4 chat log by text
+  (case-insensitive substring over sender + text, newest
+  first, the unread badge unaffected by the filter), logic
+  half only — see docs/M10-CHAT-FILTER.md. Pure shell
+  presentation on the M4 log; sending chat waits on the
+  `lp_*` chat surface. The Filament leg drawing the
+  filtered rows and the Search row + M6 keyboard wiring on
+  the chat panel are Windows-gated / not yet designed.
 - [ ] **M10.6 session summary** — end-of-session stats
   assembled from the subsystems that already exist (play
   time from M8.6, messages sent / received from M4, gestures

@@ -197,6 +197,7 @@
 #include "linkpoint_oculus/xr_mic.h"
 #include "linkpoint_oculus/xr_canned_phrases.h"
 #include "linkpoint_oculus/xr_help_panel.h"
+#include "linkpoint_oculus/xr_chat_filter.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -16408,6 +16409,338 @@ int main(int argc, char** argv) {
                   "help: invalid panel error");
             check(panel.summary_line() == "help panel: invalid",
                   "help: invalid panel summary line");
+        }
+    }
+
+    // --- M10.5 chat log search / filter ----------------------------------
+    {
+        auto make_message = [](const char* id, const char* name,
+                               const char* text, bool self = false) {
+            ChatMessage m;
+            m.agent_id = id;
+            m.display_name = name;
+            m.text = text;
+            m.from_self = self;
+            return m;
+        };
+
+        // Config validation.
+        ChatFilterConfig bad_cfg;
+        bad_cfg.max_query_chars = 0;
+        check(!valid_chat_filter_config(bad_cfg),
+              "filter: max query 0 refused");
+        bad_cfg = ChatFilterConfig();
+        bad_cfg.max_query_chars = 513;
+        check(!valid_chat_filter_config(bad_cfg),
+              "filter: max query 513 refused");
+        check(valid_chat_filter_config(ChatFilterConfig()),
+              "filter: default config valid");
+
+        // An invalid filter (null log, bad config) refuses
+        // every call and reports itself.
+        {
+            ChatLogFilter null_filter(nullptr);
+            check(!null_filter.is_valid(),
+                  "filter: null log invalid");
+            check(!null_filter.set_query("bob"),
+                  "filter: null log set refused");
+            check(null_filter.query().empty(),
+                  "filter: null log query empty");
+            check(!null_filter.is_filtering(),
+                  "filter: null log not filtering");
+            check(null_filter.filtered().empty(),
+                  "filter: null log filtered empty");
+            check(null_filter.match_count() == 0,
+                  "filter: null log match count 0");
+            check(null_filter.total_count() == 0,
+                  "filter: null log total count 0");
+            check(null_filter.summary_line() == "chat filter: invalid",
+                  "filter: null log summary invalid");
+            check(!null_filter.clear(),
+                  "filter: null log clear refused");
+
+            ChatLog log;
+            ChatFilterConfig bad;
+            bad.max_query_chars = 0;
+            ChatLogFilter bad_filter(&log, bad);
+            check(!bad_filter.is_valid(),
+                  "filter: bad config invalid");
+            check(!bad_filter.set_query("bob"),
+                  "filter: bad config set refused");
+            check(bad_filter.summary_line() == "chat filter: invalid",
+                  "filter: bad config summary invalid");
+        }
+
+        // An empty log: no filter, no matches, honest counts.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            check(filter.is_valid(), "filter: empty log valid");
+            check(!filter.is_filtering(),
+                  "filter: empty log not filtering");
+            check(filter.query().empty(),
+                  "filter: empty log query empty");
+            check(filter.filtered().empty(),
+                  "filter: empty log filtered empty");
+            check(filter.match_count() == 0,
+                  "filter: empty log match count 0");
+            check(filter.total_count() == 0,
+                  "filter: empty log total count 0");
+            check(filter.summary_line() ==
+                      "chat filter: no filter (0 messages)",
+                  "filter: empty log summary");
+            check(filter.set_query("bob"),
+                  "filter: query on empty log runs");
+            check(filter.is_filtering(),
+                  "filter: query on empty log filtering");
+            check(filter.filtered().empty(),
+                  "filter: query on empty log no matches");
+            check(filter.match_count() == 0,
+                  "filter: query on empty log match count 0");
+            check(filter.summary_line() ==
+                      "chat filter: 0 of 0 matching 'bob'",
+                  "filter: query on empty log summary");
+            check(filter.clear(), "filter: clear runs");
+            check(!filter.is_filtering(),
+                  "filter: clear stops filtering");
+        }
+
+        // No filter: filtered() is the whole log, newest first.
+        {
+            ChatLog log;
+            check(log.post(make_message("a", "Alice",
+                                        "hello world"), 10.0),
+                  "filter: post Alice runs");
+            check(log.post(make_message("b", "Bob",
+                                        "follow me"), 11.0),
+                  "filter: post Bob runs");
+            check(log.post(make_message("c", "Carol",
+                                        "hello again"), 12.0),
+                  "filter: post Carol runs");
+            ChatLogFilter filter(&log);
+            check(filter.total_count() == 3,
+                  "filter: total count 3");
+            check(filter.match_count() == 3,
+                  "filter: unfiltered match count 3");
+            std::vector<ChatMessage> all = filter.filtered();
+            check(all.size() == 3, "filter: unfiltered size 3");
+            check(all[0].display_name == "Carol",
+                  "filter: newest first Carol");
+            check(all[1].display_name == "Bob",
+                  "filter: newest first Bob second");
+            check(all[2].display_name == "Alice",
+                  "filter: newest first Alice last");
+            check(filter.summary_line() ==
+                      "chat filter: no filter (3 messages)",
+                  "filter: unfiltered summary");
+        }
+
+        // Matching: name-only, text-only, case-insensitive,
+        // spanning the "Name: text" join, and no match.
+        {
+            ChatLog log;
+            check(log.post(make_message("a", "Alice",
+                                        "hello world"), 10.0),
+                  "filter: match post Alice runs");
+            check(log.post(make_message("b", "Bob",
+                                        "follow me"), 11.0),
+                  "filter: match post Bob runs");
+            check(log.post(make_message("c", "Carol",
+                                        "HELLO again"), 12.0),
+                  "filter: match post Carol runs");
+            ChatLogFilter filter(&log);
+
+            // Name-only, case-insensitive.
+            check(filter.set_query("BOB"),
+                  "filter: set BOB runs");
+            check(filter.match_count() == 1,
+                  "filter: BOB matches 1");
+            check(filter.filtered()[0].display_name == "Bob",
+                  "filter: BOB match is Bob");
+            check(filter.summary_line() ==
+                      "chat filter: 1 of 3 matching 'BOB'",
+                  "filter: BOB summary");
+
+            // Text-only, case-insensitive: "hello" hits
+            // Alice's lower-case text and Carol's upper-case.
+            check(filter.set_query("hello"),
+                  "filter: set hello runs");
+            check(filter.match_count() == 2,
+                  "filter: hello matches 2");
+            check(filter.filtered()[0].display_name == "Carol",
+                  "filter: hello newest first Carol");
+            check(filter.filtered()[1].display_name == "Alice",
+                  "filter: hello second Alice");
+            check(filter.summary_line() ==
+                      "chat filter: 2 of 3 matching 'hello'",
+                  "filter: hello summary");
+
+            // Spanning the join: "carol hello" is in the
+            // folded "Carol HELLO again", in neither the name
+            // nor the text alone.
+            check(filter.set_query("carol hello"),
+                  "filter: set spanning query runs");
+            check(filter.match_count() == 1,
+                  "filter: spanning query matches 1");
+            check(filter.filtered()[0].display_name == "Carol",
+                  "filter: spanning match is Carol");
+
+            // No match at all.
+            check(filter.set_query("zzz"),
+                  "filter: set zzz runs");
+            check(filter.match_count() == 0,
+                  "filter: zzz matches 0");
+            check(filter.filtered().empty(),
+                  "filter: zzz filtered empty");
+            check(filter.summary_line() ==
+                      "chat filter: 0 of 3 matching 'zzz'",
+                  "filter: zzz summary");
+
+            // An empty query clears the filter.
+            check(filter.set_query(""),
+                  "filter: empty query runs");
+            check(!filter.is_filtering(),
+                  "filter: empty query stops filtering");
+            check(filter.match_count() == 3,
+                  "filter: cleared match count 3");
+            check(filter.total_count() == 3,
+                  "filter: total stays 3 after clear");
+        }
+
+        // A local echo matches on its stored display name,
+        // not on the "You:" label the panel paints for it.
+        {
+            ChatLog log;
+            check(log.post(make_message("me", "Joe",
+                                        "on my way", true), 10.0),
+                  "filter: post self runs");
+            check(log.post(make_message("a", "Alice", "hello"), 11.0),
+                  "filter: self post Alice runs");
+            ChatLogFilter filter(&log);
+            check(filter.set_query("you"),
+                  "filter: set you runs");
+            check(filter.match_count() == 0,
+                  "filter: you matches no stored name");
+            check(filter.set_query("joe"),
+                  "filter: set joe runs");
+            check(filter.match_count() == 1,
+                  "filter: joe matches the echo");
+            check(filter.filtered()[0].from_self,
+                  "filter: joe match is the echo");
+        }
+
+        // An over-long query is refused and the previous
+        // query survives it.
+        {
+            ChatLog log;
+            check(log.post(make_message("a", "Alice", "hello"), 10.0),
+                  "filter: long post runs");
+            ChatLogFilter filter(&log);
+            check(filter.set_query("alice"),
+                  "filter: set alice runs");
+            const std::string too_long(129, 'x');
+            check(!filter.set_query(too_long),
+                  "filter: 129-char query refused");
+            check(filter.last_error() == "query too long",
+                  "filter: long query error");
+            check(filter.query() == "alice",
+                  "filter: refused query keeps alice");
+            check(filter.match_count() == 1,
+                  "filter: refused query still matches 1");
+            const std::string at_limit(128, 'x');
+            check(filter.set_query(at_limit),
+                  "filter: 128-char query runs");
+            check(filter.match_count() == 0,
+                  "filter: 128-char query no match");
+        }
+
+        // Live, not snapshotted: a message posted after the
+        // query was set shows up; one that prunes away drops
+        // out — without re-running the search.
+        {
+            ChatConfig cfg;
+            cfg.retention_s = 30.0;
+            ChatLog log(cfg);
+            check(log.post(make_message("a", "Alice",
+                                        "hello"), 10.0),
+                  "filter: live post Alice runs");
+            ChatLogFilter filter(&log);
+            check(filter.set_query("hello"),
+                  "filter: live set hello runs");
+            check(filter.match_count() == 1,
+                  "filter: live one match");
+            check(log.post(make_message("b", "Bob",
+                                        "hello there"), 11.0),
+                  "filter: live post Bob runs");
+            check(filter.match_count() == 2,
+                  "filter: live post adds a match");
+            check(filter.filtered()[0].display_name == "Bob",
+                  "filter: live newest first Bob");
+            check(log.post(make_message("c", "Carol",
+                                        "goodbye"), 12.0),
+                  "filter: live post Carol runs");
+            check(filter.match_count() == 2,
+                  "filter: live non-match adds nothing");
+            check(log.prune(41.0) == 1,
+                  "filter: live prune drops 1");
+            check(filter.match_count() == 1,
+                  "filter: live prune drops one match");
+            check(filter.filtered()[0].display_name == "Bob",
+                  "filter: live prune leaves Bob");
+            check(filter.total_count() == 2,
+                  "filter: live total 2 after prune");
+        }
+
+        // The unread badge is untouched by filtering: the
+        // filter never marks read, and a message arriving
+        // under a filter still increments the unread count.
+        {
+            ChatLog log;
+            check(log.post(make_message("a", "Alice", "hello"), 10.0),
+                  "filter: unread post Alice runs");
+            check(log.post(make_message("b", "Bob", "hi"), 11.0),
+                  "filter: unread post Bob runs");
+            ChatLogFilter filter(&log);
+            check(log.unread_count() == 2,
+                  "filter: unread 2 before filter");
+            check(filter.set_query("alice"),
+                  "filter: unread set alice runs");
+            check(log.unread_count() == 2,
+                  "filter: filtering does not clear unread");
+            check(filter.match_count() == 1,
+                  "filter: unread filter still matches 1");
+            check(log.post(make_message("c", "Carol",
+                                        "alice in wonderland"), 12.0),
+                  "filter: unread post Carol runs");
+            check(log.unread_count() == 3,
+                  "filter: post under filter still unread");
+            check(filter.match_count() == 2,
+                  "filter: post under filter matches too");
+            log.mark_read();
+            check(log.unread_count() == 0,
+                  "filter: mark_read clears unread");
+            check(filter.match_count() == 2,
+                  "filter: mark_read leaves matches alone");
+            check(filter.set_query(""),
+                  "filter: unread clear runs");
+            check(log.unread_count() == 0,
+                  "filter: clearing leaves unread alone");
+        }
+
+        // The singular summary line.
+        {
+            ChatLog log;
+            check(log.post(make_message("a", "Alice", "hello"), 10.0),
+                  "filter: singular post runs");
+            ChatLogFilter filter(&log);
+            check(filter.summary_line() ==
+                      "chat filter: no filter (1 message)",
+                  "filter: singular summary");
+            check(filter.set_query("alice"),
+                  "filter: singular set runs");
+            check(filter.summary_line() ==
+                      "chat filter: 1 of 1 matching 'alice'",
+                  "filter: singular filtered summary");
         }
     }
 
