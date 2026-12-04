@@ -36,6 +36,7 @@ add_library(lpoculus_core STATIC
     src/xr_session.cpp
     src/xr_swapchain.cpp
     src/xr_scene.cpp
+    src/xr_input.cpp
     src/base_bridge.cpp
     src/diagnostics.cpp
     src/diagnostics_prefs.cpp
@@ -95,7 +96,9 @@ endif()
 # order — no OpenXR calls, no Filament), and the M2 coloured scene
 # (per-eye clears, flat-shaded cube mesh, per-eye scene assembly,
 # the renderer seam + recording test double — no OpenXR calls, no
-# Filament).
+# Filament), and the M3 Touch input seam (controller pose/action
+# state, thumbstick deadzone, aim ray, button edges, locomotion
+# intent: move + snap turn + teleport — no OpenXR calls).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

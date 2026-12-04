@@ -42,6 +42,7 @@
 #include "linkpoint_oculus/diagnostics_prefs.h"
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/tos_acceptance.h"
+#include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_scene.h"
@@ -1426,6 +1427,307 @@ int main(int argc, char** argv) {
         check(DiagnosticsPrefs::default_diagnostics_prefs_path().find(
                   "diagnostics_prefs.txt") != std::string::npos,
               "prefs: default path named");
+    }
+    // --- M3 Touch input seam ---------------------------------------
+    {
+        // A valid controller state: tracked pose, centred stick,
+        // released trigger/squeeze, no buttons.
+        auto valid_state = [](int hand) {
+            (void)hand;
+            ControllerState s{};
+            s.pose.position[0] = 0.2;
+            s.pose.position[1] = -0.1;
+            s.pose.position[2] = 1.5;
+            s.pose.orientation[3] = 1.0;
+            s.pose.position_valid = true;
+            s.pose.orientation_valid = true;
+            s.pose.position_tracked = true;
+            s.pose.orientation_tracked = true;
+            return s;
+        };
+        check(valid_controller_state(kLeftHand, valid_state(kLeftHand)),
+              "input: default left state valid");
+        check(valid_controller_state(kRightHand, valid_state(kRightHand)),
+              "input: default right state valid");
+        {
+            ControllerState bad = valid_state(kLeftHand);
+            bad.thumbstick_x = std::nan("");
+            check(!valid_controller_state(kLeftHand, bad),
+                  "input: NaN stick refused");
+            bad = valid_state(kLeftHand);
+            bad.thumbstick_y = 1.01;
+            check(!valid_controller_state(kLeftHand, bad),
+                  "input: stick past 1 refused");
+            bad = valid_state(kLeftHand);
+            bad.trigger = 1.01;
+            check(!valid_controller_state(kLeftHand, bad),
+                  "input: trigger past 1 refused");
+            bad = valid_state(kLeftHand);
+            bad.squeeze = -0.01;
+            check(!valid_controller_state(kLeftHand, bad),
+                  "input: squeeze below 0 refused");
+            bad = valid_state(kLeftHand);
+            bad.buttons_down = kButtonA;  // A lives on the right hand
+            check(!valid_controller_state(kLeftHand, bad),
+                  "input: A on the left hand refused");
+            bad = valid_state(kRightHand);
+            bad.buttons_down = kButtonX;  // X lives on the left hand
+            check(!valid_controller_state(kRightHand, bad),
+                  "input: X on the right hand refused");
+            check(!valid_controller_state(2, valid_state(kLeftHand)),
+                  "input: bad hand refused");
+            bad = valid_state(kLeftHand);
+            bad.pose.position_tracked = true;
+            bad.pose.position_valid = false;  // tracked without valid
+            check(!valid_controller_state(kLeftHand, bad),
+                  "input: tracked-without-valid pose refused");
+            bad = valid_state(kLeftHand);
+            bad.pose.position[0] = std::nan("");
+            check(!valid_controller_state(kLeftHand, bad),
+                  "input: NaN pose refused");
+        }
+        // Radial deadzone: below it reads zero, above it rescales
+        // so full deflection still reads 1, direction preserved.
+        {
+            double out[2];
+            check(apply_deadzone(0.0, 0.0, 0.15, out) && out[0] == 0.0 &&
+                      out[1] == 0.0,
+                  "input: deadzone centres the stick");
+            check(apply_deadzone(0.1, 0.0, 0.15, out) && out[0] == 0.0,
+                  "input: deadzone swallows 0.10");
+            check(apply_deadzone(0.2, 0.0, 0.15, out) &&
+                      near(out[0], (0.2 - 0.15) / 0.85) && out[1] == 0.0,
+                  "input: deadzone rescales 0.20");
+            check(apply_deadzone(1.0, 0.0, 0.15, out) && near(out[0], 1.0),
+                  "input: deadzone keeps full deflection at 1");
+            check(apply_deadzone(0.0, 1.0, 0.15, out) && near(out[1], 1.0),
+                  "input: deadzone keeps full forward at 1");
+            check(apply_deadzone(0.5, 0.5, 0.15, out) &&
+                      near(out[0], out[1]) &&
+                      near(std::hypot(out[0], out[1]),
+                           (std::hypot(0.5, 0.5) - 0.15) / 0.85),
+                  "input: deadzone keeps diagonal direction");
+            check(apply_deadzone(0.5, 0.0, 0.0, out) && near(out[0], 0.5),
+                  "input: zero deadzone passes through");
+            check(!apply_deadzone(0.5, 0.0, 0.9, out),
+                  "input: deadzone 0.9 refused");
+            check(!apply_deadzone(0.5, 0.0, -0.1, out),
+                  "input: negative deadzone refused");
+            check(!apply_deadzone(std::nan(""), 0.0, 0.15, out),
+                  "input: NaN stick refused by deadzone");
+            check(!apply_deadzone(0.5, 0.0, 0.15, nullptr),
+                  "input: NULL deadzone out refused");
+        }
+        // Aim ray: identity looks along +X, a 90-degree yaw about Z
+        // looks along +Y; an invalid pose gives no ray at all.
+        {
+            ControllerPose pose{};
+            pose.position[0] = 1.0;
+            pose.position[1] = 2.0;
+            pose.position[2] = 3.0;
+            pose.orientation[3] = 1.0;
+            pose.position_valid = true;
+            pose.orientation_valid = true;
+            double origin[3], dir[3];
+            check(aim_ray(pose, origin, dir) &&
+                      near3(origin, 1.0, 2.0, 3.0) && near3(dir, 1.0, 0.0, 0.0),
+                  "input: identity aim ray is +X from the position");
+            const double s = std::sqrt(2.0) / 2.0;
+            pose.orientation[2] = s;
+            pose.orientation[3] = s;  // 90-degree yaw about Z
+            check(aim_ray(pose, origin, dir) && near3(dir, 0.0, 1.0, 0.0),
+                  "input: yawed aim ray is +Y");
+            pose.orientation[2] = 0.0;
+            pose.orientation[3] = 1.0;
+            pose.position_valid = false;
+            check(!aim_ray(pose, origin, dir),
+                  "input: position-invalid pose gives no ray");
+            pose.position_valid = true;
+            pose.orientation_valid = false;
+            check(!aim_ray(pose, origin, dir),
+                  "input: orientation-invalid pose gives no ray");
+            pose.orientation_valid = true;
+            check(!aim_ray(pose, nullptr, dir),
+                  "input: NULL aim-ray origin refused");
+            check(!aim_ray(pose, origin, nullptr),
+                  "input: NULL aim-ray direction refused");
+        }
+        // Input config: the defaults are valid, the edges are not.
+        {
+            InputConfig cfg;
+            check(valid_input_config(cfg), "input: default config valid");
+            cfg.deadzone = 0.9;
+            check(!valid_input_config(cfg), "input: deadzone 0.9 refused");
+            cfg = InputConfig();
+            cfg.snap_turn_degrees = 0.0;
+            check(!valid_input_config(cfg), "input: zero snap turn refused");
+            cfg = InputConfig();
+            cfg.snap_turn_degrees = 181.0;
+            check(!valid_input_config(cfg), "input: snap turn past 180 refused");
+            cfg = InputConfig();
+            cfg.snap_turn_threshold = 0.0;
+            check(!valid_input_config(cfg), "input: zero snap threshold refused");
+            cfg = InputConfig();
+            cfg.teleport_squeeze_threshold = 1.01;
+            check(!valid_input_config(cfg), "input: teleport threshold past 1 refused");
+        }
+        // Session ordering: begin -> each hand once -> end, or abort.
+        {
+            InputSession session;
+            check(std::strcmp(InputSession::state_name(InputState::kIdle),
+                              "IDLE") == 0,
+                  "input: IDLE names itself");
+            check(std::strcmp(InputSession::state_name(InputState::kSyncing),
+                              "SYNCING") == 0,
+                  "input: SYNCING names itself");
+            check(!session.update_controller(kLeftHand, valid_state(kLeftHand)),
+                  "input: update before begin refused");
+            check(!session.end_frame(), "input: end before begin refused");
+            check(!session.abort_frame(), "input: abort with no frame refused");
+            check(session.begin_frame(), "input: begin works");
+            check(!session.begin_frame(), "input: begin twice refused");
+            check(!session.update_controller(2, valid_state(kLeftHand)),
+                  "input: bad hand update refused");
+            check(session.update_controller(kLeftHand, valid_state(kLeftHand)),
+                  "input: left update works");
+            check(!session.update_controller(kLeftHand, valid_state(kLeftHand)),
+                  "input: same hand twice refused");
+            check(!session.end_frame(),
+                  "input: end before both hands refused");
+            check(session.abort_frame(), "input: abort works");
+            check(session.state() == InputState::kIdle,
+                  "input: abort returns to IDLE");
+            check(session.frame_index() == 0,
+                  "input: aborted frame not counted");
+            check(session.begin_frame(), "input: begin after abort works");
+            check(session.update_controller(kLeftHand, valid_state(kLeftHand)),
+                  "input: left update after abort works");
+            check(session.update_controller(kRightHand, valid_state(kRightHand)),
+                  "input: right update after abort works");
+            check(session.end_frame(), "input: end after abort works");
+            check(session.frame_index() == 1, "input: one frame counted");
+            // A bad config refuses to begin at all.
+            InputConfig bad_cfg;
+            bad_cfg.deadzone = 0.95;
+            InputSession bad_session(bad_cfg);
+            check(!bad_session.begin_frame(),
+                  "input: invalid config refuses begin");
+        }
+        // Edges, locomotion, snap turn, teleport — a run of frames.
+        {
+            InputSession session;
+            auto run_frame = [&session, &valid_state](const ControllerState& left,
+                                                      const ControllerState& right) {
+                return session.begin_frame() &&
+                       session.update_controller(kLeftHand, left) &&
+                       session.update_controller(kRightHand, right) &&
+                       session.end_frame();
+            };
+            ControllerState left = valid_state(kLeftHand);
+            ControllerState right = valid_state(kRightHand);
+            check(run_frame(left, right), "input: neutral frame runs");
+            check(session.controller(kLeftHand).pressed == 0 &&
+                      session.controller(kLeftHand).released == 0,
+                  "input: first frame has no edges");
+            check(session.locomotion().move_forward == 0.0 &&
+                      session.locomotion().snap_turn_steps == 0 &&
+                      !session.locomotion().teleport_armed &&
+                      !session.locomotion().teleport_fired,
+                  "input: neutral frame has zero intent");
+            check(session.controller(2).pressed == 0 &&
+                      session.controller(2).raw.buttons_down == 0,
+                  "input: bad hand reads the default state");
+            // Left stick forward + A pressed on the right.
+            left.thumbstick_y = 1.0;
+            right.buttons_down = kButtonA;
+            check(run_frame(left, right), "input: move + A frame runs");
+            check(near(session.locomotion().move_forward, 1.0) &&
+                      near(session.locomotion().move_strafe, 0.0),
+                  "input: left stick forward moves forward");
+            check(session.controller(kRightHand).pressed == kButtonA &&
+                      session.controller(kRightHand).raw.buttons_down == kButtonA,
+                  "input: A press edges on the frame it lands");
+            check(session.controller(kLeftHand).pressed == 0,
+                  "input: left hand unaffected by A");
+            // Held: no new edge, button still down.
+            check(run_frame(left, right), "input: held frame runs");
+            check(session.controller(kRightHand).pressed == 0 &&
+                      session.controller(kRightHand).released == 0 &&
+                      session.controller(kRightHand).raw.buttons_down == kButtonA,
+                  "input: held A edges nothing");
+            // Released: released edge only.
+            right.buttons_down = 0;
+            check(run_frame(left, right), "input: release frame runs");
+            check(session.controller(kRightHand).pressed == 0 &&
+                      session.controller(kRightHand).released == kButtonA,
+                  "input: A release edges on the frame it lands");
+            // Deadzoned stick moves nothing.
+            left.thumbstick_y = 0.1;
+            check(run_frame(left, right), "input: deadzoned frame runs");
+            check(session.locomotion().move_forward == 0.0,
+                  "input: deadzoned stick moves nothing");
+            // Strafe: left stick right moves right.
+            left.thumbstick_x = 1.0;
+            left.thumbstick_y = 0.0;
+            check(run_frame(left, right), "input: strafe frame runs");
+            check(near(session.locomotion().move_strafe, 1.0) &&
+                      near(session.locomotion().move_forward, 0.0),
+                  "input: left stick right strafes right");
+            left.thumbstick_x = 0.0;
+            // Snap turn: fresh push right turns +45; holding does
+            // not repeat; neutral re-arms; pushing left turns -45.
+            right.thumbstick_x = 0.8;
+            check(run_frame(left, right), "input: snap-right frame runs");
+            check(session.locomotion().snap_turn_steps == 1 &&
+                      near(session.locomotion().snap_turn_degrees, 45.0),
+                  "input: right stick snap-turns +45");
+            check(run_frame(left, right), "input: held snap frame runs");
+            check(session.locomotion().snap_turn_steps == 0,
+                  "input: held stick does not re-snap");
+            right.thumbstick_x = -0.8;  // swung across without neutral
+            check(run_frame(left, right), "input: swung snap frame runs");
+            check(session.locomotion().snap_turn_steps == 0,
+                  "input: swing across without neutral does not snap");
+            right.thumbstick_x = 0.0;
+            check(run_frame(left, right), "input: snap neutral frame runs");
+            check(session.locomotion().snap_turn_steps == 0,
+                  "input: neutral re-arms the snap turn");
+            right.thumbstick_x = -0.8;
+            check(run_frame(left, right), "input: snap-left frame runs");
+            check(session.locomotion().snap_turn_steps == -1 &&
+                      near(session.locomotion().snap_turn_degrees, -45.0),
+                  "input: left stick snap-turns -45");
+            right.thumbstick_x = 0.0;
+            right.thumbstick_y = 0.0;
+            // Below the snap threshold: no turn at all.
+            right.thumbstick_x = 0.5;
+            check(run_frame(left, right), "input: sub-threshold frame runs");
+            check(session.locomotion().snap_turn_steps == 0,
+                  "input: sub-threshold stick never snap-turns");
+            right.thumbstick_x = 0.0;
+            // Teleport: squeeze arms, trigger press fires; a held
+            // trigger does not re-fire; a loose grip never fires.
+            right.squeeze = 0.6;
+            right.buttons_down = kButtonTrigger;
+            check(run_frame(left, right), "input: teleport frame runs");
+            check(session.locomotion().teleport_armed &&
+                      session.locomotion().teleport_fired,
+                  "input: squeezed trigger press fires teleport");
+            check(run_frame(left, right), "input: held teleport frame runs");
+            check(session.locomotion().teleport_armed &&
+                      !session.locomotion().teleport_fired,
+                  "input: held trigger does not re-fire teleport");
+            right.buttons_down = 0;
+            check(run_frame(left, right), "input: teleport release runs");
+            right.squeeze = 0.4;  // below the 0.5 arm threshold
+            right.buttons_down = kButtonTrigger;
+            check(run_frame(left, right), "input: loose-grip frame runs");
+            check(!session.locomotion().teleport_armed &&
+                      !session.locomotion().teleport_fired,
+                  "input: loose grip never fires teleport");
+            check(session.frame_index() == 16,
+                  "input: sixteen frames counted");
+        }
     }
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=

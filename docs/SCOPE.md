@@ -15,6 +15,12 @@
 - [x] One coloured scene, both eyes (Dec 3, 2026): per-eye clear colours (deliberately different in the spike so an eye-swap is visible), flat-shaded cube mesh (8 corners, 12 triangles, per-face normals from the winding), per-eye scene assembly (view-projection + cube model, deterministic yaw from the frame index), renderer seam (`SceneRenderer` + `RecordingRenderer` test double) driven by the landed frame loop — `include/linkpoint_oculus/xr_scene.h` + `src/xr_scene.cpp`, harness 364 checks, 0 failures — see docs/M2-SCENE.md. The scene renders nothing on a headset yet: the Filament leg implementing `SceneRenderer` is the Windows-gated next chunk.
 - [ ] Grid content in stereo (avatar + world) once the spike renders.
 
+## In scope for M3 (Touch interaction / locomotion)
+
+- [x] Touch input seam, logic half (Dec 3, 2026): per-hand controller state (pose + validity/tracking flags, thumbstick, trigger/squeeze, Touch button bits with wrong-hand bits refused), radial thumbstick deadzone, laser-pointer aim ray from the controller pose, pressed/released edges per button per hand, locomotion intent (left stick move/strafe, right stick snap turn in fixed 45° steps on a fresh crossing — holding never repeats, teleport armed by squeeze + fired by a trigger press edge) — `include/linkpoint_oculus/xr_input.h` + `src/xr_input.cpp`, harness 469 checks, 0 failures — see docs/M3-INPUT.md. The real xr* action reads (xrSyncActions / xrGetActionState* / xrLocateSpace) and applying the intent to the avatar/world are the Windows-gated next chunks. No `lp_xr_*` input surface exists in linkpoint-base yet (the seam covers the session graph only) — a follow-up, not a blocker.
+- [ ] Apply locomotion intent to the avatar/world (move, snap turn, teleport) once the seam is proven against the real reads.
+- [ ] Laser-pointer UI interaction (point + click in-world UI) on the aim ray.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
