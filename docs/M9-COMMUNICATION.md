@@ -73,10 +73,12 @@ on linkpoint-base.
   no listed target, the target surviving a leave with " (left)" in the
   summary) — see docs/M9-CHAT-SCOPE.md. Logic half only; sending with
   a scope waits on the `lp_*` chat surface.
-- [ ] **M9.7 voice level meter** — the roster's speaking
-  levels as a readout (who is loud, who is quiet, a
-  per-avatar level bar). Display logic only; the levels
-  themselves wait on the `lp_*` voice surface.
+- [x] **M9.7 voice level meter** (Dec 4, 2026): `VoiceLevelMeter` —
+  the roster's speaking levels as a readout (who is loud, who is
+  quiet, a per-avatar level bar, the wearer's own mic level) —
+  see docs/M9-VOICE-LEVELS.md. Display logic only; the levels
+  themselves wait on the `lp_*` voice surface. **The M9 queue
+  is now complete.**
 
 ## Not in M9
 

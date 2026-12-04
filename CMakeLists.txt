@@ -71,6 +71,7 @@ add_library(lpoculus_core STATIC
     src/xr_gesture.cpp
     src/xr_typing.cpp
     src/xr_chat_scope.cpp
+    src/xr_voice_levels.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -291,7 +292,11 @@ endif()
 # order, ready_to_send() false for Whisper with no listed
 # target — no OpenXR calls, no rendering, no grid traffic;
 # sending with a scope waits on the lp_* chat surface in
-# linkpoint-base).
+# linkpoint-base), and the M9 voice level meter (the roster's
+# speaking levels as a readout — who is loud, who is quiet, a
+# per-avatar level bar, the wearer's own mic level — no OpenXR
+# calls, no rendering, no grid traffic; the levels themselves
+# wait on the lp_* voice surface in linkpoint-base).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

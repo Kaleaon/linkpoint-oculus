@@ -183,6 +183,7 @@
 #include "linkpoint_oculus/xr_gesture.h"
 #include "linkpoint_oculus/xr_typing.h"
 #include "linkpoint_oculus/xr_chat_scope.h"
+#include "linkpoint_oculus/xr_voice_levels.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -14497,6 +14498,432 @@ int main(int argc, char** argv) {
                   "scope: re-shown click runs");
             check(panel.scope() == ChatScope::kNearby,
                   "scope: re-shown click sets Nearby");
+        }
+    }
+
+    // --- M9.7 voice level meter -----------------------------------------
+    {
+        auto make_presence = [](const char* id, const char* name, double x,
+                                double y, double z, double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+
+        // Config validation.
+        check(valid_voice_level_config(VoiceLevelConfig()),
+              "levels: default config valid");
+        {
+            VoiceLevelConfig bad;
+            bad.quiet_below = 0.6;
+            check(!valid_voice_level_config(bad),
+                  "levels: quiet at loud refused");
+        }
+        {
+            VoiceLevelConfig bad;
+            bad.quiet_below = 0.7;
+            check(!valid_voice_level_config(bad),
+                  "levels: quiet above loud refused");
+        }
+        {
+            VoiceLevelConfig bad;
+            bad.loud_at = 1.5;
+            check(!valid_voice_level_config(bad),
+                  "levels: loud over 1 refused");
+        }
+        {
+            VoiceLevelConfig bad;
+            bad.quiet_below = -0.1;
+            check(!valid_voice_level_config(bad),
+                  "levels: quiet below 0 refused");
+        }
+        {
+            VoiceLevelConfig bad;
+            bad.max_display = 0;
+            check(!valid_voice_level_config(bad),
+                  "levels: display cap 0 refused");
+        }
+        {
+            VoiceLevelConfig bad;
+            bad.max_display = 513;
+            check(!valid_voice_level_config(bad),
+                  "levels: display cap 513 refused");
+        }
+        {
+            VoiceLevelConfig bad;
+            bad.bar_width = 0;
+            check(!valid_voice_level_config(bad),
+                  "levels: bar width 0 refused");
+        }
+        {
+            VoiceLevelConfig bad;
+            bad.bar_width = 41;
+            check(!valid_voice_level_config(bad),
+                  "levels: bar width 41 refused");
+        }
+        {
+            VoiceLevelConfig bad;
+            bad.local_timeout_s = 0.0;
+            check(!valid_voice_level_config(bad),
+                  "levels: local timeout 0 refused");
+        }
+
+        // An invalid meter reads as nothing live, and refuses
+        // local reports.
+        {
+            VoiceLevelMeter null_meter(nullptr);
+            check(!null_meter.is_valid(), "levels: null roster invalid");
+            check(!null_meter.set_local_level(0.5, 0.0),
+                  "levels: null roster set refused");
+            check(null_meter.last_error() == "invalid voice level meter",
+                  "levels: null roster set error");
+            check(near(null_meter.local_level(0.0), -1.0),
+                  "levels: null roster local -1");
+            check(!null_meter.local_live(0.0),
+                  "levels: null roster local not live");
+            check(!null_meter.local_loud(0.0),
+                  "levels: null roster local not loud");
+            check(!null_meter.local_quiet(0.0),
+                  "levels: null roster local not quiet");
+            check(near(null_meter.level_of("ada", 0.0), -1.0),
+                  "levels: null roster level -1");
+            check(!null_meter.has_level("ada", 0.0),
+                  "levels: null roster no level");
+            check(!null_meter.is_loud("ada", 0.0),
+                  "levels: null roster not loud");
+            check(!null_meter.is_quiet("ada", 0.0),
+                  "levels: null roster not quiet");
+            check(null_meter.count(0.0) == 0,
+                  "levels: null roster count 0");
+            check(null_meter.level_lines(0.0).empty(),
+                  "levels: null roster no lines");
+            check(null_meter.loudest_line(0.0).empty(),
+                  "levels: null roster no loudest line");
+            check(null_meter.loudest_name(0.0).empty(),
+                  "levels: null roster no loudest name");
+            check(near(null_meter.loudest_level(0.0), -1.0),
+                  "levels: null roster loudest -1");
+            check(null_meter.last_error() ==
+                      "invalid voice level meter",
+                  "levels: null roster queries leave the set error");
+            VoiceLevelConfig bad;
+            bad.max_display = 0;
+            SocialRoster roster;
+            VoiceLevelMeter bad_cfg(&roster, bad);
+            check(!bad_cfg.is_valid(), "levels: bad config invalid");
+            check(!bad_cfg.set_local_level(0.5, 0.0),
+                  "levels: bad config set refused");
+            check(near(bad_cfg.local_level(0.0), -1.0),
+                  "levels: bad config local -1");
+            check(bad_cfg.count(0.0) == 0,
+                  "levels: bad config count 0");
+        }
+
+        // Empty roster, no local level: nothing live.
+        {
+            SocialRoster roster;
+            VoiceLevelMeter meter(&roster);
+            check(meter.is_valid(), "levels: empty valid");
+            check(meter.count(0.0) == 0, "levels: empty count 0");
+            check(meter.level_lines(0.0).empty(),
+                  "levels: empty no lines");
+            check(meter.loudest_line(0.0).empty(),
+                  "levels: empty no loudest line");
+            check(meter.loudest_name(0.0).empty(),
+                  "levels: empty no loudest name");
+            check(near(meter.loudest_level(0.0), -1.0),
+                  "levels: empty loudest -1");
+            check(near(meter.level_of("ada", 0.0), -1.0),
+                  "levels: empty level -1");
+            check(meter.last_error().empty(),
+                  "levels: empty queries set no error");
+        }
+
+        // The wearer's mic level: thresholds, inclusive
+        // timeout boundary, refusals.
+        {
+            SocialRoster roster;
+            VoiceLevelMeter meter(&roster);
+            check(meter.set_local_level(0.8, 0.0),
+                  "levels: local set runs");
+            check(near(meter.local_level(0.0), 0.8),
+                  "levels: local reads 0.8");
+            check(meter.local_live(0.0), "levels: local live at set");
+            check(meter.local_loud(0.0), "levels: local 0.8 loud");
+            check(!meter.local_quiet(0.0), "levels: local 0.8 not quiet");
+            check(meter.count(0.0) == 1, "levels: local count 1");
+            check(meter.level_lines(0.0).size() == 1 &&
+                      meter.level_lines(0.0)[0] == "You [########--] 0.80",
+                  "levels: local line");
+            check(meter.loudest_line(0.0) == "Loudest: You (0.80)",
+                  "levels: local loudest line");
+            check(meter.loudest_name(0.0) == "You",
+                  "levels: local loudest name");
+            check(near(meter.loudest_level(0.0), 0.8),
+                  "levels: local loudest level");
+            // Exactly at the 2 s timeout the level still lives.
+            check(meter.local_live(2.0), "levels: local live at timeout");
+            check(near(meter.local_level(2.0), 0.8),
+                  "levels: local reads at timeout");
+            check(!meter.local_live(2.0001),
+                  "levels: local stale past timeout");
+            check(near(meter.local_level(2.0001), -1.0),
+                  "levels: local -1 past timeout");
+            check(meter.count(2.0001) == 0,
+                  "levels: local count 0 past timeout");
+            // A now before the last report reads as not live.
+            check(near(meter.local_level(-1.0), -1.0),
+                  "levels: local -1 before report");
+            // Refusals leave the level alone.
+            check(!meter.set_local_level(1.5, 3.0),
+                  "levels: local over 1 refused");
+            check(meter.last_error() == "level must be in [0, 1]",
+                  "levels: local over 1 error");
+            check(!meter.set_local_level(-0.1, 3.0),
+                  "levels: local below 0 refused");
+            check(!meter.set_local_level(
+                      std::numeric_limits<double>::quiet_NaN(), 3.0),
+                  "levels: local NaN refused");
+            check(!meter.set_local_level(
+                      0.5, std::numeric_limits<double>::quiet_NaN()),
+                  "levels: local NaN time refused");
+            check(near(meter.local_level(1.0), 0.8),
+                  "levels: refused sets leave level alone");
+            // A later successful set, then an earlier time is
+            // backwards.
+            check(meter.set_local_level(0.7, 3.0),
+                  "levels: local later set runs");
+            check(!meter.set_local_level(0.5, 1.0),
+                  "levels: local backwards refused");
+            check(meter.last_error() == "clock moved backwards",
+                  "levels: local backwards error");
+            check(near(meter.local_level(3.0), 0.7),
+                  "levels: backwards set leaves level alone");
+            // The thresholds themselves: exactly at loud_at is
+            // loud, exactly at quiet_below is not quiet.
+            check(meter.set_local_level(0.6, 4.0),
+                  "levels: local at loud set runs");
+            check(meter.local_loud(4.0), "levels: local at loud is loud");
+            check(meter.set_local_level(0.15, 5.0),
+                  "levels: local at quiet set runs");
+            check(!meter.local_quiet(5.0),
+                  "levels: local at quiet not quiet");
+            check(!meter.local_loud(5.0),
+                  "levels: local at quiet not loud");
+            check(meter.set_local_level(0.0, 6.0),
+                  "levels: local zero set runs");
+            check(meter.local_quiet(6.0), "levels: local zero quiet");
+            check(meter.level_lines(6.0).size() == 1 &&
+                      meter.level_lines(6.0)[0] == "You [----------] 0.00",
+                  "levels: local zero line");
+        }
+
+        // Remote levels from the roster: ordering, bars,
+        // loud / quiet, the loudest headline.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("ada", "Ada", 3.0, 0.0, 0.0, 0.9), 0.0),
+                  "levels: Ada arrives");
+            check(roster.update_presence(
+                      make_presence("bo", "Bo", 10.0, 0.0, 0.0, 0.2), 0.0),
+                  "levels: Bo arrives");
+            check(roster.update_presence(
+                      make_presence("cy", "Cy", 1.0, 0.0, 0.0, 0.0), 0.0),
+                  "levels: Cy arrives");
+            VoiceLevelMeter meter(&roster);
+            check(meter.count(0.0) == 3, "levels: remote count 3");
+            check(near(meter.level_of("ada", 0.0), 0.9),
+                  "levels: Ada level 0.9");
+            check(near(meter.level_of("bo", 0.0), 0.2),
+                  "levels: Bo level 0.2");
+            check(near(meter.level_of("cy", 0.0), 0.0),
+                  "levels: Cy level 0");
+            check(near(meter.level_of("nobody", 0.0), -1.0),
+                  "levels: unknown level -1");
+            check(meter.has_level("ada", 0.0), "levels: Ada has level");
+            check(!meter.has_level("nobody", 0.0),
+                  "levels: unknown has no level");
+            check(meter.is_loud("ada", 0.0), "levels: Ada loud");
+            check(!meter.is_loud("bo", 0.0), "levels: Bo not loud");
+            check(!meter.is_quiet("ada", 0.0), "levels: Ada not quiet");
+            check(!meter.is_quiet("bo", 0.0), "levels: Bo not quiet");
+            check(meter.is_quiet("cy", 0.0), "levels: Cy quiet");
+            check(!meter.is_loud("nobody", 0.0),
+                  "levels: unknown not loud");
+            check(!meter.is_quiet("nobody", 0.0),
+                  "levels: unknown not quiet");
+            const std::vector<std::string> lines = meter.level_lines(0.0);
+            check(lines.size() == 3, "levels: three lines");
+            check(lines[0] == "Ada [#########-] 0.90",
+                  "levels: Ada line first");
+            check(lines[1] == "Bo [##--------] 0.20",
+                  "levels: Bo line second");
+            check(lines[2] == "Cy [----------] 0.00",
+                  "levels: Cy line third");
+            check(meter.loudest_line(0.0) == "Loudest: Ada (0.90)",
+                  "levels: loudest line");
+            check(meter.loudest_name(0.0) == "Ada",
+                  "levels: loudest name");
+            check(near(meter.loudest_level(0.0), 0.9),
+                  "levels: loudest level");
+            // A refresh moves the level and the order.
+            check(roster.update_presence(
+                      make_presence("bo", "Bo", 10.0, 0.0, 0.0, 1.0), 1.0),
+                  "levels: Bo refreshes to 1.0");
+            check(meter.loudest_line(1.0) == "Loudest: Bo (1.00)",
+                  "levels: refresh moves loudest");
+            check(meter.level_lines(1.0)[0] == "Bo [##########] 1.00",
+                  "levels: full bar at 1.0");
+            // Ties break by display name ascending.
+            check(roster.update_presence(
+                      make_presence("ada", "Ada", 3.0, 0.0, 0.0, 1.0), 2.0),
+                  "levels: Ada refreshes to 1.0");
+            const std::vector<std::string> tied = meter.level_lines(2.0);
+            check(tied.size() == 3, "levels: tied three lines");
+            check(tied[0] == "Ada [##########] 1.00",
+                  "levels: tie Ada first");
+            check(tied[1] == "Bo [##########] 1.00",
+                  "levels: tie Bo second");
+        }
+
+        // The wearer sorts with the roster by level.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("ada", "Ada", 3.0, 0.0, 0.0, 0.9), 0.0),
+                  "levels: mixed Ada arrives");
+            VoiceLevelMeter meter(&roster);
+            check(meter.set_local_level(0.95, 0.0),
+                  "levels: mixed local set runs");
+            check(meter.count(0.0) == 2, "levels: mixed count 2");
+            const std::vector<std::string> lines = meter.level_lines(0.0);
+            check(lines.size() == 2, "levels: mixed two lines");
+            check(lines[0] == "You [#########-] 0.95",
+                  "levels: mixed You first");
+            check(lines[1] == "Ada [#########-] 0.90",
+                  "levels: mixed Ada second");
+            check(meter.loudest_line(0.0) == "Loudest: You (0.95)",
+                  "levels: mixed loudest You");
+            check(meter.loudest_name(0.0) == "You",
+                  "levels: mixed loudest name You");
+            // The local level going stale drops the wearer out
+            // of the readout while Ada stays.
+            check(meter.count(2.0001) == 1,
+                  "levels: mixed count 1 past local timeout");
+            check(meter.level_lines(2.0001).size() == 1 &&
+                      meter.level_lines(2.0001)[0] ==
+                          "Ada [#########-] 0.90",
+                  "levels: mixed Ada alone past local timeout");
+        }
+
+        // Remote staleness follows the roster's own prune
+        // boundary: live at exactly stale_after_s, gone past
+        // it — and gone entirely once the roster prunes.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("ada", "Ada", 3.0, 0.0, 0.0, 0.9), 0.0),
+                  "levels: stale Ada arrives");
+            VoiceLevelMeter meter(&roster);
+            check(meter.has_level("ada", 10.0),
+                  "levels: live at stale boundary");
+            check(!meter.has_level("ada", 10.0001),
+                  "levels: stale past boundary");
+            check(near(meter.level_of("ada", 10.0001), -1.0),
+                  "levels: stale level -1");
+            check(meter.count(10.0001) == 0,
+                  "levels: stale count 0");
+            check(meter.loudest_line(10.0001).empty(),
+                  "levels: stale no loudest line");
+            check(roster.prune_stale(10.0001) == 1,
+                  "levels: roster prunes Ada");
+            check(!meter.has_level("ada", 10.0001),
+                  "levels: pruned still no level");
+            // A now before the record's last_seen reads as
+            // not live, not as an error.
+            SocialRoster roster2;
+            check(roster2.update_presence(
+                      make_presence("bo", "Bo", 1.0, 0.0, 0.0, 0.5), 5.0),
+                  "levels: early Bo arrives");
+            VoiceLevelMeter meter2(&roster2);
+            check(!meter2.has_level("bo", 4.0),
+                  "levels: before last_seen not live");
+            check(meter2.last_error().empty(),
+                  "levels: before last_seen sets no error");
+        }
+
+        // A muted avatar shows no level; unmuting restores
+        // the readout without a fresh report.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("ada", "Ada", 3.0, 0.0, 0.0, 0.9), 0.0),
+                  "levels: muted Ada arrives");
+            check(roster.update_presence(
+                      make_presence("bo", "Bo", 10.0, 0.0, 0.0, 0.2), 0.0),
+                  "levels: muted Bo arrives");
+            VoiceLevelMeter meter(&roster);
+            check(roster.mute("ada"), "levels: Ada muted");
+            check(!meter.has_level("ada", 0.0),
+                  "levels: muted Ada no level");
+            check(near(meter.level_of("ada", 0.0), -1.0),
+                  "levels: muted Ada level -1");
+            check(meter.count(0.0) == 1, "levels: muted count 1");
+            check(meter.level_lines(0.0).size() == 1 &&
+                      meter.level_lines(0.0)[0] == "Bo [##--------] 0.20",
+                  "levels: muted only Bo listed");
+            check(meter.loudest_line(0.0) == "Loudest: Bo (0.20)",
+                  "levels: muted loudest Bo");
+            check(roster.unmute("ada"), "levels: Ada unmuted");
+            check(meter.has_level("ada", 0.0),
+                  "levels: unmuted Ada level back");
+            check(near(meter.level_of("ada", 0.0), 0.9),
+                  "levels: unmuted Ada level 0.9");
+        }
+
+        // The display cap and a narrow bar.
+        {
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("ada", "Ada", 3.0, 0.0, 0.0, 0.9), 0.0),
+                  "levels: cap Ada arrives");
+            check(roster.update_presence(
+                      make_presence("bo", "Bo", 10.0, 0.0, 0.0, 0.5), 0.0),
+                  "levels: cap Bo arrives");
+            check(roster.update_presence(
+                      make_presence("cy", "Cy", 1.0, 0.0, 0.0, 0.1), 0.0),
+                  "levels: cap Cy arrives");
+            VoiceLevelConfig cap_cfg;
+            cap_cfg.max_display = 2;
+            VoiceLevelMeter capped(&roster, cap_cfg);
+            const std::vector<std::string> lines = capped.level_lines(0.0);
+            check(lines.size() == 2, "levels: cap two lines");
+            check(lines[0] == "Ada [#########-] 0.90",
+                  "levels: cap Ada first");
+            check(lines[1] == "Bo [#####-----] 0.50",
+                  "levels: cap Bo second");
+            check(capped.count(0.0) == 3,
+                  "levels: cap count still 3");
+            check(capped.loudest_line(0.0) == "Loudest: Ada (0.90)",
+                  "levels: cap loudest unaffected");
+            VoiceLevelConfig narrow_cfg;
+            narrow_cfg.bar_width = 4;
+            VoiceLevelMeter narrow(&roster, narrow_cfg);
+            const std::vector<std::string> narrow_lines =
+                narrow.level_lines(0.0);
+            check(narrow_lines.size() == 3, "levels: narrow three lines");
+            check(narrow_lines[0] == "Ada [###-] 0.90",
+                  "levels: narrow Ada bar");
+            check(narrow_lines[1] == "Bo [##--] 0.50",
+                  "levels: narrow Bo bar");
+            check(narrow_lines[2] == "Cy [----] 0.10",
+                  "levels: narrow Cy bar");
         }
     }
 
