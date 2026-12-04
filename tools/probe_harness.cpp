@@ -25,7 +25,14 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <string>
 #include <vector>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 #include "linkpoint_oculus/base_bridge.h"
 #include "linkpoint_oculus/diagnostics.h"
@@ -52,6 +59,24 @@ void check(bool ok, const char* what) {
 }
 
 bool near(double a, double b) { return std::fabs(a - b) < 1e-9; }
+
+// Harness temp dirs used to be fixed names under the system temp
+// dir, so two harness processes running at once (parallel ctest,
+// a loop run overlapping a manual run) removed each other's files
+// mid-test. Every temp dir is now suffixed with this process's id,
+// so concurrent runs are isolated from each other.
+long harness_pid() {
+#ifdef _WIN32
+    return static_cast<long>(_getpid());
+#else
+    return static_cast<long>(getpid());
+#endif
+}
+
+std::filesystem::path unique_harness_dir(const char* base) {
+    return std::filesystem::temp_directory_path() /
+           (std::string(base) + "_" + std::to_string(harness_pid()));
+}
 bool near3(const double v[3], double x, double y, double z) {
     return near(v[0], x) && near(v[1], y) && near(v[2], z);
 }
@@ -1004,7 +1029,10 @@ int main(int argc, char** argv) {
         }
         // File persistence round-trip + malformed-line tolerance.
         const std::filesystem::path tos_tmp =
-            std::filesystem::temp_directory_path() / "lpoculus_tos_harness";
+            unique_harness_dir("lpoculus_tos_harness");
+        check(tos_tmp.filename().string().find(
+                  std::to_string(harness_pid())) != std::string::npos,
+              "tos: temp dir carries this pid");
         std::filesystem::remove_all(tos_tmp);
         std::filesystem::create_directories(tos_tmp);
         const std::string tos_file = (tos_tmp / "tos_accepted.txt").string();
@@ -1063,7 +1091,10 @@ int main(int argc, char** argv) {
     // --- Diagnostics (family spec: buffer/redactor/reporter/queue) --
     // No network: the reporter posts through a fake HttpPostFn.
     const std::filesystem::path diag_tmp =
-        std::filesystem::temp_directory_path() / "lpoculus_diag_harness";
+        unique_harness_dir("lpoculus_diag_harness");
+    check(diag_tmp.filename().string().find(
+              std::to_string(harness_pid())) != std::string::npos,
+          "diag: temp dir carries this pid");
     std::filesystem::remove_all(diag_tmp);
     std::filesystem::create_directories(diag_tmp);
     {
