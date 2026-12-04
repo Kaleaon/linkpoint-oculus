@@ -53,11 +53,13 @@ needs the grid waits on linkpoint-base.
   window — see docs/M6-BOUNDARY.md. Logic half: geometry
   only — the real OpenXR boundary reads
   (`xrGetReferenceSpaceBoundsRect`) are Windows-gated.
-- [ ] **M6.6 in-VR text entry**: the missing leg from M4
-  chat — a laser-pointer keyboard panel (keys, shift,
-  backspace, submit / dismiss) feeding the chat log's
-  local echo. Logic half: key map + edit buffer state
-  machine. The Filament leg drawing the keyboard is
+- [x] **M6.6 in-VR text entry** (Dec 4, 2026):
+  `VrKeyboard` — laser-pointer keyboard panel (fixed
+  5-row key map, one-shot shift, edit buffer capped at
+  the chat text cap, submit / dismiss) feeding the M4
+  chat log's local echo via `submit_to_log()` — see
+  docs/M6-KEYBOARD.md. Logic half: key map + edit buffer
+  state machine. The Filament leg drawing the keyboard is
   Windows-gated; what the panel looks like is Joe's call
   when work reaches it.
 - [ ] **M6.7 idle / auto-away**: idle timer from the last

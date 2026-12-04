@@ -63,6 +63,11 @@
 //     to the nearest edge, three-level proximity with
 //     hysteresis so the warning does not flicker — no
 //     OpenXR calls, no grid traffic, no rendering).
+//   * the M6 in-VR text entry follows the keyboard rules
+//     (fixed 5-row key map, one-shot shift, edit buffer
+//     with a cap, submit / dismiss, posting the draft to
+//     the chat log as a local echo — no OpenXR calls, no
+//     grid traffic, no rendering).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -106,6 +111,7 @@
 #include "linkpoint_oculus/xr_chat.h"
 #include "linkpoint_oculus/xr_gizmo.h"
 #include "linkpoint_oculus/xr_inventory.h"
+#include "linkpoint_oculus/xr_keyboard.h"
 #include "linkpoint_oculus/xr_search.h"
 #include "linkpoint_oculus/xr_social.h"
 #include "linkpoint_oculus/xr_ui.h"
@@ -6106,6 +6112,487 @@ int main(int argc, char** argv) {
                   "boundary: reset event carries no setting");
             check(!guard.update(0.0, 0.0),
                   "boundary: update refused after reset");
+        }
+    }
+
+    // --- M6.6 in-VR text entry --------------------------------------
+    {
+        // Layout: 5 rows, 10 / 10 / 9 / 9 / 3 keys.
+        {
+            check(keyboard_row_count() == 5,
+                  "keyboard: 5 rows");
+            check(keyboard_row_key_count(0) == 10,
+                  "keyboard: row 0 has 10 keys");
+            check(keyboard_row_key_count(1) == 10,
+                  "keyboard: row 1 has 10 keys");
+            check(keyboard_row_key_count(2) == 9,
+                  "keyboard: row 2 has 9 keys");
+            check(keyboard_row_key_count(3) == 9,
+                  "keyboard: row 3 has 9 keys");
+            check(keyboard_row_key_count(4) == 3,
+                  "keyboard: row 4 has 3 keys");
+            check(keyboard_row_key_count(-1) == 0,
+                  "keyboard: row -1 has 0 keys");
+            check(keyboard_row_key_count(5) == 0,
+                  "keyboard: row 5 has 0 keys");
+            KeyboardKey key;
+            check(keyboard_key_at(0, 0, &key) &&
+                      key.kind == KeyboardKeyKind::kChar &&
+                      key.label == "1" && key.shifted_label == "!",
+                  "keyboard: row 0 col 0 is 1 / !");
+            check(keyboard_key_at(0, 9, &key) &&
+                      key.label == "0" && key.shifted_label == ")",
+                  "keyboard: row 0 col 9 is 0 / )");
+            check(keyboard_key_at(1, 0, &key) &&
+                      key.label == "q" && key.shifted_label == "Q",
+                  "keyboard: row 1 col 0 is q / Q");
+            check(keyboard_key_at(2, 5, &key) &&
+                      key.label == "h" && key.shifted_label == "H",
+                  "keyboard: row 2 col 5 is h / H");
+            check(keyboard_key_at(3, 0, &key) &&
+                      key.kind == KeyboardKeyKind::kShift &&
+                      key.label == "shift" && key.shifted_label.empty(),
+                  "keyboard: row 3 col 0 is shift");
+            check(keyboard_key_at(3, 8, &key) &&
+                      key.kind == KeyboardKeyKind::kBackspace &&
+                      key.label == "backspace",
+                  "keyboard: row 3 col 8 is backspace");
+            check(keyboard_key_at(4, 0, &key) &&
+                      key.kind == KeyboardKeyKind::kSpace &&
+                      key.label == "space",
+                  "keyboard: row 4 col 0 is space");
+            check(keyboard_key_at(4, 1, &key) &&
+                      key.kind == KeyboardKeyKind::kEnter &&
+                      key.label == "enter",
+                  "keyboard: row 4 col 1 is enter");
+            check(keyboard_key_at(4, 2, &key) &&
+                      key.kind == KeyboardKeyKind::kDismiss &&
+                      key.label == "dismiss",
+                  "keyboard: row 4 col 2 is dismiss");
+            check(!keyboard_key_at(-1, 0, &key),
+                  "keyboard: row -1 lookup refused");
+            check(!keyboard_key_at(5, 0, &key),
+                  "keyboard: row 5 lookup refused");
+            check(!keyboard_key_at(0, 10, &key),
+                  "keyboard: row 0 col 10 lookup refused");
+            check(!keyboard_key_at(2, 9, &key),
+                  "keyboard: row 2 col 9 lookup refused");
+            check(!keyboard_key_at(4, 3, &key),
+                  "keyboard: row 4 col 3 lookup refused");
+            check(!keyboard_key_at(0, 0, nullptr),
+                  "keyboard: null out refused");
+            check(std::string(VrKeyboard::key_kind_name(
+                      KeyboardKeyKind::kChar)) == "char",
+                  "keyboard: key kind name char");
+            check(std::string(VrKeyboard::key_kind_name(
+                      KeyboardKeyKind::kShift)) == "shift",
+                  "keyboard: key kind name shift");
+            check(std::string(VrKeyboard::key_kind_name(
+                      KeyboardKeyKind::kBackspace)) == "backspace",
+                  "keyboard: key kind name backspace");
+            check(std::string(VrKeyboard::key_kind_name(
+                      KeyboardKeyKind::kSpace)) == "space",
+                  "keyboard: key kind name space");
+            check(std::string(VrKeyboard::key_kind_name(
+                      KeyboardKeyKind::kEnter)) == "enter",
+                  "keyboard: key kind name enter");
+            check(std::string(VrKeyboard::key_kind_name(
+                      KeyboardKeyKind::kDismiss)) == "dismiss",
+                  "keyboard: key kind name dismiss");
+            check(std::string(VrKeyboard::event_name(
+                      KeyboardEventKind::kCharTyped)) == "char_typed",
+                  "keyboard: event name char_typed");
+            check(std::string(VrKeyboard::event_name(
+                      KeyboardEventKind::kBackspace)) == "backspace",
+                  "keyboard: event name backspace");
+            check(std::string(VrKeyboard::event_name(
+                      KeyboardEventKind::kShiftChanged)) ==
+                      "shift_changed",
+                  "keyboard: event name shift_changed");
+            check(std::string(VrKeyboard::event_name(
+                      KeyboardEventKind::kSubmitted)) == "submitted",
+                  "keyboard: event name submitted");
+            check(std::string(VrKeyboard::event_name(
+                      KeyboardEventKind::kDismissed)) == "dismissed",
+                  "keyboard: event name dismissed");
+        }
+
+        // Config: max_chars in [1, 4096].
+        {
+            check(valid_keyboard_config(KeyboardConfig()),
+                  "keyboard: default config valid");
+            KeyboardConfig bad;
+            bad.max_chars = 0;
+            check(!valid_keyboard_config(bad),
+                  "keyboard: max 0 refused");
+            bad.max_chars = 4097;
+            check(!valid_keyboard_config(bad),
+                  "keyboard: max 4097 refused");
+            bad.max_chars = 1;
+            check(valid_keyboard_config(bad),
+                  "keyboard: max 1 valid");
+            bad.max_chars = 4096;
+            check(valid_keyboard_config(bad),
+                  "keyboard: max 4096 valid");
+        }
+
+        // Fresh keyboard: empty draft, shift down, no events.
+        {
+            VrKeyboard kb;
+            check(kb.empty(), "keyboard: fresh draft empty");
+            check(kb.size() == 0, "keyboard: fresh size 0");
+            check(kb.text().empty(), "keyboard: fresh text empty");
+            check(!kb.shift_armed(),
+                  "keyboard: fresh shift disarmed");
+            check(kb.events().empty(),
+                  "keyboard: fresh events empty");
+            check(kb.last_error().empty(),
+                  "keyboard: fresh last_error empty");
+        }
+
+        // Typing: chars append in order, one event per press,
+        // events() holds only the last call's events.
+        {
+            VrKeyboard kb;
+            check(kb.press_key(2, 5), "keyboard: press h succeeds");
+            check(kb.text() == "h", "keyboard: h typed");
+            check(kb.size() == 1, "keyboard: size 1 after h");
+            check(kb.events().size() == 1,
+                  "keyboard: one event after h");
+            check(kb.events()[0].kind ==
+                      KeyboardEventKind::kCharTyped,
+                  "keyboard: h event is char_typed");
+            check(kb.events()[0].text == "h",
+                  "keyboard: h event carries h");
+            check(kb.press_key(1, 7), "keyboard: press i succeeds");
+            check(kb.text() == "hi", "keyboard: hi typed");
+            check(kb.events().size() == 1,
+                  "keyboard: events cleared per call");
+            check(kb.events()[0].text == "i",
+                  "keyboard: second event carries i");
+            check(kb.press_key(4, 0), "keyboard: press space succeeds");
+            check(kb.text() == "hi ", "keyboard: space typed");
+            check(kb.events()[0].text == " ",
+                  "keyboard: space event carries a space");
+            check(kb.press_key(1, 0), "keyboard: press q succeeds");
+            check(kb.text() == "hi q", "keyboard: hi q typed");
+        }
+
+        // Shift: one-shot — the next character key types its
+        // shifted label and disarms it; pressing shift while
+        // armed disarms it; space and backspace do not consume
+        // it.
+        {
+            VrKeyboard kb;
+            check(kb.press_key(3, 0), "keyboard: shift press succeeds");
+            check(kb.shift_armed(), "keyboard: shift armed");
+            check(kb.events().size() == 1,
+                  "keyboard: shift emits one event");
+            check(kb.events()[0].kind ==
+                      KeyboardEventKind::kShiftChanged,
+                  "keyboard: shift event is shift_changed");
+            check(kb.events()[0].text == "armed",
+                  "keyboard: shift event says armed");
+            check(kb.text().empty(),
+                  "keyboard: shift types nothing");
+            check(kb.press_key(2, 5), "keyboard: shifted h succeeds");
+            check(kb.text() == "H", "keyboard: shift + h types H");
+            check(!kb.shift_armed(),
+                  "keyboard: char consumes the shift");
+            check(kb.events()[0].text == "H",
+                  "keyboard: shifted event carries H");
+            check(kb.press_key(1, 7), "keyboard: i after shift succeeds");
+            check(kb.text() == "Hi",
+                  "keyboard: i after shift is lowercase");
+            // Shift twice: armed, then cleared.
+            check(kb.press_key(3, 0), "keyboard: shift re-arm succeeds");
+            check(kb.shift_armed(), "keyboard: shift re-armed");
+            check(kb.press_key(3, 0), "keyboard: shift toggle succeeds");
+            check(!kb.shift_armed(),
+                  "keyboard: shift toggles off");
+            check(kb.events()[0].text == "cleared",
+                  "keyboard: shift event says cleared");
+            check(kb.press_key(2, 5), "keyboard: h after toggle succeeds");
+            check(kb.text() == "Hih",
+                  "keyboard: h after toggle is lowercase");
+            // Shift + digit types the symbol.
+            check(kb.press_key(3, 0), "keyboard: shift for digit succeeds");
+            check(kb.press_key(0, 0), "keyboard: shifted 1 succeeds");
+            check(kb.text() == "Hih!",
+                  "keyboard: shift + 1 types !");
+            check(!kb.shift_armed(),
+                  "keyboard: digit consumes the shift");
+            // Space does not consume shift.
+            check(kb.press_key(3, 0), "keyboard: shift for space succeeds");
+            check(kb.press_key(4, 0), "keyboard: space under shift succeeds");
+            check(kb.text() == "Hih! ",
+                  "keyboard: space under shift types a space");
+            check(kb.shift_armed(),
+                  "keyboard: space does not consume shift");
+            check(kb.press_key(2, 5), "keyboard: h under shift succeeds");
+            check(kb.text() == "Hih! H",
+                  "keyboard: shift survives the space");
+            check(!kb.shift_armed(),
+                  "keyboard: h finally consumes the shift");
+            // Backspace does not consume shift.
+            check(kb.press_key(3, 0), "keyboard: shift for backspace succeeds");
+            check(kb.press_key(3, 8),
+                  "keyboard: backspace under shift succeeds");
+            check(kb.text() == "Hih! ",
+                  "keyboard: backspace under shift deletes");
+            check(kb.shift_armed(),
+                  "keyboard: backspace does not consume shift");
+        }
+
+        // Backspace: deletes the last character; on an empty
+        // buffer it is a no-op success with no event.
+        {
+            VrKeyboard kb;
+            check(kb.press_key(2, 5), "keyboard: backspace setup h");
+            check(kb.press_key(1, 7), "keyboard: backspace setup i");
+            check(kb.press_key(3, 8), "keyboard: backspace succeeds");
+            check(kb.text() == "h", "keyboard: backspace deletes i");
+            check(kb.events().size() == 1,
+                  "keyboard: backspace emits one event");
+            check(kb.events()[0].kind ==
+                      KeyboardEventKind::kBackspace,
+                  "keyboard: backspace event kind");
+            check(kb.events()[0].text.empty(),
+                  "keyboard: backspace event carries no text");
+            check(kb.press_key(3, 8), "keyboard: backspace to empty succeeds");
+            check(kb.text().empty(), "keyboard: backspace empties draft");
+            check(kb.press_key(3, 8),
+                  "keyboard: backspace on empty succeeds");
+            check(kb.text().empty(),
+                  "keyboard: backspace on empty stays empty");
+            check(kb.events().empty(),
+                  "keyboard: backspace on empty emits no event");
+        }
+
+        // Cap: a character past max_chars is refused — the
+        // buffer is untouched, the shift stays armed, no event.
+        {
+            KeyboardConfig tiny;
+            tiny.max_chars = 3;
+            VrKeyboard kb(tiny);
+            check(kb.press_key(2, 0), "keyboard: cap setup a");
+            check(kb.press_key(2, 1), "keyboard: cap setup s");
+            check(kb.press_key(2, 2), "keyboard: cap setup d");
+            check(kb.text() == "asd", "keyboard: cap draft is asd");
+            check(!kb.press_key(2, 3),
+                  "keyboard: char past cap refused");
+            check(kb.text() == "asd",
+                  "keyboard: refused char keeps the draft");
+            check(kb.events().empty(),
+                  "keyboard: refused char emits no event");
+            check(!kb.last_error().empty(),
+                  "keyboard: refused char sets last_error");
+            check(!kb.press_key(4, 0),
+                  "keyboard: space past cap refused");
+            check(kb.text() == "asd",
+                  "keyboard: refused space keeps the draft");
+            // The shift survives a cap refusal and still
+            // applies to the next character that fits.
+            check(kb.press_key(3, 0), "keyboard: shift before cap test");
+            check(!kb.press_key(2, 3),
+                  "keyboard: shifted char past cap refused");
+            check(kb.shift_armed(),
+                  "keyboard: cap refusal keeps the shift armed");
+            check(kb.press_key(3, 8), "keyboard: backspace makes room");
+            check(kb.text() == "as",
+                  "keyboard: backspace frees one slot");
+            check(kb.press_key(2, 2), "keyboard: d fits after backspace");
+            check(kb.text() == "asD",
+                  "keyboard: kept shift types the capital D");
+            check(!kb.shift_armed(),
+                  "keyboard: kept shift is consumed by D");
+        }
+
+        // Submit / dismiss, by key and by method.
+        {
+            VrKeyboard kb;
+            check(kb.press_key(2, 5), "keyboard: submit setup h");
+            check(kb.press_key(1, 7), "keyboard: submit setup i");
+            check(kb.press_key(3, 0), "keyboard: submit setup shift");
+            check(kb.press_key(4, 1), "keyboard: enter submits");
+            check(kb.text().empty(),
+                  "keyboard: enter clears the draft");
+            check(!kb.shift_armed(),
+                  "keyboard: submit clears the shift");
+            check(kb.events().size() == 1,
+                  "keyboard: submit emits one event");
+            check(kb.events()[0].kind ==
+                      KeyboardEventKind::kSubmitted,
+                  "keyboard: submit event kind");
+            check(kb.events()[0].text == "hi",
+                  "keyboard: submit event carries hi");
+            check(!kb.press_key(4, 1),
+                  "keyboard: enter on empty refused");
+            check(!kb.last_error().empty(),
+                  "keyboard: empty enter sets last_error");
+            check(kb.events().empty(),
+                  "keyboard: refused enter emits no event");
+            check(!kb.submit(), "keyboard: submit() on empty refused");
+            check(kb.press_key(2, 0), "keyboard: method submit setup a");
+            check(kb.press_key(1, 4), "keyboard: method submit setup t");
+            // 'a' is row 2 col 0, 't' is row 1 col 4 — the two
+            // presses above typed "at"; submit carries it.
+            check(kb.submit(), "keyboard: submit() succeeds");
+            check(kb.text().empty(),
+                  "keyboard: submit() clears the draft");
+            check(kb.events()[0].text == "at",
+                  "keyboard: submit() event carries the draft");
+            // Dismiss by key, then by method, then on empty.
+            check(kb.press_key(2, 5), "keyboard: dismiss setup h");
+            check(kb.press_key(1, 7), "keyboard: dismiss setup i");
+            check(kb.press_key(3, 0), "keyboard: dismiss setup shift");
+            check(kb.press_key(4, 2), "keyboard: dismiss key succeeds");
+            check(kb.text().empty(),
+                  "keyboard: dismiss key clears the draft");
+            check(!kb.shift_armed(),
+                  "keyboard: dismiss key clears the shift");
+            check(kb.events()[0].kind ==
+                      KeyboardEventKind::kDismissed,
+                  "keyboard: dismiss event kind");
+            check(kb.events()[0].text.empty(),
+                  "keyboard: dismiss event carries no text");
+            check(kb.press_key(2, 5), "keyboard: method dismiss setup h");
+            check(kb.dismiss(), "keyboard: dismiss() succeeds");
+            check(kb.text().empty(),
+                  "keyboard: dismiss() clears the draft");
+            check(kb.dismiss(), "keyboard: dismiss() on empty succeeds");
+            check(kb.events()[0].kind ==
+                      KeyboardEventKind::kDismissed,
+                  "keyboard: dismiss on empty still emits");
+        }
+
+        // Refusals: cells outside the layout, and a bad
+        // config, leave the draft and the shift untouched.
+        {
+            VrKeyboard kb;
+            check(kb.press_key(2, 5), "keyboard: refusal setup h");
+            check(kb.press_key(3, 0), "keyboard: refusal setup shift");
+            check(!kb.press_key(-1, 0),
+                  "keyboard: row -1 refused");
+            check(!kb.press_key(5, 0), "keyboard: row 5 refused");
+            check(!kb.press_key(0, 10), "keyboard: col 10 refused");
+            check(!kb.press_key(2, 9), "keyboard: col 9 refused");
+            check(!kb.press_key(4, 3), "keyboard: col 3 refused");
+            check(kb.text() == "h",
+                  "keyboard: refusals keep the draft");
+            check(kb.shift_armed(),
+                  "keyboard: refusals keep the shift armed");
+            check(kb.events().empty(),
+                  "keyboard: refusals emit no events");
+            check(!kb.last_error().empty(),
+                  "keyboard: refusals set last_error");
+            KeyboardConfig bad;
+            bad.max_chars = 0;
+            VrKeyboard bad_kb(bad);
+            check(!bad_kb.press_key(2, 5),
+                  "keyboard: press with bad config refused");
+            check(!bad_kb.submit(),
+                  "keyboard: submit with bad config refused");
+            check(!bad_kb.dismiss(),
+                  "keyboard: dismiss with bad config refused");
+            check(!bad_kb.last_error().empty(),
+                  "keyboard: bad config sets last_error");
+        }
+
+        // clear(): silent, clears the draft and the shift.
+        {
+            VrKeyboard kb;
+            check(kb.press_key(2, 0), "keyboard: clear setup a");
+            check(kb.press_key(2, 1), "keyboard: clear setup s");
+            check(kb.press_key(3, 0), "keyboard: clear setup shift");
+            kb.clear();
+            check(kb.text().empty(), "keyboard: clear empties draft");
+            check(!kb.shift_armed(), "keyboard: clear disarms shift");
+        }
+
+        // submit_to_log(): the draft posts to the chat log as
+        // a local echo; refusals keep the draft.
+        {
+            ChatLog log;
+            VrKeyboard kb;
+            // Type "heuuitq" (row 1: q w e r t y u i o p — e is
+            // col 2, u col 6, i col 7, t col 4, q col 0; h is
+            // row 2 col 5).
+            check(kb.press_key(2, 5), "keyboard: log setup h");
+            check(kb.press_key(1, 2), "keyboard: log setup e");
+            check(kb.press_key(1, 6), "keyboard: log setup u");
+            check(kb.press_key(1, 6), "keyboard: log setup u again");
+            check(kb.press_key(1, 7), "keyboard: log setup i");
+            check(kb.press_key(1, 4), "keyboard: log setup t");
+            check(kb.press_key(1, 0), "keyboard: log setup q");
+            check(kb.text() == "heuuitq",
+                  "keyboard: log draft is heuuitq");
+            check(kb.submit_to_log(log, "agent-1", "Me", 10.0),
+                  "keyboard: submit_to_log succeeds");
+            check(kb.text().empty(),
+                  "keyboard: submit_to_log clears the draft");
+            check(kb.events().size() == 1,
+                  "keyboard: submit_to_log emits one event");
+            check(kb.events()[0].kind ==
+                      KeyboardEventKind::kSubmitted,
+                  "keyboard: submit_to_log event kind");
+            check(kb.events()[0].text == "heuuitq",
+                  "keyboard: submit_to_log event carries the draft");
+            check(log.count() == 1,
+                  "keyboard: log holds one message");
+            check(log.messages()[0].text == "heuuitq",
+                  "keyboard: log message text matches");
+            check(log.messages()[0].from_self,
+                  "keyboard: log message is a local echo");
+            check(log.messages()[0].agent_id == "agent-1",
+                  "keyboard: log message agent id matches");
+            check(log.messages()[0].display_name == "Me",
+                  "keyboard: log message display name matches");
+            check(near(log.messages()[0].posted_s, 10.0),
+                  "keyboard: log message stamped 10.0");
+            check(!kb.submit_to_log(log, "agent-1", "Me", 11.0),
+                  "keyboard: submit_to_log on empty refused");
+            check(log.count() == 1,
+                  "keyboard: empty submit keeps the log");
+            check(kb.press_key(1, 3), "keyboard: log refusal setup r");
+            check(!kb.submit_to_log(log, "", "Me", 11.0),
+                  "keyboard: submit_to_log with empty id refused");
+            check(kb.text() == "r",
+                  "keyboard: refused log post keeps the draft");
+            check(log.count() == 1,
+                  "keyboard: refused log post keeps the log");
+            check(!kb.last_error().empty(),
+                  "keyboard: refused log post sets last_error");
+            check(!kb.submit_to_log(log, "agent-1", "", 11.0),
+                  "keyboard: submit_to_log with empty name refused");
+            check(kb.text() == "r",
+                  "keyboard: empty name refusal keeps the draft");
+            check(!kb.submit_to_log(log, "agent-1", "Me", 9.0),
+                  "keyboard: submit_to_log backwards clock refused");
+            check(kb.text() == "r",
+                  "keyboard: backwards clock refusal keeps the draft");
+            check(kb.submit_to_log(log, "agent-1", "Me", 11.0),
+                  "keyboard: submit_to_log at 11.0 succeeds");
+            check(log.count() == 2,
+                  "keyboard: log holds two messages");
+            check(log.messages()[1].text == "r",
+                  "keyboard: second log message is r");
+            // A draft past the log's own text cap is refused
+            // by the log and the draft is kept.
+            KeyboardConfig wide;
+            wide.max_chars = 4096;
+            VrKeyboard wide_kb(wide);
+            for (int i = 0; i < 2000; ++i) {
+                if (!wide_kb.press_key(2, 0)) break;
+            }
+            check(wide_kb.size() == 2000,
+                  "keyboard: wide draft is 2000 chars");
+            check(!wide_kb.submit_to_log(log, "agent-1", "Me", 12.0),
+                  "keyboard: over-cap log post refused");
+            check(wide_kb.size() == 2000,
+                  "keyboard: over-cap refusal keeps the draft");
+            check(log.count() == 2,
+                  "keyboard: over-cap refusal keeps the log");
         }
     }
 

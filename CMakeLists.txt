@@ -49,6 +49,7 @@ add_library(lpoculus_core STATIC
     src/xr_frame_timing.cpp
     src/xr_recenter.cpp
     src/xr_boundary.cpp
+    src/xr_keyboard.cpp
     src/xr_settings.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
@@ -162,7 +163,11 @@ endif()
 # boundary / guardian proximity (play-space rectangle,
 # signed distance to the nearest edge, three-level proximity
 # with hysteresis so the warning does not flicker — no
-# OpenXR calls, no grid traffic, no rendering).
+# OpenXR calls, no grid traffic, no rendering), and the M6
+# in-VR text entry (fixed 5-row key map, one-shot shift,
+# edit buffer with a cap, submit / dismiss, posting the
+# draft to the chat log as a local echo — no OpenXR calls,
+# no grid traffic, no rendering).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)
