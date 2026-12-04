@@ -80,6 +80,7 @@ add_library(lpoculus_core STATIC
     src/xr_session_summary.cpp
     src/xr_nametag.cpp
     src/xr_nametag_panel.cpp
+    src/xr_router.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -342,7 +343,11 @@ endif()
 # highlight, on the M4 roster, wired to the M7.1 panel
 # pattern — no OpenXR calls, no rendering, no grid
 # traffic; the Filament leg drawing the tags is
-# Windows-gated).
+# Windows-gated), and the M11 squeeze+trigger input
+# routing (one decision per gesture by the aim target
+# latched at the squeeze press — object menu, UI click,
+# or teleport — no OpenXR calls, no grid traffic, no
+# rendering).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

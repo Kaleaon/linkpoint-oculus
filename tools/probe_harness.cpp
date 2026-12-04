@@ -149,6 +149,11 @@
 //     M7.1 panel pattern — no OpenXR calls, no rendering, no
 //     grid traffic; the Filament leg drawing the tags is
 //     Windows-gated).
+//   * the M11 squeeze+trigger input routing follows the
+//     router rules (one decision per gesture by the aim
+//     target latched at the squeeze press — object menu,
+//     UI click, or teleport — no OpenXR calls, no grid
+//     traffic, no rendering).
 //     (the local mute set as rows on the M7.1 pattern —
 //     unmute per avatar, unmute-all, Close — name order, a
 //     muted avatar who left shown by id + " (left)", the
@@ -214,6 +219,7 @@
 #include "linkpoint_oculus/xr_session_summary.h"
 #include "linkpoint_oculus/xr_nametag.h"
 #include "linkpoint_oculus/xr_nametag_panel.h"
+#include "linkpoint_oculus/xr_router.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -17610,6 +17616,292 @@ int main(int argc, char** argv) {
                   "nametag panel: press ignored");
             check(!options.values().show_tags,
                   "nametag panel: press changes nothing");
+        }
+    }
+
+    // --- M11.1 squeeze+trigger input routing -------------------------
+    {
+        // Names.
+        check(std::string(router_target_name(RouterTarget::kEmpty)) ==
+                  "empty",
+              "router: empty target name");
+        check(std::string(router_target_name(RouterTarget::kObject)) ==
+                  "object",
+              "router: object target name");
+        check(std::string(router_target_name(RouterTarget::kUiPanel)) ==
+                  "ui_panel",
+              "router: ui panel target name");
+        check(std::string(router_target_name(
+                  static_cast<RouterTarget>(99))) == "",
+              "router: bad target name empty");
+        check(std::string(route_decision_name(RouteDecision::kNone)) ==
+                  "none",
+              "router: none decision name");
+        check(std::string(route_decision_name(RouteDecision::kTeleport)) ==
+                  "teleport",
+              "router: teleport decision name");
+        check(std::string(route_decision_name(RouteDecision::kObjectMenu)) ==
+                  "object_menu",
+              "router: object menu decision name");
+        check(std::string(route_decision_name(RouteDecision::kUiClick)) ==
+                  "ui_click",
+              "router: ui click decision name");
+        check(std::string(route_decision_name(
+                  static_cast<RouteDecision>(99))) == "",
+              "router: bad decision name empty");
+
+        // First update silent; a squeeze already held on the
+        // first frame arms with that frame's target (the input
+        // seam's teleport_armed is true while the squeeze is
+        // past its threshold, first frame included).
+        {
+            SqueezeTriggerRouter router;
+            check(router.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: first update silent");
+            check(!router.armed(), "router: first update unarmed");
+            check(router.last_error().empty(),
+                  "router: no error on a good update");
+            SqueezeTriggerRouter armed_first;
+            check(armed_first.update(true, true,
+                                     RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: first frame squeeze+trigger silent");
+            check(armed_first.armed(),
+                  "router: first frame squeeze arms");
+            check(armed_first.latched_target() == RouterTarget::kObject,
+                  "router: first frame latches object");
+            check(armed_first.update(true, false,
+                                     RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: first frame trigger release silent");
+            check(armed_first.update(true, true,
+                                     RouterTarget::kObject) ==
+                      RouteDecision::kObjectMenu,
+                  "router: first frame arm fires menu on next press");
+        }
+
+        // Object -> menu, panel -> click, empty -> teleport.
+        {
+            SqueezeTriggerRouter router;
+            check(router.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: object setup silent");
+            check(router.update(true, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: object squeeze silent");
+            check(router.armed() &&
+                      router.latched_target() == RouterTarget::kObject,
+                  "router: object squeeze latches object");
+            check(router.update(true, true, RouterTarget::kObject) ==
+                      RouteDecision::kObjectMenu,
+                  "router: object squeeze+trigger is the menu");
+            check(router.update(true, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: object trigger release silent");
+            check(router.update(false, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: object squeeze release silent");
+            check(!router.armed(),
+                  "router: object squeeze release disarms");
+        }
+        {
+            SqueezeTriggerRouter router;
+            check(router.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: panel setup silent");
+            check(router.update(true, false, RouterTarget::kUiPanel) ==
+                      RouteDecision::kNone,
+                  "router: panel squeeze silent");
+            check(router.update(true, true, RouterTarget::kUiPanel) ==
+                      RouteDecision::kUiClick,
+                  "router: panel squeeze+trigger is the click");
+        }
+        {
+            SqueezeTriggerRouter router;
+            check(router.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: empty setup silent");
+            check(router.update(true, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: empty squeeze silent");
+            check(router.update(true, true, RouterTarget::kEmpty) ==
+                      RouteDecision::kTeleport,
+                  "router: empty squeeze+trigger is teleport");
+        }
+
+        // The latched target wins: swinging the aim off the
+        // object between squeeze and trigger does not change
+        // what the gesture means.
+        {
+            SqueezeTriggerRouter router;
+            check(router.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: latch setup silent");
+            check(router.update(true, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: latch squeeze silent");
+            check(router.update(true, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: latch aim swing silent");
+            check(router.latched_target() == RouterTarget::kObject,
+                  "router: latch keeps the object");
+            check(router.update(true, true, RouterTarget::kEmpty) ==
+                      RouteDecision::kObjectMenu,
+                  "router: latch fires the menu, not teleport");
+        }
+
+        // Squeeze released before the trigger: disarmed, the
+        // trigger decides nothing.
+        {
+            SqueezeTriggerRouter router;
+            check(router.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: release setup silent");
+            check(router.update(true, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: release squeeze silent");
+            check(router.update(false, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: release squeeze release silent");
+            check(!router.armed(), "router: release disarmed");
+            check(router.update(false, true, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: release trigger alone is nothing");
+        }
+
+        // Trigger with no squeeze held: kNone — the plain
+        // trigger click belongs to UiPointer, not the router.
+        {
+            SqueezeTriggerRouter router;
+            check(router.update(false, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: bare trigger setup silent");
+            check(router.update(false, true, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: bare trigger press is nothing");
+            check(router.update(false, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: bare trigger release silent");
+        }
+
+        // A second trigger press while the squeeze is still
+        // held fires again with the same latched target.
+        {
+            SqueezeTriggerRouter router;
+            check(router.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: repeat setup silent");
+            check(router.update(true, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: repeat squeeze silent");
+            check(router.update(true, true, RouterTarget::kEmpty) ==
+                      RouteDecision::kTeleport,
+                  "router: repeat first press teleports");
+            check(router.update(true, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: repeat release silent");
+            check(router.update(true, true, RouterTarget::kEmpty) ==
+                      RouteDecision::kTeleport,
+                  "router: repeat second press teleports again");
+        }
+
+        // Same-frame squeeze release wins over the trigger
+        // press: the gesture released as it fires fires
+        // nothing.
+        {
+            SqueezeTriggerRouter router;
+            check(router.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: same-frame setup silent");
+            check(router.update(true, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: same-frame squeeze silent");
+            check(router.update(false, true, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: same-frame release beats the press");
+            check(!router.armed(),
+                  "router: same-frame release disarms");
+        }
+
+        // An invalid target is refused and the state is
+        // untouched: still armed, still latched, and the next
+        // good frame fires the latched decision.
+        {
+            SqueezeTriggerRouter router;
+            check(router.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: invalid setup silent");
+            check(router.update(true, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: invalid squeeze silent");
+            check(router.update(true, false,
+                                static_cast<RouterTarget>(7)) ==
+                      RouteDecision::kNone,
+                  "router: invalid target refused");
+            check(!router.last_error().empty(),
+                  "router: invalid target sets an error");
+            check(router.armed() &&
+                      router.latched_target() == RouterTarget::kObject,
+                  "router: invalid target leaves the latch alone");
+            check(router.update(true, true, RouterTarget::kObject) ==
+                      RouteDecision::kObjectMenu,
+                  "router: good frame after refusal still fires");
+        }
+
+        // No ray: the latch clears, nothing is decided, and a
+        // squeeze held through the untracked period does not
+        // re-arm — the wearer re-squeezes for a fresh gesture.
+        {
+            SqueezeTriggerRouter router;
+            check(router.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: no-ray setup silent");
+            check(router.update(true, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: no-ray squeeze silent");
+            check(router.armed(), "router: no-ray armed before loss");
+            check(router.update_no_ray(true, false) ==
+                      RouteDecision::kNone,
+                  "router: no-ray decides nothing");
+            check(!router.armed(), "router: no-ray disarms");
+            check(router.latched_target() == RouterTarget::kEmpty,
+                  "router: no-ray clears the latch");
+            check(router.update(true, true, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: no-ray held squeeze never re-arms");
+            check(router.update(false, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: no-ray squeeze release silent");
+            check(router.update(true, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: no-ray fresh squeeze silent");
+            check(router.update(true, true, RouterTarget::kObject) ==
+                      RouteDecision::kObjectMenu,
+                  "router: no-ray fresh gesture fires the menu");
+        }
+
+        // Two routers are independent: one hand's gesture
+        // never fires the other's.
+        {
+            SqueezeTriggerRouter left, right;
+            check(left.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone &&
+                  right.update(false, false, RouterTarget::kEmpty) ==
+                      RouteDecision::kNone,
+                  "router: two hands setup silent");
+            check(left.update(true, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: two hands left squeeze silent");
+            check(right.update(false, true, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: two hands right bare trigger is nothing");
+            check(left.update(true, true, RouterTarget::kObject) ==
+                      RouteDecision::kObjectMenu,
+                  "router: two hands left fires the menu");
+            check(right.update(false, false, RouterTarget::kObject) ==
+                      RouteDecision::kNone,
+                  "router: two hands right release silent");
         }
     }
 

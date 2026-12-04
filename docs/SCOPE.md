@@ -98,6 +98,18 @@ M9 is complete. M10 is the polish pass on the interactions themselves: the follo
 - [x] M10.6 session summary — end-of-session stats from the subsystems that already exist (M8.6 play time, M4 messages, M9.4 gestures, M8.4 teleports), one block for the mirror window at logout — `include/linkpoint_oculus/xr_session_summary.h` + `src/xr_session_summary.cpp`, harness 5465 checks, 0 failures (118 new) — see docs/M10-SESSION-SUMMARY.md. The counts are kept as the app forwards the events (a live read would undercount: the M4 log caps and prunes, the gesture player holds only the playing gesture, the teleport history is a capped back-stack); history navigation is never counted as a teleport. Pure shell state. The Win32 leg painting the block at logout is Windows-gated.
 - [x] M10.7 name-tag display options — shell preferences on the M4 roster (show / hide name tags, distance cutoff, speaking highlight), wired to the M7.1 settings panel pattern — `include/linkpoint_oculus/xr_nametag.h` + `src/xr_nametag.cpp` + `include/linkpoint_oculus/xr_nametag_panel.h` + `src/xr_nametag_panel.cpp`, harness 5617 checks, 0 failures (152 new) — see docs/M10-NAMETAG.md. The options' cutoff replaces the roster config's via the new `SocialRoster::nametag_visible_at()`; the panel is its own four-row panel on the M7.1 pattern (the settings panel's seven-row contract is landed). Pure shell presentation; the Filament leg drawing the tags is Windows-gated. Persistence is a follow-up (the M6.2 pattern). **The M10 queue is now complete.**
 
+## In scope for M11 (deferred wiring & persistence)
+
+M10 is complete. M11 is the queue of follow-ups the earlier queues explicitly deferred: the wiring between pieces that already exist, and the persistence the polish pass named but did not land. Full queue in docs/M11-DEFERRED.md.
+
+- [x] M11.1 input routing — squeeze+trigger disambiguation by aim target (Dec 4, 2026): `SqueezeTriggerRouter` (one decision per gesture — object -> menu, UI panel -> click, empty -> teleport — target latched at the squeeze press) — `include/linkpoint_oculus/xr_router.h` + `src/xr_router.cpp`, harness 5690 checks, 0 failures (73 new) — see docs/M11-INPUT-ROUTING.md. Answers the open wiring question carried in docs/M10-HELP.md. Pure shell routing on state the seams already produce; the Filament leg feeding the real aim ray is Windows-gated; sit / pay execution behind the menu stays base-gated.
+- [ ] M11.2 name-tag options persistence (M6.2 store pattern, M10.7 follow-up).
+- [ ] M11.3 play-time session wiring (M8.6 follow-up: store -> clock at start, elapsed -> store at stop).
+- [ ] M11.4 chat panel search row + keyboard wiring (M10.5 follow-up).
+- [ ] M11.5 panel manager (one open panel at a time).
+- [ ] M11.6 mirror status voice line (mic state + chat scope + speaking count).
+- [ ] M11.7 teleport panel history rows (Back / Forward from the M8.4 history).
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
