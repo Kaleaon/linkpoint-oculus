@@ -66,6 +66,7 @@ add_library(lpoculus_core STATIC
     src/xr_session_clock.cpp
     src/xr_context_menu.cpp
     src/xr_chat_panel.cpp
+    src/xr_avatar_details.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -258,7 +259,12 @@ endif()
 # read, message rows are read-only, labels truncated to 80
 # characters — no OpenXR calls, no rendering, no grid
 # traffic; sending chat waits on the lp_* chat surface in
-# linkpoint-base).
+# linkpoint-base), and the M9 avatar details panel (one
+# nearby avatar as rows on the M7.1 panel pattern — name,
+# distance, speaking state, the local mute toggle, Close;
+# opened from a friends-panel click — no OpenXR calls, no
+# rendering, no grid traffic; the mute is local only until
+# the lp_* presence surface in linkpoint-base exists).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

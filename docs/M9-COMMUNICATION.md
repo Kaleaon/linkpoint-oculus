@@ -26,11 +26,15 @@ on linkpoint-base.
   presentation on the M4 log + M6 keyboard; sending chat
   to the grid waits on the `lp_*` chat surface. The
   Filament leg drawing the panel is Windows-gated.
-- [ ] **M9.2 avatar details panel** — clicking a friends-panel
-  row opens a details panel for that avatar (display name,
-  distance, speaking state, local mute toggle) on the
-  M7.1 pattern. Pure shell presentation on the M4 roster;
-  the mute toggle is the roster's local mute set.
+- [x] **M9.2 avatar details panel** (Dec 4, 2026):
+  `AvatarDetailsPanel` — clicking a friends-panel row opens
+  a details panel for that avatar (display name, distance,
+  speaking state, local mute toggle) on the M7.1 pattern —
+  see docs/M9-AVATAR-DETAILS.md. Pure shell presentation on
+  the M4 roster; the mute toggle is the roster's local mute
+  set. The panel survives the avatar leaving (the name row
+  keeps the stored name, the live rows read "—", the mute
+  toggle still works).
 - [ ] **M9.3 mute / block panel** — the local mute set as
   clickable rows (mute / unmute per avatar, unmute-all),
   on the M7.1 pattern. Pure shell state on the M4 roster;

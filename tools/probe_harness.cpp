@@ -91,6 +91,13 @@
 //     marking the log read, message rows read-only, labels
 //     truncated to 80 characters — no OpenXR calls, no
 //     rendering, no grid traffic).
+//   * the M9 avatar details panel follows the details rules
+//     (one nearby avatar as rows on the M7.1 panel pattern —
+//     name, distance, speaking state, the local mute toggle,
+//     Close — opened from a friends-panel click, surviving
+//     the avatar leaving with the stored name and "—" live
+//     rows, the mute toggle still working after a leave — no
+//     OpenXR calls, no rendering, no grid traffic).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -130,6 +137,7 @@
 #include "linkpoint_oculus/xr_onboarding.h"
 #include "linkpoint_oculus/xr_radar.h"
 #include "linkpoint_oculus/xr_context_menu.h"
+#include "linkpoint_oculus/xr_avatar_details.h"
 #include "linkpoint_oculus/xr_chat_panel.h"
 #include "linkpoint_oculus/xr_friends_panel.h"
 #include "linkpoint_oculus/xr_region_panel.h"
@@ -12354,6 +12362,548 @@ int main(int argc, char** argv) {
             hover_only.v = 0.5;
             check(!panel.handle_ui_event(hover_only),
                   "chatpanel: hover event ignored");
+        }
+    }
+
+    // --- M9.2 avatar details panel ----------------------------------------
+    {
+        // One nearby avatar as rows on the M7.1 panel pattern:
+        // name, distance, speaking state, the local mute
+        // toggle, Close. Opened from a friends-panel click
+        // (open_from_friends_event takes a kFaced event); the
+        // mute toggle is the roster's local mute set, and the
+        // panel survives the avatar leaving (the name row
+        // keeps the stored name, the live rows read "—").
+        auto make_presence = [](const char* id, const char* name, double x,
+                                double y, double z, double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        auto v_for_row = [](int row, int count) {
+            // v at the middle of `row` (row 0 is the top row).
+            return 1.0 -
+                   (static_cast<double>(row) + 0.5) /
+                       static_cast<double>(count);
+        };
+        const std::string kAda =
+            "00000000-0000-0000-0000-000000000001";
+        const std::string kBo =
+            "00000000-0000-0000-0000-000000000002";
+
+        // Default geometry + names.
+        check(near(default_avatar_details_panel().width_m, 0.9),
+              "details: default panel 0.9 m wide");
+        check(near(default_avatar_details_panel().height_m, 0.5),
+              "details: default panel 0.5 m high (five rows)");
+        check(near3(default_avatar_details_panel().center, 1.5, 0.0, 1.6),
+              "details: default panel centre 1.5 m out, 1.6 m up");
+        check(default_avatar_details_panel().id == 0,
+              "details: default panel id 0");
+        check(std::string(AvatarDetailsPanel::event_name(
+                  AvatarDetailsEventKind::kOpened)) == "opened",
+              "details: event name opened");
+        check(std::string(AvatarDetailsPanel::event_name(
+                  AvatarDetailsEventKind::kMuted)) == "muted",
+              "details: event name muted");
+        check(std::string(AvatarDetailsPanel::event_name(
+                  AvatarDetailsEventKind::kUnmuted)) == "unmuted",
+              "details: event name unmuted");
+        check(std::string(AvatarDetailsPanel::event_name(
+                  AvatarDetailsEventKind::kClosed)) == "closed",
+              "details: event name closed");
+        check(std::string(AvatarDetailsPanel::event_name(
+                  static_cast<AvatarDetailsEventKind>(99))) == "unknown",
+              "details: event name unknown");
+        check(std::string(AvatarDetailsPanel::row_kind_name(
+                  AvatarDetailsRowKind::kName)) == "name",
+              "details: row kind name name");
+        check(std::string(AvatarDetailsPanel::row_kind_name(
+                  AvatarDetailsRowKind::kDistance)) == "distance",
+              "details: row kind name distance");
+        check(std::string(AvatarDetailsPanel::row_kind_name(
+                  AvatarDetailsRowKind::kSpeaking)) == "speaking",
+              "details: row kind name speaking");
+        check(std::string(AvatarDetailsPanel::row_kind_name(
+                  AvatarDetailsRowKind::kMute)) == "mute",
+              "details: row kind name mute");
+        check(std::string(AvatarDetailsPanel::row_kind_name(
+                  AvatarDetailsRowKind::kClose)) == "close",
+              "details: row kind name close");
+        check(std::string(AvatarDetailsPanel::row_kind_name(
+                  AvatarDetailsRowKind::kInvalid)) == "invalid",
+              "details: row kind name invalid");
+        check(std::string(AvatarDetailsPanel::row_kind_name(
+                  static_cast<AvatarDetailsRowKind>(99))) == "unknown",
+              "details: row kind name unknown");
+
+        // Invalid panels refuse everything.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            AvatarDetailsPanel null_roster(nullptr, &rig);
+            check(!null_roster.is_valid(),
+                  "details: null roster invalid");
+            check(null_roster.row_count() == 0,
+                  "details: null roster row count 0");
+            check(!null_roster.open(kAda),
+                  "details: null roster open refused");
+            check(!null_roster.handle_click(0.5, 0.5),
+                  "details: null roster click refused");
+            check(null_roster.summary_line() == "details: invalid",
+                  "details: null roster summary invalid");
+            AvatarDetailsPanel null_rig(&roster, nullptr);
+            check(!null_rig.is_valid(), "details: null rig invalid");
+            check(!null_rig.open(kAda),
+                  "details: null rig open refused");
+            UiPanel bad = default_avatar_details_panel();
+            bad.width_m = 0.0;
+            AvatarDetailsPanel bad_panel(&roster, &rig, bad);
+            check(!bad_panel.is_valid(),
+                  "details: zero-width panel invalid");
+            check(!bad_panel.open(kAda),
+                  "details: bad panel open refused");
+        }
+
+        // No subject open: hidden, no rows, clicks refused.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 9.0, 12.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "details: nosubject post runs");
+            AvatarDetailsPanel panel(&roster, &rig,
+                                     default_avatar_details_panel(1));
+            check(panel.is_valid(), "details: nosubject panel valid");
+            check(!panel.visible(),
+                  "details: panel starts hidden");
+            check(panel.row_count() == 0,
+                  "details: no subject 0 rows");
+            check(near(panel.panel().height_m, 0.0),
+                  "details: no subject 0 m high");
+            check(panel.row_kind(0) ==
+                      AvatarDetailsRowKind::kInvalid,
+                  "details: no subject row kind invalid");
+            check(panel.row_label(0).empty(),
+                  "details: no subject label empty");
+            check(panel.subject_id().empty(),
+                  "details: no subject id empty");
+            check(!panel.subject_present(),
+                  "details: no subject not present");
+            check(panel.summary_line() == "details: none",
+                  "details: no subject summary none");
+            check(!panel.handle_click(0.5, 0.5),
+                  "details: no subject click refused");
+            check(panel.last_error() == "panel is hidden",
+                  "details: no subject click error is hidden");
+            // Shown without a subject (the app called
+            // set_visible directly): the click reaches the
+            // no-subject refusal.
+            panel.set_visible(true);
+            check(!panel.handle_click(0.5, 0.5),
+                  "details: shown no subject click refused");
+            check(panel.last_error() == "no subject open",
+                  "details: shown no subject click error");
+            panel.set_visible(false);
+            check(!panel.close(), "details: no subject close refused");
+            check(!panel.open(""),
+                  "details: empty id open refused");
+            check(panel.last_error() == "agent id must not be empty",
+                  "details: empty id error");
+            check(!panel.open(kBo),
+                  "details: unknown id open refused");
+            check(panel.last_error() == "avatar is not in the roster",
+                  "details: unknown id error");
+            check(!panel.visible(),
+                  "details: refused opens keep panel hidden");
+        }
+
+        // Open for Ada at (9, 12, 0): 15.0 m ground-plane
+        // from the rig's feet, speaking at level 0.5.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 9.0, 12.0, 0.0,
+                                    0.5),
+                      100.0),
+                  "details: open post runs");
+            AvatarDetailsPanel panel(&roster, &rig,
+                                     default_avatar_details_panel(2));
+            check(panel.open(kAda), "details: open runs");
+            check(panel.visible(), "details: open shows panel");
+            check(panel.row_count() == 5,
+                  "details: open 5 rows");
+            check(near(panel.panel().height_m, 0.5),
+                  "details: open 0.5 m high");
+            check(panel.subject_id() == kAda,
+                  "details: subject id is Ada");
+            check(panel.subject_name() == "Ada",
+                  "details: subject name is Ada");
+            check(panel.subject_present(),
+                  "details: subject present");
+            check(panel.events().size() == 1,
+                  "details: open one event");
+            check(panel.events()[0].kind ==
+                      AvatarDetailsEventKind::kOpened,
+                  "details: open event opened");
+            check(panel.events()[0].agent_id == kAda,
+                  "details: open event id");
+            check(panel.events()[0].name == "Ada",
+                  "details: open event name");
+            check(panel.row_kind(0) ==
+                      AvatarDetailsRowKind::kName,
+                  "details: row 0 is name");
+            check(panel.row_kind(1) ==
+                      AvatarDetailsRowKind::kDistance,
+                  "details: row 1 is distance");
+            check(panel.row_kind(2) ==
+                      AvatarDetailsRowKind::kSpeaking,
+                  "details: row 2 is speaking");
+            check(panel.row_kind(3) ==
+                      AvatarDetailsRowKind::kMute,
+                  "details: row 3 is mute");
+            check(panel.row_kind(4) ==
+                      AvatarDetailsRowKind::kClose,
+                  "details: row 4 is close");
+            check(panel.row_kind(5) ==
+                      AvatarDetailsRowKind::kInvalid,
+                  "details: row 5 invalid");
+            check(panel.row_kind(-1) ==
+                      AvatarDetailsRowKind::kInvalid,
+                  "details: row -1 invalid");
+            check(panel.row_label(0) == "Name: Ada",
+                  "details: name label");
+            check(panel.row_label(1) == "Distance: 15.0 m",
+                  "details: distance label 15 m");
+            check(panel.row_label(2) == "Speaking: yes",
+                  "details: speaking label yes");
+            check(panel.row_label(3) == "Mute",
+                  "details: mute label Mute");
+            check(panel.row_label(4) == "Close",
+                  "details: close label");
+            check(panel.row_label(5).empty(),
+                  "details: label out of range empty");
+            check(panel.summary_line() == "Ada — 15.0 m, speaking",
+                  "details: summary speaking");
+
+            // row_at: top, bottom, each row middle, the
+            // 0.8 boundary (the +1e-9 epsilon case: 1.0-0.8
+            // is 0.19999999999999996, so (1.0-0.8)*5 lands
+            // just under 1.0 without the epsilon).
+            check(panel.row_at(1.0) == 0, "details: row_at top edge");
+            check(panel.row_at(0.0) == 4,
+                  "details: row_at bottom edge");
+            check(panel.row_at(v_for_row(0, 5)) == 0,
+                  "details: row_at row 0");
+            check(panel.row_at(v_for_row(1, 5)) == 1,
+                  "details: row_at row 1");
+            check(panel.row_at(v_for_row(2, 5)) == 2,
+                  "details: row_at row 2");
+            check(panel.row_at(v_for_row(3, 5)) == 3,
+                  "details: row_at row 3");
+            check(panel.row_at(v_for_row(4, 5)) == 4,
+                  "details: row_at row 4");
+            check(panel.row_at(0.8) == 1,
+                  "details: row_at 0.8 boundary is row 1");
+            check(panel.row_at(0.6) == 2,
+                  "details: row_at 0.6 boundary is row 2");
+            check(panel.row_at(0.4) == 3,
+                  "details: row_at 0.4 boundary is row 3");
+            check(panel.row_at(0.2) == 4,
+                  "details: row_at 0.2 boundary is row 4");
+            check(panel.row_at(-0.1) == -1,
+                  "details: row_at below refused");
+            check(panel.row_at(1.01) == -1,
+                  "details: row_at above refused");
+            check(panel.row_at(
+                      std::numeric_limits<double>::quiet_NaN()) == -1,
+                  "details: row_at NaN refused");
+
+            // Read-only rows refuse clicks and stay open.
+            check(!panel.handle_click(0.5, v_for_row(0, 5)),
+                  "details: name click refused");
+            check(panel.last_error() == "info rows are read-only",
+                  "details: name click error");
+            check(!panel.handle_click(0.5, v_for_row(1, 5)),
+                  "details: distance click refused");
+            check(!panel.handle_click(0.5, v_for_row(2, 5)),
+                  "details: speaking click refused");
+            check(panel.visible(),
+                  "details: refused clicks keep panel open");
+            check(panel.events().empty(),
+                  "details: refused clicks emit nothing");
+
+            // Mute toggle: mute, then unmute; the roster's
+            // speaking state follows the mute.
+            check(panel.handle_click(0.5, v_for_row(3, 5)),
+                  "details: mute click runs");
+            check(panel.events().size() == 1,
+                  "details: mute one event");
+            check(panel.events()[0].kind ==
+                      AvatarDetailsEventKind::kMuted,
+                  "details: mute event muted");
+            check(panel.events()[0].agent_id == kAda,
+                  "details: mute event id");
+            check(panel.events()[0].name == "Ada",
+                  "details: mute event name");
+            check(roster.is_muted(kAda),
+                  "details: roster muted after click");
+            check(panel.row_label(3) == "Unmute",
+                  "details: mute label Unmute after mute");
+            check(panel.row_label(2) == "Speaking: no",
+                  "details: muted avatar not speaking");
+            check(panel.summary_line() == "Ada — 15.0 m, muted",
+                  "details: summary muted");
+            check(panel.handle_click(0.5, v_for_row(3, 5)),
+                  "details: unmute click runs");
+            check(panel.events()[0].kind ==
+                      AvatarDetailsEventKind::kUnmuted,
+                  "details: unmute event unmuted");
+            check(!roster.is_muted(kAda),
+                  "details: roster unmuted after click");
+            check(panel.row_label(3) == "Mute",
+                  "details: mute label Mute after unmute");
+            // Speaking stays off until the next presence
+            // update refreshes the level (the roster only
+            // applies voice on update_presence).
+            check(panel.row_label(2) == "Speaking: no",
+                  "details: speaking still off after unmute");
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 9.0, 12.0, 0.0,
+                                    0.5),
+                      200.0),
+                  "details: re-post after unmute runs");
+            check(panel.row_label(2) == "Speaking: yes",
+                  "details: speaking back after re-post");
+
+            // A move re-reads live: Ada walks to (0, 20, 0).
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 0.0, 20.0, 0.0,
+                                    0.5),
+                      300.0),
+                  "details: Ada moves runs");
+            check(panel.row_label(1) == "Distance: 20.0 m",
+                  "details: distance follows the move");
+            check(panel.summary_line() == "Ada — 20.0 m, speaking",
+                  "details: summary follows the move");
+
+            // Close via the Close row, then close() refuses.
+            check(panel.handle_click(0.5, v_for_row(4, 5)),
+                  "details: close row runs");
+            check(!panel.visible(),
+                  "details: close row hides panel");
+            check(panel.events().size() == 1,
+                  "details: close one event");
+            check(panel.events()[0].kind ==
+                      AvatarDetailsEventKind::kClosed,
+                  "details: close event closed");
+            check(panel.events()[0].agent_id == kAda,
+                  "details: close event id");
+            check(!panel.close(), "details: close hidden refused");
+            check(panel.last_error() == "panel is hidden",
+                  "details: close hidden error");
+            check(!panel.handle_click(0.5, v_for_row(3, 5)),
+                  "details: hidden click refused");
+            // Re-opening the same avatar re-reads live.
+            check(panel.open(kAda), "details: re-open runs");
+            check(panel.visible(), "details: re-open shows panel");
+            check(panel.row_label(1) == "Distance: 20.0 m",
+                  "details: re-open distance live");
+            check(panel.close(), "details: close() runs");
+            check(!panel.visible(), "details: close() hides panel");
+        }
+
+        // Avatar leaves while the panel is open: the name
+        // row keeps the stored name, the live rows read "—",
+        // the mute toggle still works (the roster's mute set
+        // survives leaves).
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 9.0, 12.0, 0.0,
+                                    0.5),
+                      100.0),
+                  "details: leave post runs");
+            AvatarDetailsPanel panel(&roster, &rig,
+                                     default_avatar_details_panel(3));
+            check(panel.open(kAda), "details: leave open runs");
+            check(roster.remove_presence(kAda),
+                  "details: leave remove runs");
+            check(!panel.subject_present(),
+                  "details: subject not present after leave");
+            check(panel.row_label(0) == "Name: Ada (left)",
+                  "details: name row after leave");
+            check(panel.row_label(1) == "Distance: —",
+                  "details: distance row after leave");
+            check(panel.row_label(2) == "Speaking: —",
+                  "details: speaking row after leave");
+            check(panel.row_label(3) == "Mute",
+                  "details: mute label after leave");
+            check(panel.summary_line() == "Ada (left)",
+                  "details: summary after leave");
+            check(panel.handle_click(0.5, v_for_row(3, 5)),
+                  "details: mute after leave runs");
+            check(roster.is_muted(kAda),
+                  "details: mute sticks after leave");
+            check(panel.row_label(3) == "Unmute",
+                  "details: unmute label after leave mute");
+            check(panel.handle_click(0.5, v_for_row(4, 5)),
+                  "details: close after leave runs");
+            check(!panel.visible(),
+                  "details: close after leave hides panel");
+        }
+
+        // Wiring from the friends panel: a kFaced event
+        // opens the details for that avatar; a kClosed
+        // event and a faced event for an avatar who left
+        // are refused.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 9.0, 12.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "details: wiring post Ada runs");
+            check(roster.update_presence(
+                      make_presence(kBo.c_str(), "Bo", 0.0, 20.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "details: wiring post Bo runs");
+            FriendsPanel friends(&roster, &rig,
+                                 default_friends_panel(4));
+            // Ada is the nearest row (15.0 m ground-plane
+            // vs Bo's 20.0 m). Click Ada's row (row 0 of 3)
+            // to face her.
+            check(friends.row_label(0) == "Ada — 15.0 m",
+                  "details: wiring friends row 0 is Ada");
+            check(friends.handle_click(0.5, v_for_row(0, 3)),
+                  "details: wiring friends click runs");
+            check(friends.events().size() == 1,
+                  "details: wiring friends one event");
+            check(friends.events()[0].kind ==
+                      FriendsPanelEventKind::kFaced,
+                  "details: wiring friends event faced");
+            AvatarDetailsPanel panel(&roster, &rig,
+                                     default_avatar_details_panel(5));
+            check(panel.open_from_friends_event(friends.events()[0]),
+                  "details: wiring open from faced runs");
+            check(panel.visible(),
+                  "details: wiring panel visible");
+            check(panel.subject_id() == kAda,
+                  "details: wiring subject is Ada");
+            check(panel.row_label(0) == "Name: Ada",
+                  "details: wiring name label");
+            FriendsPanelEvent closed;
+            closed.kind = FriendsPanelEventKind::kClosed;
+            check(!panel.open_from_friends_event(closed),
+                  "details: wiring closed event refused");
+            check(panel.last_error() ==
+                      "only a faced event opens the details panel",
+                  "details: wiring closed event error");
+            // Bo leaves, then a fabricated faced event for
+            // him is refused (the roster no longer lists
+            // him).
+            check(roster.remove_presence(kBo),
+                  "details: wiring Bo leaves runs");
+            FriendsPanelEvent stale;
+            stale.kind = FriendsPanelEventKind::kFaced;
+            stale.agent_id = kBo;
+            stale.name = "Bo";
+            check(!panel.open_from_friends_event(stale),
+                  "details: wiring stale faced refused");
+            check(panel.last_error() == "avatar is not in the roster",
+                  "details: wiring stale faced error");
+            check(panel.subject_id() == kAda,
+                  "details: wiring refused open keeps subject");
+        }
+
+        // UiPointer end to end: the whole path the app will
+        // wire — aim the ray at the Mute row, press, release,
+        // the panel mutes the avatar.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      make_presence(kAda.c_str(), "Ada", 9.0, 12.0, 0.0,
+                                    0.0),
+                      100.0),
+                  "details: pointer post runs");
+            AvatarDetailsPanel panel(&roster, &rig,
+                                     default_avatar_details_panel(13));
+            check(panel.open(kAda), "details: pointer open runs");
+            check(panel.row_count() == 5,
+                  "details: pointer panel 5 rows");
+            UiPointer pointer;
+            check(pointer.add_panel(panel.panel()),
+                  "details: pointer add panel runs");
+            // The panel centre is (1.5, 0, 1.6), 0.9 m wide,
+            // 0.5 m high, so the middle of the Mute row (row
+            // 3 of 5, v 0.3) sits at (1.5, 0, 1.5) — and the
+            // ray from (0, 0, 1.5) through it is (1.5, 0, 0).
+            const double ray_origin[3] = {0.0, 0.0, 1.5};
+            const double ray_dir[3] = {1.5, 0.0, 0.0};
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "details: pointer aim runs");
+            check(pointer.hover().panel_id == 13,
+                  "details: pointer hovers the panel");
+            check(near(pointer.hover().v, 0.3),
+                  "details: pointer hover v is the Mute row");
+            check(pointer.update(ray_origin, ray_dir, true),
+                  "details: pointer press runs");
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "details: pointer release runs");
+            bool saw_click = false;
+            UiEvent click_event;
+            for (const UiEvent& event : pointer.events()) {
+                if (event.kind == UiEventKind::kClick) {
+                    saw_click = true;
+                    click_event = event;
+                }
+            }
+            check(saw_click, "details: pointer emits click");
+            check(click_event.panel_id == 13,
+                  "details: click is on the panel");
+            check(panel.handle_ui_event(click_event),
+                  "details: panel takes the click");
+            check(panel.events().size() == 1,
+                  "details: pointer click one event");
+            check(panel.events()[0].kind ==
+                      AvatarDetailsEventKind::kMuted,
+                  "details: pointer click mutes");
+            check(roster.is_muted(kAda),
+                  "details: pointer click muted the roster");
+            // A hover on another panel id is ignored.
+            UiEvent wrong;
+            wrong.kind = UiEventKind::kClick;
+            wrong.panel_id = 99;
+            wrong.u = 0.5;
+            wrong.v = 0.3;
+            check(!panel.handle_ui_event(wrong),
+                  "details: wrong panel id ignored");
+            UiEvent hover_only;
+            hover_only.kind = UiEventKind::kHoverEnter;
+            hover_only.panel_id = 13;
+            hover_only.u = 0.5;
+            hover_only.v = 0.3;
+            check(!panel.handle_ui_event(hover_only),
+                  "details: hover event ignored");
+            // Non-finite click coordinates are refused.
+            check(!panel.handle_click(
+                      std::numeric_limits<double>::quiet_NaN(), 0.5),
+                  "details: NaN u refused");
+            check(panel.last_error() ==
+                      "click coordinates must be finite",
+                  "details: NaN u error");
         }
     }
 
