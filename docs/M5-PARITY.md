@@ -54,9 +54,11 @@ waits on linkpoint-base.
 - [ ] **M5.6 voice chat transport**: speaking indicators already
   have the shell side (M4 roster); the audio path is a base/core
   question — carried over from M4, still open.
-- [ ] **M5.7 media on a prim / MOAP**: shared media surfaces in
-  world. Logic half: media URL + playback state per prim.
-  Base-gated: no `lp_*` media surface exists yet.
+- [x] **M5.7 media on a prim / MOAP** (Dec 4, 2026): shared media surfaces in
+  world. Logic half: `MediaSurface` — media URL + playback state per prim
+  (play / pause / stop state machine, volume, seek with pinning, duration,
+  loop wrap, end-of-media event; harness 1111 checks, 0 failures) — see
+  docs/M5-MEDIA.md. Base-gated: no `lp_*` media surface exists yet.
 
 ## Not in M5
 

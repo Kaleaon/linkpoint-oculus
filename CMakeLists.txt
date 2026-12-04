@@ -44,6 +44,7 @@ add_library(lpoculus_core STATIC
     src/xr_inventory.cpp
     src/xr_search.cpp
     src/xr_appearance.cpp
+    src/xr_media.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -132,7 +133,10 @@ endif()
 # OpenXR calls, no grid traffic, no teleport execution), and
 # the M5 avatar appearance / wearables (one wearable per slot,
 # replace on wear, outfit snapshots, bake-dirty flag — no
-# OpenXR calls, no grid traffic, no appearance execution).
+# OpenXR calls, no grid traffic, no appearance execution), and
+# the M5 media on a prim / MOAP (one URL per prim, play / pause
+# / stop, volume, seek, duration, loop wrap, end-of-media — no
+# OpenXR calls, no grid traffic, no media execution).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

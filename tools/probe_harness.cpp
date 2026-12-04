@@ -38,6 +38,10 @@
 //     appearance rules (one wearable per slot, replace on
 //     wear, outfit snapshots, bake-dirty flag — no OpenXR
 //     calls, no grid traffic, no appearance execution).
+//   * the M5 media on a prim / MOAP follows the media rules
+//     (one URL per prim, play / pause / stop, volume, seek,
+//     duration, loop wrap, end-of-media — no OpenXR calls,
+//     no grid traffic, no media execution).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -66,6 +70,7 @@
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/tos_acceptance.h"
 #include "linkpoint_oculus/xr_appearance.h"
+#include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -4359,6 +4364,274 @@ int main(int argc, char** argv) {
             check(!app.remove_outfit("Full"),
                   "appearance: removing an unknown outfit refused");
         }
+    }
+
+    // --- M5 media on a prim / MOAP --------------------------------------
+    {
+        check(std::strcmp(media_state_name(MediaState::kStopped),
+                          "stopped") == 0,
+              "media: stopped state named");
+        check(std::strcmp(media_state_name(MediaState::kPlaying),
+                          "playing") == 0,
+              "media: playing state named");
+        check(std::strcmp(media_state_name(MediaState::kPaused),
+                          "paused") == 0,
+              "media: paused state named");
+        check(std::strcmp(media_state_name(
+                              static_cast<MediaState>(99)),
+                          "unknown") == 0,
+              "media: unknown state named unknown");
+        check(std::strcmp(MediaSurface::event_name(
+                              MediaEventKind::kMediaSet),
+                          "media_set") == 0,
+              "media: media_set event named");
+        check(std::strcmp(MediaSurface::event_name(
+                              MediaEventKind::kEnded),
+                          "ended") == 0,
+              "media: ended event named");
+        check(std::strcmp(MediaSurface::event_name(
+                              static_cast<MediaEventKind>(99)),
+                          "unknown") == 0,
+              "media: unknown event named unknown");
+
+        MediaEntry good;
+        good.prim_id = "prim-1";
+        good.url = "https://example.com/video.mp4";
+        check(valid_media_entry(good), "media: valid entry accepted");
+        good.url = "http://example.com/stream";
+        check(valid_media_entry(good), "media: http url accepted");
+        good.url = "ftp://example.com/video.mp4";
+        check(!valid_media_entry(good), "media: ftp url refused");
+        good.url = "https://";
+        check(!valid_media_entry(good), "media: bare scheme refused");
+        good.url = "https://example.com/video.mp4";
+        good.url += std::string(2048, 'x');
+        check(!valid_media_entry(good), "media: overlong url refused");
+        good.url = "https://example.com/video.mp4";
+        good.prim_id = "";
+        check(!valid_media_entry(good), "media: empty prim id refused");
+        good.prim_id = std::string(129, 'p');
+        check(!valid_media_entry(good), "media: overlong prim id refused");
+        good.prim_id = "prim-1";
+        good.volume = 1.5;
+        check(!valid_media_entry(good), "media: volume above 1 refused");
+        good.volume = -0.1;
+        check(!valid_media_entry(good), "media: volume below 0 refused");
+        good.volume = 0.5;
+        good.duration_s = 0.0;
+        check(!valid_media_entry(good), "media: zero duration refused");
+        good.duration_s = -2.0;
+        check(!valid_media_entry(good), "media: duration below -1 refused");
+        good.duration_s = 120.0;
+        good.current_s = 121.0;
+        check(!valid_media_entry(good),
+              "media: clock past duration refused");
+        good.current_s = 60.0;
+        good.state = static_cast<MediaState>(99);
+        check(!valid_media_entry(good), "media: unknown state refused");
+        good.state = MediaState::kStopped;
+        check(valid_media_entry(good), "media: entry valid again");
+        check(valid_media_config(MediaConfig()),
+              "media: default config valid");
+        check(!valid_media_config(MediaConfig{0}),
+              "media: max surfaces 0 refused");
+        check(!valid_media_config(MediaConfig{257}),
+              "media: max surfaces past cap refused");
+
+        MediaSurface surf;
+        check(surf.count() == 0, "media: fresh surface empty");
+        check(!surf.any_playing(), "media: fresh surface idle");
+        check(!surf.has_media("prim-1"), "media: unknown prim has none");
+        check(surf.set_media("prim-1", "https://example.com/a.mp4"),
+              "media: set media on a prim");
+        check(surf.count() == 1 && surf.has_media("prim-1"),
+              "media: prim now carries media");
+        check(surf.events().size() == 1 &&
+                  surf.events()[0].kind == MediaEventKind::kMediaSet &&
+                  surf.events()[0].prim_id == "prim-1",
+              "media: set emits one kMediaSet event");
+        MediaEntry entry;
+        check(surf.media("prim-1", &entry) &&
+                  entry.url == "https://example.com/a.mp4" &&
+                  entry.state == MediaState::kStopped &&
+                  entry.volume == 1.0 && !entry.autoplay &&
+                  !entry.loop && entry.duration_s == -1.0 &&
+                  entry.current_s == 0.0,
+              "media: fresh entry defaults");
+        check(!surf.media("prim-2", &entry),
+              "media: unknown prim lookup misses");
+        check(!surf.set_media("", "https://example.com/a.mp4"),
+              "media: empty prim id refused");
+        check(!surf.set_media("prim-2", "ftp://example.com/a.mp4"),
+              "media: non-http url refused");
+        check(!surf.set_media("prim-2", "https://"),
+              "media: bare scheme refused");
+        check(surf.count() == 1, "media: refusals leave the map alone");
+        check(!surf.play("prim-2"), "media: play on unknown prim refused");
+        check(!surf.pause("prim-1"), "media: pause while stopped refused");
+        check(!surf.stop("prim-1"), "media: stop while stopped refused");
+        check(surf.play("prim-1"), "media: play from stopped");
+        check(surf.events().size() == 1 &&
+                  surf.events()[0].kind == MediaEventKind::kPlaying,
+              "media: play emits kPlaying");
+        check(surf.any_playing(), "media: any_playing true while playing");
+        check(!surf.play("prim-1"), "media: play while playing refused");
+        check(surf.tick(2.5), "media: tick advances the clock");
+        check(surf.media("prim-1", &entry) && entry.current_s == 2.5,
+              "media: clock advanced by the tick");
+        check(surf.pause("prim-1"), "media: pause while playing");
+        check(surf.events().size() == 1 &&
+                  surf.events()[0].kind == MediaEventKind::kPaused,
+              "media: pause emits kPaused");
+        check(!surf.any_playing(), "media: paused is not playing");
+        check(surf.tick(10.0), "media: tick while paused is a no-op");
+        check(surf.media("prim-1", &entry) && entry.current_s == 2.5,
+              "media: paused clock does not advance");
+        check(surf.play("prim-1"), "media: resume from paused");
+        check(surf.stop("prim-1"), "media: stop from playing");
+        check(surf.events().size() == 1 &&
+                  surf.events()[0].kind == MediaEventKind::kStopped,
+              "media: stop emits kStopped");
+        check(surf.media("prim-1", &entry) &&
+                  entry.state == MediaState::kStopped &&
+                  entry.current_s == 0.0,
+              "media: stop resets the clock");
+        check(!surf.tick(-1.0), "media: negative tick refused");
+        check(!surf.tick(std::nan("")), "media: NaN tick refused");
+        check(surf.media("prim-1", &entry) && entry.current_s == 0.0,
+              "media: refused tick advances nothing");
+
+        // Volume.
+        check(surf.set_volume("prim-1", 0.5), "media: set volume");
+        check(surf.events().size() == 1 &&
+                  surf.events()[0].kind ==
+                      MediaEventKind::kVolumeChanged,
+              "media: volume emits kVolumeChanged");
+        check(surf.media("prim-1", &entry) && entry.volume == 0.5,
+              "media: volume recorded");
+        check(!surf.set_volume("prim-1", 1.5),
+              "media: volume above 1 refused");
+        check(!surf.set_volume("prim-1", -0.1),
+              "media: volume below 0 refused");
+        check(!surf.set_volume("prim-2", 0.5),
+              "media: volume on unknown prim refused");
+        check(surf.media("prim-1", &entry) && entry.volume == 0.5,
+              "media: refused volume leaves the value alone");
+        check(surf.set_volume("prim-1", 0.0) &&
+                  surf.set_volume("prim-1", 1.0),
+              "media: volume bounds 0 and 1 accepted");
+
+        // Replace keeps the volume, resets the rest.
+        check(surf.set_volume("prim-1", 0.25), "media: volume for replace");
+        check(surf.set_media("prim-1", "https://example.com/b.mp4"),
+              "media: replace the url");
+        check(surf.media("prim-1", &entry) &&
+                  entry.url == "https://example.com/b.mp4" &&
+                  entry.volume == 0.25 &&
+                  entry.state == MediaState::kStopped &&
+                  entry.current_s == 0.0 && entry.duration_s == -1.0,
+              "media: replace keeps volume, resets playback");
+
+        // Duration, seek, end-of-media, loop.
+        check(surf.set_duration("prim-1", 10.0),
+              "media: report a duration");
+        check(!surf.set_duration("prim-1", 0.0),
+              "media: zero duration refused");
+        check(!surf.set_duration("prim-1", -2.0),
+              "media: duration below -1 refused");
+        check(!surf.set_duration("prim-2", 10.0),
+              "media: duration on unknown prim refused");
+        check(surf.seek("prim-1", 4.0), "media: seek within duration");
+        check(surf.events().size() == 1 &&
+                  surf.events()[0].kind == MediaEventKind::kSeeked &&
+                  surf.events()[0].current_s == 4.0,
+              "media: seek emits kSeeked with the clock");
+        check(surf.seek("prim-1", 99.0), "media: seek past duration pins");
+        check(surf.media("prim-1", &entry) && entry.current_s == 10.0,
+              "media: seek pinned to the duration");
+        check(!surf.seek("prim-1", -1.0), "media: negative seek refused");
+        check(!surf.seek("prim-2", 1.0),
+              "media: seek on unknown prim refused");
+        check(surf.seek("prim-1", 8.0) && surf.play("prim-1"),
+              "media: seek then play from 8s");
+        check(surf.tick(1.0) && surf.events().empty(),
+              "media: tick short of the end emits nothing");
+        check(surf.media("prim-1", &entry) && entry.current_s == 9.0 &&
+                  entry.state == MediaState::kPlaying,
+              "media: clock at 9s, still playing");
+        check(surf.tick(1.0), "media: tick to the end");
+        check(surf.events().size() == 1 &&
+                  surf.events()[0].kind == MediaEventKind::kEnded &&
+                  surf.events()[0].prim_id == "prim-1" &&
+                  surf.events()[0].current_s == 10.0,
+              "media: reaching the end emits kEnded at the duration");
+        check(surf.media("prim-1", &entry) &&
+                  entry.state == MediaState::kStopped &&
+                  entry.current_s == 10.0,
+              "media: ended entry stops at the duration");
+        check(!surf.any_playing(), "media: nothing playing after the end");
+
+        // Loop wraps instead of ending, even on a large tick.
+        check(surf.set_loop("prim-1", true), "media: loop on");
+        check(surf.seek("prim-1", 9.0) && surf.play("prim-1"),
+              "media: loop play from 9s");
+        check(surf.tick(25.0) && surf.events().empty(),
+              "media: looping tick emits no end event");
+        check(surf.media("prim-1", &entry) &&
+                  entry.state == MediaState::kPlaying &&
+                  entry.current_s == 4.0,
+              "media: loop wraps the clock (9 + 25 = 34 mod 10)");
+        check(surf.set_loop("prim-1", false), "media: loop off");
+        check(!surf.set_loop("prim-2", true),
+              "media: loop on unknown prim refused");
+        check(!surf.set_autoplay("prim-2", true),
+              "media: autoplay on unknown prim refused");
+        check(surf.set_autoplay("prim-1", true),
+              "media: autoplay on");
+        check(surf.media("prim-1", &entry) && entry.autoplay,
+              "media: autoplay recorded");
+        check(surf.set_duration("prim-1", 3.0),
+              "media: shorter duration pins the clock");
+        check(surf.media("prim-1", &entry) && entry.current_s == 3.0,
+              "media: clock pinned to the shorter duration");
+        check(surf.set_duration("prim-1", -1.0),
+              "media: duration back to unknown");
+        check(surf.tick(100.0) && surf.events().empty(),
+              "media: unknown duration never ends on a tick");
+        check(surf.media("prim-1", &entry) && entry.current_s == 103.0,
+              "media: unknown-duration clock keeps growing");
+
+        // Multiple prims, ids, cap, clear.
+        check(surf.stop("prim-1"), "media: stop before multi-prim");
+        check(surf.set_media("prim-2", "https://example.com/c.mp4"),
+              "media: second prim");
+        check(surf.set_media("prim-0", "https://example.com/d.mp4"),
+              "media: third prim");
+        check(surf.count() == 3, "media: three prims tracked");
+        check(surf.media_ids().size() == 3 &&
+                  surf.media_ids()[0] == "prim-0" &&
+                  surf.media_ids()[1] == "prim-1" &&
+                  surf.media_ids()[2] == "prim-2",
+              "media: ids listed in ascending order");
+        MediaSurface capped(MediaConfig{2});
+        check(capped.set_media("a", "https://example.com/a.mp4") &&
+                  capped.set_media("b", "https://example.com/b.mp4"),
+              "media: cap of two fills");
+        check(!capped.set_media("c", "https://example.com/c.mp4"),
+              "media: new prim past the cap refused");
+        check(capped.set_media("a", "https://example.com/a2.mp4"),
+              "media: replacing within the cap still works");
+        check(capped.count() == 2, "media: cap refusal adds nothing");
+        check(surf.clear_media("prim-2"), "media: clear a prim");
+        check(surf.events().size() == 1 &&
+                  surf.events()[0].kind == MediaEventKind::kCleared,
+              "media: clear emits kCleared");
+        check(surf.count() == 2 && !surf.has_media("prim-2"),
+              "media: cleared prim is gone");
+        check(!surf.clear_media("prim-2"),
+              "media: clearing an unknown prim refused");
+        check(!surf.media("", &entry),
+              "media: empty prim id lookup refused");
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
