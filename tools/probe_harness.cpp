@@ -85,6 +85,12 @@
 //     refreshing the live toast instead of stacking, an
 //     exclusive expiry boundary, backwards-clock refusal —
 //     no OpenXR calls, no rendering, no grid traffic).
+//   * the M9 in-VR chat panel follows the chat panel rules
+//     (the chat log as rows on the M7.1 panel pattern, the
+//     Type row opening the M6 keyboard, opening the panel
+//     marking the log read, message rows read-only, labels
+//     truncated to 80 characters — no OpenXR calls, no
+//     rendering, no grid traffic).
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
 #include <chrono>
@@ -124,6 +130,7 @@
 #include "linkpoint_oculus/xr_onboarding.h"
 #include "linkpoint_oculus/xr_radar.h"
 #include "linkpoint_oculus/xr_context_menu.h"
+#include "linkpoint_oculus/xr_chat_panel.h"
 #include "linkpoint_oculus/xr_friends_panel.h"
 #include "linkpoint_oculus/xr_region_panel.h"
 #include "linkpoint_oculus/xr_session_clock.h"
@@ -11900,6 +11907,453 @@ int main(int argc, char** argv) {
                   "context: e2e action object is the chair");
             check(menu.events()[1].kind == ContextMenuEventKind::kClosed,
                   "context: e2e second event closed");
+        }
+    }
+
+    // --- M9.1 in-VR chat panel --------------------------------------------
+    {
+        // The M4 ChatLog as rows on the M7.1 panel pattern: one
+        // row per recent message (oldest first), then a Type
+        // row that asks the app to open the M6 keyboard, then
+        // Close. Opening the panel marks the log read (the
+        // unread badge clears); message rows are read-only.
+        auto row_v = [](int row, int count) {
+            // v at the middle of `row` (row 0 is the top row).
+            return 1.0 -
+                   (static_cast<double>(row) + 0.5) /
+                       static_cast<double>(count);
+        };
+        auto post = [](ChatLog& log, const std::string& id,
+                       const std::string& name,
+                       const std::string& text, bool self,
+                       double now_s) {
+            ChatMessage message;
+            message.agent_id = id;
+            message.display_name = name;
+            message.text = text;
+            message.from_self = self;
+            return log.post(message, now_s);
+        };
+        const std::string kAda =
+            "00000000-0000-0000-0000-000000000001";
+        const std::string kBo =
+            "00000000-0000-0000-0000-000000000002";
+        const std::string kMe =
+            "00000000-0000-0000-0000-000000000003";
+
+        // Default geometry + names.
+        check(near(default_chat_panel().width_m, 0.9),
+              "chatpanel: default panel 0.9 m wide");
+        check(near(default_chat_panel().height_m, 0.2),
+              "chatpanel: default panel 0.2 m high (Type + Close)");
+        check(near3(default_chat_panel().center, 1.5, 0.0, 1.6),
+              "chatpanel: default panel centre 1.5 m out, 1.6 m up");
+        check(default_chat_panel().id == 0,
+              "chatpanel: default panel id 0");
+        check(std::string(ChatPanel::event_name(
+                  ChatPanelEventKind::kOpened)) == "opened",
+              "chatpanel: event name opened");
+        check(std::string(ChatPanel::event_name(
+                  ChatPanelEventKind::kTypeRequested)) ==
+                  "type requested",
+              "chatpanel: event name type requested");
+        check(std::string(ChatPanel::event_name(
+                  ChatPanelEventKind::kClosed)) == "closed",
+              "chatpanel: event name closed");
+        check(std::string(ChatPanel::event_name(
+                  static_cast<ChatPanelEventKind>(99))) == "unknown",
+              "chatpanel: event name unknown");
+        check(std::string(ChatPanel::row_kind_name(
+                  ChatPanelRowKind::kMessage)) == "message",
+              "chatpanel: row kind name message");
+        check(std::string(ChatPanel::row_kind_name(
+                  ChatPanelRowKind::kType)) == "type",
+              "chatpanel: row kind name type");
+        check(std::string(ChatPanel::row_kind_name(
+                  ChatPanelRowKind::kClose)) == "close",
+              "chatpanel: row kind name close");
+        check(std::string(ChatPanel::row_kind_name(
+                  ChatPanelRowKind::kInvalid)) == "invalid",
+              "chatpanel: row kind name invalid");
+        check(valid_chat_panel_config(ChatPanelConfig()),
+              "chatpanel: default config valid");
+        check(!valid_chat_panel_config(
+                  ChatPanelConfig{0}),
+              "chatpanel: max_rows 0 invalid");
+        check(!valid_chat_panel_config(
+                  ChatPanelConfig{101}),
+              "chatpanel: max_rows 101 invalid");
+
+        // Invalid panels refuse everything.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatPanel null_log(nullptr, &keyboard);
+            check(!null_log.is_valid(),
+                  "chatpanel: null log invalid");
+            check(null_log.row_count() == 0,
+                  "chatpanel: null log row count 0");
+            check(!null_log.show(), "chatpanel: null log show refused");
+            check(!null_log.handle_click(0.5, 0.5),
+                  "chatpanel: null log click refused");
+            check(null_log.summary_line() == "chat: invalid",
+                  "chatpanel: null log summary invalid");
+            ChatPanel bad_config(&log, &keyboard,
+                                 ChatPanelConfig{0});
+            check(!bad_config.is_valid(),
+                  "chatpanel: bad config invalid");
+            UiPanel bad = default_chat_panel();
+            bad.height_m = 0.0;
+            ChatPanel bad_panel(&log, &keyboard, bad);
+            check(!bad_panel.is_valid(),
+                  "chatpanel: zero-height panel invalid");
+        }
+
+        // Empty log: Type + Close only.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatPanel panel(&log, &keyboard, default_chat_panel(1));
+            check(panel.is_valid(), "chatpanel: empty panel valid");
+            check(panel.row_count() == 2,
+                  "chatpanel: empty log 2 rows");
+            check(panel.row_kind(0) == ChatPanelRowKind::kType,
+                  "chatpanel: empty row 0 is Type");
+            check(panel.row_kind(1) == ChatPanelRowKind::kClose,
+                  "chatpanel: empty row 1 is Close");
+            check(panel.row_kind(2) == ChatPanelRowKind::kInvalid,
+                  "chatpanel: empty row 2 invalid");
+            check(panel.row_kind(-1) == ChatPanelRowKind::kInvalid,
+                  "chatpanel: empty row -1 invalid");
+            check(panel.row_label(0) == "Type...",
+                  "chatpanel: empty Type label");
+            check(panel.row_label(1) == "Close",
+                  "chatpanel: empty Close label");
+            check(panel.row_label(2).empty(),
+                  "chatpanel: empty out-of-range label empty");
+            check(near(panel.panel().height_m, 0.2),
+                  "chatpanel: empty height 0.2 m");
+            check(panel.unread_badge().empty(),
+                  "chatpanel: empty unread badge empty");
+            check(panel.draft_line().empty(),
+                  "chatpanel: empty draft line empty");
+            check(panel.summary_line() ==
+                      "chat: 0 messages (0 unread)",
+                  "chatpanel: empty summary line");
+        }
+
+        // Messages: order, labels, self prefix, truncation.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            check(post(log, kAda, "Ada", "hello", false, 100.0),
+                  "chatpanel: post Ada runs");
+            check(post(log, kBo, "Bo", "hi there", false, 101.0),
+                  "chatpanel: post Bo runs");
+            check(post(log, kMe, "Me", "hey", true, 102.0),
+                  "chatpanel: post self runs");
+            ChatPanel panel(&log, &keyboard, default_chat_panel(2));
+            check(panel.row_count() == 5,
+                  "chatpanel: 3 messages 5 rows");
+            check(panel.row_kind(0) == ChatPanelRowKind::kMessage,
+                  "chatpanel: row 0 is message");
+            check(panel.row_kind(3) == ChatPanelRowKind::kType,
+                  "chatpanel: row 3 is Type");
+            check(panel.row_kind(4) == ChatPanelRowKind::kClose,
+                  "chatpanel: row 4 is Close");
+            check(panel.row_label(0) == "Ada: hello",
+                  "chatpanel: label row 0 Ada");
+            check(panel.row_label(1) == "Bo: hi there",
+                  "chatpanel: label row 1 Bo");
+            check(panel.row_label(2) == "You: hey",
+                  "chatpanel: label row 2 self You");
+            check(panel.unread_badge() == "3 unread",
+                  "chatpanel: unread badge 3");
+            check(panel.summary_line() ==
+                      "chat: 3 messages (3 unread)",
+                  "chatpanel: summary 3 messages 3 unread");
+            // A long message truncates to 80 chars with "...".
+            const std::string long_text(100, 'x');
+            check(post(log, kAda, "Ada", long_text, false, 103.0),
+                  "chatpanel: post long runs");
+            check(panel.row_count() == 6,
+                  "chatpanel: long message 6 rows");
+            const std::string label = panel.row_label(3);
+            check(label.size() == 80,
+                  "chatpanel: long label truncated to 80");
+            check(label.substr(label.size() - 3) == "...",
+                  "chatpanel: long label ends with ellipsis");
+            check(label.substr(0, 5) == "Ada: ",
+                  "chatpanel: long label keeps the prefix");
+            // Prune drops the oldest; the panel follows live.
+            check(log.prune(100.0 + 300.0 + 1.0) == 1,
+                  "chatpanel: prune drops one");
+            panel.refresh();
+            check(panel.row_count() == 5,
+                  "chatpanel: pruned row count 5");
+            check(panel.row_label(0) == "Bo: hi there",
+                  "chatpanel: pruned first row is Bo");
+        }
+
+        // max_rows caps the listing to the most recent.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatPanelConfig config;
+            config.max_rows = 2;
+            ChatPanel panel(&log, &keyboard, default_chat_panel(3),
+                            config);
+            check(post(log, kAda, "Ada", "one", false, 100.0),
+                  "chatpanel: cap post one runs");
+            check(post(log, kBo, "Bo", "two", false, 101.0),
+                  "chatpanel: cap post two runs");
+            check(post(log, kAda, "Ada", "three", false, 102.0),
+                  "chatpanel: cap post three runs");
+            check(panel.row_count() == 4,
+                  "chatpanel: cap row count 4");
+            check(panel.row_label(0) == "Bo: two",
+                  "chatpanel: cap oldest listed is two");
+            check(panel.row_label(1) == "Ada: three",
+                  "chatpanel: cap newest listed is three");
+            panel.refresh();
+            check(near(panel.panel().height_m, 0.4),
+                  "chatpanel: cap height follows rows");
+        }
+
+        // show() marks the log read; hide() hides; show()
+        // on a visible panel still marks read.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            check(post(log, kAda, "Ada", "hello", false, 100.0),
+                  "chatpanel: show post runs");
+            check(post(log, kBo, "Bo", "hi", false, 101.0),
+                  "chatpanel: show post two runs");
+            ChatPanel panel(&log, &keyboard, default_chat_panel(4));
+            panel.set_visible(false);
+            check(!panel.visible(), "chatpanel: hidden to start");
+            check(panel.show(), "chatpanel: show runs");
+            check(panel.visible(), "chatpanel: visible after show");
+            check(log.unread_count() == 0,
+                  "chatpanel: show marks log read");
+            check(panel.unread_badge().empty(),
+                  "chatpanel: badge empty after show");
+            check(panel.events().size() == 1,
+                  "chatpanel: show one event");
+            check(panel.events()[0].kind ==
+                      ChatPanelEventKind::kOpened,
+                  "chatpanel: show event opened");
+            check(post(log, kAda, "Ada", "again", false, 102.0),
+                  "chatpanel: show post again runs");
+            check(log.unread_count() == 1,
+                  "chatpanel: new message unread again");
+            check(panel.show(), "chatpanel: show again runs");
+            check(log.unread_count() == 0,
+                  "chatpanel: show again marks read");
+            check(panel.hide(), "chatpanel: hide runs");
+            check(!panel.visible(), "chatpanel: hidden after hide");
+            check(panel.events().size() == 1,
+                  "chatpanel: hide one event");
+            check(panel.events()[0].kind ==
+                      ChatPanelEventKind::kClosed,
+                  "chatpanel: hide event closed");
+            check(!panel.hide(), "chatpanel: hide twice refused");
+            check(!panel.handle_click(0.5, 0.5),
+                  "chatpanel: click while hidden refused");
+            check(panel.last_error() == "panel is hidden",
+                  "chatpanel: hidden click error");
+        }
+
+        // Clicks: message rows refused, Type asks for the
+        // keyboard, Close hides.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            check(post(log, kAda, "Ada", "hello", false, 100.0),
+                  "chatpanel: click post runs");
+            ChatPanel panel(&log, &keyboard, default_chat_panel(5));
+            const int count = panel.row_count();
+            check(count == 3, "chatpanel: click panel 3 rows");
+            check(!panel.handle_click(0.5, row_v(0, count)),
+                  "chatpanel: message click refused");
+            check(panel.last_error() == "message rows are not clickable",
+                  "chatpanel: message click error");
+            check(panel.events().empty(),
+                  "chatpanel: refused click no events");
+            check(panel.handle_click(0.5, row_v(1, count)),
+                  "chatpanel: Type click runs");
+            check(panel.events().size() == 1,
+                  "chatpanel: Type click one event");
+            check(panel.events()[0].kind ==
+                      ChatPanelEventKind::kTypeRequested,
+                  "chatpanel: Type event type requested");
+            check(panel.visible(), "chatpanel: Type keeps panel open");
+            check(panel.handle_click(0.5, row_v(2, count)),
+                  "chatpanel: Close click runs");
+            check(!panel.visible(), "chatpanel: Close hides panel");
+            check(panel.events().size() == 1,
+                  "chatpanel: Close click one event");
+            check(panel.events()[0].kind ==
+                      ChatPanelEventKind::kClosed,
+                  "chatpanel: Close event closed");
+            // Bad coordinates refused.
+            check(panel.show(), "chatpanel: reshow runs");
+            check(!panel.handle_click(0.5, 1.5),
+                  "chatpanel: v above panel refused");
+            check(!panel.handle_click(0.5, -0.5),
+                  "chatpanel: v below panel refused");
+            check(!panel.handle_click(0.5,
+                                      std::numeric_limits<double>::quiet_NaN()),
+                  "chatpanel: NaN v refused");
+        }
+
+        // row_at: the family boundary convention + epsilon.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            check(post(log, kAda, "Ada", "a", false, 100.0),
+                  "chatpanel: rowat post one runs");
+            check(post(log, kBo, "Bo", "b", false, 101.0),
+                  "chatpanel: rowat post two runs");
+            check(post(log, kMe, "Me", "c", true, 102.0),
+                  "chatpanel: rowat post three runs");
+            ChatPanel panel(&log, &keyboard, default_chat_panel(6));
+            check(panel.row_count() == 5,
+                  "chatpanel: rowat 5 rows");
+            check(panel.row_at(1.0) == 0,
+                  "chatpanel: rowat v 1.0 row 0");
+            check(panel.row_at(0.0) == 4,
+                  "chatpanel: rowat v 0.0 last row");
+            check(panel.row_at(0.9) == 0,
+                  "chatpanel: rowat v 0.9 row 0");
+            check(panel.row_at(0.8) == 1,
+                  "chatpanel: rowat v 0.8 row 1 (epsilon)");
+            check(panel.row_at(0.6) == 2,
+                  "chatpanel: rowat v 0.6 row 2");
+            check(panel.row_at(0.4) == 3,
+                  "chatpanel: rowat v 0.4 Type row");
+            check(panel.row_at(0.2) == 4,
+                  "chatpanel: rowat v 0.2 Close row");
+            check(panel.row_at(1.5) == -1,
+                  "chatpanel: rowat v 1.5 invalid");
+            check(panel.row_at(-0.5) == -1,
+                  "chatpanel: rowat v -0.5 invalid");
+            check(panel.row_at(
+                      std::numeric_limits<double>::quiet_NaN()) == -1,
+                  "chatpanel: rowat NaN invalid");
+        }
+
+        // No keyboard: the Type row is refused, labelled so.
+        {
+            ChatLog log;
+            check(post(log, kAda, "Ada", "hello", false, 100.0),
+                  "chatpanel: nokey post runs");
+            ChatPanel panel(&log, nullptr, default_chat_panel(7));
+            check(panel.is_valid(),
+                  "chatpanel: null keyboard still valid");
+            check(panel.row_label(1) == "Type... (no keyboard)",
+                  "chatpanel: nokey Type label");
+            check(!panel.handle_click(0.5, row_v(1, 3)),
+                  "chatpanel: nokey Type click refused");
+            check(panel.last_error() == "no keyboard attached",
+                  "chatpanel: nokey Type error");
+            check(panel.visible(),
+                  "chatpanel: nokey refusal keeps panel open");
+            check(panel.draft_line().empty(),
+                  "chatpanel: nokey draft line empty");
+        }
+
+        // Keyboard end to end: type, draft line, submit to
+        // the log, the panel shows the local echo.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatPanel panel(&log, &keyboard, default_chat_panel(8));
+            check(keyboard.press_key(2, 5),
+                  "chatpanel: e2e type h runs");
+            check(keyboard.press_key(1, 7),
+                  "chatpanel: e2e type i runs");
+            check(panel.draft_line() == "Draft: hi",
+                  "chatpanel: e2e draft line");
+            check(keyboard.submit_to_log(log, kMe, "Me", 100.0),
+                  "chatpanel: e2e submit to log runs");
+            check(panel.draft_line().empty(),
+                  "chatpanel: e2e draft clears after submit");
+            panel.refresh();
+            check(panel.row_count() == 3,
+                  "chatpanel: e2e 3 rows after submit");
+            check(panel.row_label(0) == "You: hi",
+                  "chatpanel: e2e local echo row");
+            check(log.unread_count() == 1,
+                  "chatpanel: e2e echo unread");
+            check(panel.show(), "chatpanel: e2e show runs");
+            check(log.unread_count() == 0,
+                  "chatpanel: e2e show marks echo read");
+        }
+
+        // UiPointer end to end: the whole path the app will
+        // wire — aim the ray at the Type row, press, release,
+        // the panel asks for the keyboard.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            check(post(log, kAda, "Ada", "hello", false, 100.0),
+                  "chatpanel: pointer post runs");
+            ChatPanel panel(&log, &keyboard, default_chat_panel(13));
+            check(panel.row_count() == 3,
+                  "chatpanel: pointer panel 3 rows");
+            UiPointer pointer;
+            check(pointer.add_panel(panel.panel()),
+                  "chatpanel: pointer add panel runs");
+            // The panel centre is (1.5, 0, 1.6), 0.9 m wide,
+            // 0.3 m high, so the middle of the Type row (row
+            // 1 of 3) sits at (1.5, 0, 1.6) — v 0.5 — and the
+            // ray from the origin through it is (1.5, 0, 0).
+            const double ray_origin[3] = {0.0, 0.0, 1.6};
+            const double ray_dir[3] = {1.5, 0.0, 0.0};
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "chatpanel: pointer aim runs");
+            check(pointer.hover().panel_id == 13,
+                  "chatpanel: pointer hovers the panel");
+            check(near(pointer.hover().v, 0.5),
+                  "chatpanel: pointer hover v is the Type row");
+            check(pointer.update(ray_origin, ray_dir, true),
+                  "chatpanel: pointer press runs");
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "chatpanel: pointer release runs");
+            bool saw_click = false;
+            UiEvent click_event;
+            for (const UiEvent& event : pointer.events()) {
+                if (event.kind == UiEventKind::kClick) {
+                    saw_click = true;
+                    click_event = event;
+                }
+            }
+            check(saw_click, "chatpanel: pointer emits click");
+            check(click_event.panel_id == 13,
+                  "chatpanel: click is on the panel");
+            check(panel.handle_ui_event(click_event),
+                  "chatpanel: panel takes the click");
+            check(panel.events().size() == 1,
+                  "chatpanel: pointer click one event");
+            check(panel.events()[0].kind ==
+                      ChatPanelEventKind::kTypeRequested,
+                  "chatpanel: pointer click asks for keyboard");
+            // A hover on another panel id is ignored.
+            UiEvent wrong;
+            wrong.kind = UiEventKind::kClick;
+            wrong.panel_id = 99;
+            wrong.u = 0.5;
+            wrong.v = 0.5;
+            check(!panel.handle_ui_event(wrong),
+                  "chatpanel: wrong panel id ignored");
+            UiEvent hover_only;
+            hover_only.kind = UiEventKind::kHoverEnter;
+            hover_only.panel_id = 13;
+            hover_only.u = 0.5;
+            hover_only.v = 0.5;
+            check(!panel.handle_ui_event(hover_only),
+                  "chatpanel: hover event ignored");
         }
     }
 

@@ -74,6 +74,18 @@ M7 is complete. M8 is the awareness pass: the wearer is in a headset and cannot 
 - [x] M8.6 session clock / play-time (Dec 4, 2026): `SessionClock` + `PlayTimeStore` (elapsed in-world time this session and total play-time, H:MM:SS formatting, mirror-window line + in-VR readout lines, persisted total in play_time.txt) — `include/linkpoint_oculus/xr_session_clock.h` + `src/xr_session_clock.cpp`, harness 3470 checks, 0 failures — see docs/M8-CLOCK.md. Pure shell timekeeping on the app's clock; no grid traffic. The app wiring (store → clock at startup, session elapsed → store at stop) and the Filament leg drawing the readout are the next chunks.
 - [x] M8.7 object context menu (M5.1 picker's context action as a menu; execution base-gated) — logic half (Dec 4, 2026): `ObjectContextMenu` (touch / sit / pay / Close on the M7.1 panel pattern, per-object availability, choosing emits kAction then closes the menu, `handle_pick_event()` wiring from the picker) — `include/linkpoint_oculus/xr_context_menu.h` + `src/xr_context_menu.cpp`, harness 3658 checks, 0 failures — see docs/M8-CONTEXT-MENU.md. Base-gated: executing the action waits on the `lp_*` object-action surface in linkpoint-base. The Filament leg drawing the menu is Windows-gated. **The M8 queue is now complete.**
 
+## In scope for M9 (in-VR communication & social polish)
+
+M8 is complete. M9 is the communication pass: the pieces M4 (social + chat), M6 (keyboard), and M8 (friends panel, radar, toasts) already exist — M9 wires them together so the wearer can actually talk to people from inside the headset. Full queue in docs/M9-COMMUNICATION.md.
+
+- [x] M9.1 in-VR chat panel (Dec 4, 2026): `ChatPanel` (the M4 chat log as rows on the M7.1 panel pattern — one row per recent message, oldest first, labels truncated to 80 characters — a Type row that asks the app to open the M6 keyboard, a Close row; opening the panel marks the log read so the unread badge clears; message rows are read-only) — `include/linkpoint_oculus/xr_chat_panel.h` + `src/xr_chat_panel.cpp`, harness 3803 checks, 0 failures — see docs/M9-CHAT-PANEL.md. Pure shell presentation on the M4 log + M6 keyboard; sending chat to the grid waits on the `lp_*` chat surface. The Filament leg drawing the panel is Windows-gated.
+- [ ] M9.2 avatar details panel — clicking a friends-panel row opens a details panel for that avatar (display name, distance, speaking state, local mute toggle) on the M7.1 pattern.
+- [ ] M9.3 mute / block panel — the local mute set as clickable rows (mute / unmute per avatar, unmute-all), on the M7.1 pattern.
+- [ ] M9.4 gestures / emotes — wave, nod, point, and the rest as a local gesture state machine (start / stop, one-shot vs looping).
+- [ ] M9.5 typing indicator — the wearer's local typing state (from the keyboard draft) and the per-avatar typing state the roster will carry once the core reports it.
+- [ ] M9.6 chat scope selector — nearby / whisper-to / shout as a panel on the M7.1 pattern (the scope the next message goes to, the whisper target from the roster).
+- [ ] M9.7 voice level meter — the roster's speaking levels as a readout (who is loud, who is quiet, a per-avatar level bar).
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

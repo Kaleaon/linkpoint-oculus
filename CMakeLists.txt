@@ -65,6 +65,7 @@ add_library(lpoculus_core STATIC
     src/xr_region_panel.cpp
     src/xr_session_clock.cpp
     src/xr_context_menu.cpp
+    src/xr_chat_panel.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -250,6 +251,13 @@ endif()
 # per-object availability, choosing closes the menu — no
 # OpenXR calls, no rendering, no grid traffic; executing the
 # action waits on the lp_* object-action surface in
+# linkpoint-base), and the M9 in-VR chat panel (the M4 chat
+# log as rows on the M7.1 panel pattern — one row per recent
+# message, a Type row that asks the app to open the M6
+# keyboard, a Close row; opening the panel marks the log
+# read, message rows are read-only, labels truncated to 80
+# characters — no OpenXR calls, no rendering, no grid
+# traffic; sending chat waits on the lp_* chat surface in
 # linkpoint-base).
 add_executable(probe_harness
     tools/probe_harness.cpp)
