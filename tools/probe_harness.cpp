@@ -127,6 +127,15 @@
 //     calls, no rendering, no grid traffic; sending a
 //     gesture to the grid waits on the lp_* animation
 //     surface in linkpoint-base).
+//   * the M10 canned chat phrases follow the phrase rules
+//     (eight fixed quick replies on the M7.1 panel pattern,
+//     a click dropping the phrase into the M6 keyboard draft
+//     with a space separator or posting it straight to the
+//     M4 log as a local echo, the target switchable, the
+//     draft cap and the log's backwards-clock refusal
+//     honoured — no OpenXR calls, no rendering, no grid
+//     traffic; sending to the grid waits on the lp_* chat
+//     surface in linkpoint-base).
 //     (the local mute set as rows on the M7.1 pattern —
 //     unmute per avatar, unmute-all, Close — name order, a
 //     muted avatar who left shown by id + " (left)", the
@@ -186,6 +195,7 @@
 #include "linkpoint_oculus/xr_chat_scope.h"
 #include "linkpoint_oculus/xr_voice_levels.h"
 #include "linkpoint_oculus/xr_mic.h"
+#include "linkpoint_oculus/xr_canned_phrases.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -15612,6 +15622,500 @@ int main(int argc, char** argv) {
                   "mic: negative mode refused");
             check(mic.mode() == MicMode::kOpen,
                   "mic: negative mode leaves mode alone");
+        }
+    }
+
+    // --- M10.3 canned chat phrases ---------------------------------------
+    {
+        check(std::string(CannedPhrasesPanel::event_name(
+                  CannedPhraseEventKind::kPhraseInserted)) ==
+                  "phrase-inserted",
+              "phrases: inserted event name");
+        check(std::string(CannedPhrasesPanel::event_name(
+                  CannedPhraseEventKind::kPhraseSent)) == "phrase-sent",
+              "phrases: sent event name");
+        check(std::string(CannedPhrasesPanel::event_name(
+                  CannedPhraseEventKind::kClosed)) == "closed",
+              "phrases: closed event name");
+        check(std::string(CannedPhrasesPanel::event_name(
+                  static_cast<CannedPhraseEventKind>(99))) == "unknown",
+              "phrases: invalid event name unknown");
+        check(std::string(CannedPhrasesPanel::row_kind_name(
+                  CannedPhraseRowKind::kPhrase)) == "phrase",
+              "phrases: phrase row kind name");
+        check(std::string(CannedPhrasesPanel::row_kind_name(
+                  CannedPhraseRowKind::kClose)) == "close",
+              "phrases: close row kind name");
+        check(std::string(CannedPhrasesPanel::row_kind_name(
+                  CannedPhraseRowKind::kInvalid)) == "invalid",
+              "phrases: invalid row kind name");
+        check(std::string(phrase_target_name(PhraseTarget::kDraft)) ==
+                  "to draft",
+              "phrases: draft target name");
+        check(std::string(phrase_target_name(
+                  PhraseTarget::kSendDirect)) == "direct send",
+              "phrases: direct target name");
+        check(std::string(phrase_target_name(
+                  static_cast<PhraseTarget>(99))) == "",
+              "phrases: invalid target name empty");
+
+        // The phrase table: eight fixed replies, in order.
+        check(canned_phrase_count() == 8, "phrases: table has 8");
+        check(std::string(canned_phrase_text(0)) == "Hello!",
+              "phrases: row 0 is Hello!");
+        check(std::string(canned_phrase_text(1)) == "Follow me",
+              "phrases: row 1 is Follow me");
+        check(std::string(canned_phrase_text(2)) == "Thank you",
+              "phrases: row 2 is Thank you");
+        check(std::string(canned_phrase_text(3)) == "BRB",
+              "phrases: row 3 is BRB");
+        check(std::string(canned_phrase_text(4)) == "LOL",
+              "phrases: row 4 is LOL");
+        check(std::string(canned_phrase_text(5)) == "Yes",
+              "phrases: row 5 is Yes");
+        check(std::string(canned_phrase_text(6)) == "No",
+              "phrases: row 6 is No");
+        check(std::string(canned_phrase_text(7)) == "Goodbye!",
+              "phrases: row 7 is Goodbye!");
+        check(canned_phrase_text(-1) == nullptr,
+              "phrases: -1 has no phrase");
+        check(canned_phrase_text(8) == nullptr,
+              "phrases: 8 has no phrase");
+        check(CannedPhrasesPanel::phrase_for_row(0) == "Hello!",
+              "phrases: phrase_for_row 0");
+        check(CannedPhrasesPanel::phrase_for_row(7) == "Goodbye!",
+              "phrases: phrase_for_row 7");
+        check(CannedPhrasesPanel::phrase_for_row(8).empty(),
+              "phrases: phrase_for_row Close empty");
+        check(CannedPhrasesPanel::phrase_for_row(-1).empty(),
+              "phrases: phrase_for_row -1 empty");
+
+        // The default panel: 0.9 m wide, nine 0.1 m rows.
+        {
+            UiPanel def = default_canned_phrases_panel(3);
+            check(def.id == 3, "phrases: default panel id");
+            check(def.center[0] == 1.5 && def.center[1] == 0.0 &&
+                      def.center[2] == 1.6,
+                  "phrases: default panel centre");
+            check(def.width_m == 0.9, "phrases: default panel width");
+            check(def.height_m == 0.9, "phrases: default panel height");
+            check(def.orientation[3] == 1.0,
+                  "phrases: default panel faces +X");
+        }
+
+        // Rows, labels, and the row_at boundary convention.
+        {
+            VrKeyboard keyboard;
+            CannedPhrasesPanel panel(&keyboard);
+            check(panel.is_valid(), "phrases: draft-only panel valid");
+            check(panel.row_count() == 9, "phrases: row count 9");
+            check(panel.target() == PhraseTarget::kDraft,
+                  "phrases: default target is draft");
+            check(panel.visible(), "phrases: default visible");
+            for (int row = 0; row < 8; ++row) {
+                check(panel.row_kind(row) ==
+                          CannedPhraseRowKind::kPhrase,
+                      "phrases: phrase row kind");
+            }
+            check(panel.row_kind(8) == CannedPhraseRowKind::kClose,
+                  "phrases: Close row kind");
+            check(panel.row_kind(9) == CannedPhraseRowKind::kInvalid,
+                  "phrases: row 9 invalid");
+            check(panel.row_kind(-1) == CannedPhraseRowKind::kInvalid,
+                  "phrases: row -1 invalid");
+            check(panel.row_label(0) == "Hello!",
+                  "phrases: row 0 label");
+            check(panel.row_label(7) == "Goodbye!",
+                  "phrases: row 7 label");
+            check(panel.row_label(8) == "Close",
+                  "phrases: Close row label");
+            check(panel.row_label(9).empty(),
+                  "phrases: row 9 label empty");
+            check(panel.row_label(-1).empty(),
+                  "phrases: row -1 label empty");
+            check(panel.row_at(1.0) == 0, "phrases: v 1.0 is row 0");
+            check(panel.row_at(0.0) == 8, "phrases: v 0.0 is row 8");
+            check(panel.row_at(0.5) == 4, "phrases: v 0.5 is row 4");
+            check(panel.row_at(0.9444) == 0,
+                  "phrases: row 0 centre");
+            check(panel.row_at(0.8333) == 1,
+                  "phrases: row 1 centre");
+            check(panel.row_at(0.1667) == 7,
+                  "phrases: row 7 centre");
+            check(panel.row_at(0.0556) == 8,
+                  "phrases: Close row centre");
+            // An exact decimal boundary belongs to the row
+            // below it (the +1e-9 epsilon): v = 1 - 2/9 is
+            // the row 1 / row 2 boundary, and lands in row 2.
+            check(panel.row_at(1.0 - 2.0 / 9.0) == 2,
+                  "phrases: boundary belongs to the row below");
+            check(panel.row_at(1.0 - 8.0 / 9.0) == 8,
+                  "phrases: last boundary is Close");
+            check(panel.row_at(-0.1) == -1,
+                  "phrases: v below 0 has no row");
+            check(panel.row_at(1.1) == -1,
+                  "phrases: v above 1 has no row");
+            check(panel.row_at(std::numeric_limits<double>::quiet_NaN()) ==
+                      -1,
+                  "phrases: NaN v has no row");
+            check(panel.summary_line() ==
+                      "Canned phrases: 8 phrases (to draft)",
+                  "phrases: draft summary line");
+        }
+
+        // Draft inserts: the phrase lands in the keyboard
+        // draft, a space separating it from existing text.
+        {
+            VrKeyboard keyboard;
+            CannedPhrasesPanel panel(&keyboard);
+            check(panel.handle_click(0.5, 0.9444, 10.0),
+                  "phrases: click Hello! runs");
+            check(keyboard.text() == "Hello!",
+                  "phrases: Hello! in the draft");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          CannedPhraseEventKind::kPhraseInserted &&
+                      panel.events()[0].text == "Hello!" &&
+                      panel.events()[0].at_s == 10.0,
+                  "phrases: insert event");
+            check(panel.handle_click(0.5, 0.8333, 11.0),
+                  "phrases: click Follow me runs");
+            check(keyboard.text() == "Hello! Follow me",
+                  "phrases: space separates phrases");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].text == "Follow me",
+                  "phrases: second insert event");
+            check(panel.handle_click(0.5, 0.1667, 12.0),
+                  "phrases: click Goodbye! runs");
+            check(keyboard.text() == "Hello! Follow me Goodbye!",
+                  "phrases: third phrase appended");
+            // A trailing space the wearer typed is not
+            // doubled: press space, then insert again.
+            check(keyboard.press_key(4, 0),
+                  "phrases: space key runs");
+            check(keyboard.text() == "Hello! Follow me Goodbye! ",
+                  "phrases: trailing space typed");
+            check(panel.handle_click(0.5, 0.7222, 13.0),
+                  "phrases: click Thank you runs");
+            check(keyboard.text() ==
+                      "Hello! Follow me Goodbye! Thank you",
+                  "phrases: no double space");
+        }
+
+        // Close hides the panel; a hidden panel refuses
+        // clicks, and showing it again lets clicks run.
+        {
+            VrKeyboard keyboard;
+            CannedPhrasesPanel panel(&keyboard);
+            check(panel.handle_click(0.5, 0.0556, 10.0),
+                  "phrases: click Close runs");
+            check(!panel.visible(), "phrases: Close hides the panel");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          CannedPhraseEventKind::kClosed &&
+                      panel.events()[0].text.empty(),
+                  "phrases: closed event");
+            check(!panel.handle_click(0.5, 0.9444, 11.0),
+                  "phrases: hidden click refused");
+            check(panel.last_error() == "canned phrases panel is hidden",
+                  "phrases: hidden click error");
+            check(keyboard.text().empty(),
+                  "phrases: hidden click leaves draft alone");
+            check(panel.events().empty(),
+                  "phrases: hidden click no events");
+            panel.set_visible(true);
+            check(panel.handle_click(0.5, 0.9444, 12.0),
+                  "phrases: shown click runs again");
+            check(keyboard.text() == "Hello!",
+                  "phrases: shown click inserts");
+        }
+
+        // Refusals: v outside [0, 1], non-finite coordinates
+        // or time — the draft is untouched, no events.
+        {
+            VrKeyboard keyboard;
+            CannedPhrasesPanel panel(&keyboard);
+            check(!panel.handle_click(0.5, 1.5, 10.0),
+                  "phrases: v above 1 refused");
+            check(panel.last_error() == "click is outside the panel",
+                  "phrases: v above 1 error");
+            check(!panel.handle_click(0.5, -0.5, 10.0),
+                  "phrases: v below 0 refused");
+            check(!panel.handle_click(
+                      std::numeric_limits<double>::quiet_NaN(), 0.9444,
+                      10.0),
+                  "phrases: NaN u refused");
+            check(panel.last_error() == "click coordinates must be finite",
+                  "phrases: NaN u error");
+            check(!panel.handle_click(0.5, 0.9444,
+                      std::numeric_limits<double>::infinity()),
+                  "phrases: infinite time refused");
+            check(panel.last_error() == "time must be finite",
+                  "phrases: infinite time error");
+            check(keyboard.text().empty(),
+                  "phrases: refusals leave draft alone");
+            check(panel.events().empty(),
+                  "phrases: refusals no events");
+        }
+
+        // handle_ui_event: only a click on this panel's id.
+        {
+            VrKeyboard keyboard;
+            CannedPhrasesPanel panel(&keyboard);
+            UiEvent hover;
+            hover.kind = UiEventKind::kHoverEnter;
+            hover.panel_id = 0;
+            hover.u = 0.5;
+            hover.v = 0.9444;
+            check(!panel.handle_ui_event(hover, 10.0),
+                  "phrases: hover ignored");
+            check(keyboard.text().empty(),
+                  "phrases: hover inserts nothing");
+            UiEvent other;
+            other.kind = UiEventKind::kClick;
+            other.panel_id = 99;
+            other.u = 0.5;
+            other.v = 0.9444;
+            check(!panel.handle_ui_event(other, 10.0),
+                  "phrases: other panel click ignored");
+            check(keyboard.text().empty(),
+                  "phrases: other panel inserts nothing");
+            UiEvent click;
+            click.kind = UiEventKind::kClick;
+            click.panel_id = 0;
+            click.u = 0.5;
+            click.v = 0.9444;
+            check(panel.handle_ui_event(click, 10.0),
+                  "phrases: own click runs");
+            check(keyboard.text() == "Hello!",
+                  "phrases: own click inserts");
+        }
+
+        // insert_text() on the keyboard itself: verbatim
+        // paste, shift untouched, per-byte events, cap.
+        {
+            VrKeyboard keyboard;
+            check(!keyboard.insert_text(""),
+                  "keyboard: empty insert refused");
+            check(keyboard.last_error() == "nothing to insert",
+                  "keyboard: empty insert error");
+            check(keyboard.insert_text("Hi"), "keyboard: insert runs");
+            check(keyboard.text() == "Hi", "keyboard: insert lands");
+            check(keyboard.events().size() == 2 &&
+                      keyboard.events()[0].kind ==
+                          KeyboardEventKind::kCharTyped &&
+                      keyboard.events()[0].text == "H" &&
+                      keyboard.events()[1].text == "i",
+                  "keyboard: insert events per byte");
+            // Shift stays armed through a paste: the phrase
+            // keeps the case it was written in.
+            check(keyboard.press_key(3, 0), "keyboard: shift press runs");
+            check(keyboard.shift_armed(), "keyboard: shift armed");
+            check(keyboard.insert_text("Ab"),
+                  "keyboard: insert with shift runs");
+            check(keyboard.text() == "HiAb",
+                  "keyboard: insert is verbatim");
+            check(keyboard.shift_armed(),
+                  "keyboard: insert leaves shift armed");
+            check(keyboard.events().size() == 2 &&
+                      keyboard.events()[0].text == "A" &&
+                      keyboard.events()[1].text == "b",
+                  "keyboard: insert with shift events");
+            // The cap refuses: the draft is untouched.
+            KeyboardConfig small;
+            small.max_chars = 5;
+            VrKeyboard capped(small);
+            check(capped.insert_text("Hi"), "keyboard: capped insert runs");
+            check(!capped.insert_text("Hello!"),
+                  "keyboard: insert past cap refused");
+            check(capped.last_error() == "draft past the character cap",
+                  "keyboard: insert past cap error");
+            check(capped.text() == "Hi",
+                  "keyboard: capped refusal leaves draft alone");
+            check(capped.events().empty(),
+                  "keyboard: capped refusal no events");
+        }
+
+        // A phrase that would overflow the draft cap is
+        // refused by the panel, with the keyboard's error.
+        {
+            KeyboardConfig small;
+            small.max_chars = 5;
+            VrKeyboard keyboard(small);
+            CannedPhrasesPanel panel(&keyboard);
+            check(keyboard.insert_text("Hi!"),
+                  "phrases: cap setup insert runs");
+            check(!panel.handle_click(0.5, 0.9444, 10.0),
+                  "phrases: cap overflow refused");
+            check(panel.last_error() == "draft past the character cap",
+                  "phrases: cap overflow error");
+            check(keyboard.text() == "Hi!",
+                  "phrases: cap overflow leaves draft alone");
+            check(panel.events().empty(),
+                  "phrases: cap overflow no events");
+        }
+
+        // Direct send: the phrase posts to the log as a
+        // local echo, in order, with the wearer's identity.
+        {
+            VrKeyboard keyboard;
+            ChatLog log;
+            CannedPhrasesPanel panel(&keyboard, &log, "agent-1", "Tinker");
+            check(panel.is_valid(), "phrases: both destinations valid");
+            check(panel.set_target(PhraseTarget::kSendDirect),
+                  "phrases: switch to direct runs");
+            check(panel.target() == PhraseTarget::kSendDirect,
+                  "phrases: direct target set");
+            check(panel.summary_line() ==
+                      "Canned phrases: 8 phrases (direct send)",
+                  "phrases: direct summary line");
+            check(panel.handle_click(0.5, 0.7222, 10.0),
+                  "phrases: direct click runs");
+            check(log.count() == 1, "phrases: one message logged");
+            check(log.messages()[0].text == "Thank you",
+                  "phrases: logged phrase text");
+            check(log.messages()[0].from_self,
+                  "phrases: logged phrase is local echo");
+            check(log.messages()[0].agent_id == "agent-1",
+                  "phrases: logged agent id");
+            check(log.messages()[0].display_name == "Tinker",
+                  "phrases: logged display name");
+            check(log.messages()[0].posted_s == 10.0,
+                  "phrases: logged phrase stamp");
+            check(log.unread_count() == 1,
+                  "phrases: direct send marks unread");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          CannedPhraseEventKind::kPhraseSent &&
+                      panel.events()[0].text == "Thank you" &&
+                      panel.events()[0].at_s == 10.0,
+                  "phrases: sent event");
+            check(keyboard.text().empty(),
+                  "phrases: direct send leaves draft alone");
+            // A backwards clock is refused by the log, and
+            // the panel refuses with the log's error.
+            check(!panel.handle_click(0.5, 0.9444, 5.0),
+                  "phrases: backwards direct refused");
+            check(panel.last_error() == "now_s went backwards",
+                  "phrases: backwards direct error");
+            check(log.count() == 1,
+                  "phrases: backwards direct leaves log alone");
+            check(panel.events().empty(),
+                  "phrases: backwards direct no events");
+            // Switching back to draft inserts instead.
+            check(panel.set_target(PhraseTarget::kDraft),
+                  "phrases: switch back to draft runs");
+            check(panel.handle_click(0.5, 0.9444, 11.0),
+                  "phrases: draft click after switch runs");
+            check(keyboard.text() == "Hello!",
+                  "phrases: draft click after switch inserts");
+            check(log.count() == 1,
+                  "phrases: draft click leaves log alone");
+        }
+
+        // A draft-only panel refuses direct sends (no log),
+        // and a log-only panel refuses draft inserts (no
+        // keyboard) — the target switch itself always runs.
+        {
+            VrKeyboard keyboard;
+            CannedPhrasesPanel draft_only(&keyboard);
+            check(draft_only.set_target(PhraseTarget::kSendDirect),
+                  "phrases: draft-only switch runs");
+            check(!draft_only.handle_click(0.5, 0.9444, 10.0),
+                  "phrases: draft-only direct refused");
+            check(draft_only.last_error() ==
+                      "no chat log for direct send",
+                  "phrases: draft-only direct error");
+            check(draft_only.events().empty(),
+                  "phrases: draft-only direct no events");
+
+            ChatLog log;
+            CannedPhrasesPanel log_only(nullptr, &log, "agent-1",
+                                        "Tinker");
+            check(log_only.is_valid(), "phrases: log-only panel valid");
+            check(!log_only.handle_click(0.5, 0.9444, 10.0),
+                  "phrases: log-only draft refused");
+            check(log_only.last_error() ==
+                      "no keyboard for draft insert",
+                  "phrases: log-only draft error");
+            check(log.count() == 0,
+                  "phrases: log-only draft posts nothing");
+            check(log_only.set_target(PhraseTarget::kSendDirect),
+                  "phrases: log-only switch runs");
+            check(log_only.handle_click(0.5, 0.9444, 10.0),
+                  "phrases: log-only direct runs");
+            check(log.count() == 1,
+                  "phrases: log-only direct posts");
+        }
+
+        // A bad identity is no destination: a log with an
+        // empty agent id and no keyboard is an invalid panel.
+        // With a keyboard present the panel is valid, but a
+        // direct send still refuses on the identity.
+        {
+            ChatLog log;
+            CannedPhrasesPanel no_dest(nullptr, &log, "", "Tinker");
+            check(!no_dest.is_valid(),
+                  "phrases: bad identity no destination invalid");
+            check(no_dest.row_count() == 0,
+                  "phrases: invalid panel row count 0");
+            check(no_dest.row_kind(0) == CannedPhraseRowKind::kInvalid,
+                  "phrases: invalid panel row kind");
+            check(no_dest.row_at(0.5) == -1,
+                  "phrases: invalid panel row_at -1");
+            check(no_dest.row_label(0).empty(),
+                  "phrases: invalid panel label empty");
+            check(!no_dest.handle_click(0.5, 0.9444, 10.0),
+                  "phrases: invalid panel click refused");
+            check(no_dest.last_error() == "invalid canned phrases panel",
+                  "phrases: invalid panel error");
+            check(no_dest.summary_line() ==
+                      "canned phrases panel: invalid",
+                  "phrases: invalid panel summary line");
+
+            VrKeyboard keyboard;
+            CannedPhrasesPanel keyboard_and_bad_log(
+                &keyboard, &log, "agent-1", "");
+            check(keyboard_and_bad_log.is_valid(),
+                  "phrases: keyboard saves bad identity panel");
+            check(keyboard_and_bad_log.set_target(
+                      PhraseTarget::kSendDirect),
+                  "phrases: bad identity switch runs");
+            check(!keyboard_and_bad_log.handle_click(0.5, 0.9444, 10.0),
+                  "phrases: bad identity direct refused");
+            check(keyboard_and_bad_log.last_error() ==
+                      "invalid sender identity",
+                  "phrases: bad identity direct error");
+            check(log.count() == 0,
+                  "phrases: bad identity posts nothing");
+        }
+
+        // No destination at all (neither keyboard nor log)
+        // is an invalid panel.
+        {
+            CannedPhrasesPanel empty(nullptr, nullptr, "", "");
+            check(!empty.is_valid(), "phrases: empty panel invalid");
+            check(empty.row_count() == 0,
+                  "phrases: empty panel row count 0");
+            check(!empty.handle_click(0.5, 0.9444, 10.0),
+                  "phrases: empty panel click refused");
+        }
+
+        // An invalid target is refused and leaves the
+        // target untouched.
+        {
+            VrKeyboard keyboard;
+            CannedPhrasesPanel panel(&keyboard);
+            check(!panel.set_target(static_cast<PhraseTarget>(99)),
+                  "phrases: invalid target refused");
+            check(panel.last_error() == "invalid phrase target",
+                  "phrases: invalid target error");
+            check(panel.target() == PhraseTarget::kDraft,
+                  "phrases: invalid target leaves target alone");
+            check(!panel.set_target(static_cast<PhraseTarget>(-1)),
+                  "phrases: negative target refused");
+            check(panel.target() == PhraseTarget::kDraft,
+                  "phrases: negative target leaves target alone");
         }
     }
 

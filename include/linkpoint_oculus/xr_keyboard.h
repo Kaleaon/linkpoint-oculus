@@ -32,6 +32,10 @@
 //     shift stays armed, last_error is set. Backspace on an
 //     empty buffer is a no-op success (nothing to delete,
 //     no event) — that is a normal idle press, not an error.
+//     insert_text() pastes literal text instead (the
+//     canned-phrases path): verbatim, shift untouched, one
+//     kCharTyped event per appended byte, the same cap
+//     refusal when it would overflow.
 //   * Submit / dismiss — the enter key submits: the draft
 //     must be non-empty (an empty submit is refused, like
 //     the log refusing empty text), the submitted text is
@@ -162,6 +166,17 @@ public:
     // empty draft. Refuses only a bad config (last_error
     // set, no event).
     bool dismiss();
+
+    // Insert literal text at the end of the draft (a paste,
+    // not a key press): the text goes in verbatim — the
+    // one-shot shift is neither consumed nor applied, so a
+    // phrase keeps the case it was written in. Refuses empty
+    // text, a bad config, or text that would take the draft
+    // past the cap (last_error set, the buffer and the shift
+    // untouched, no events). On success emits one
+    // kCharTyped event per appended byte, in order, so the
+    // event stream reads the same as typing the text.
+    bool insert_text(const std::string& text);
 
     // Post the draft to a chat log as a local echo
     // (from_self) and clear it on success — the keyboard's

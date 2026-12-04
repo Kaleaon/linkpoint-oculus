@@ -31,11 +31,16 @@ on linkpoint-base.
   state the M5.6 transport will read once it exists — see
   docs/M10-MIC.md. No audio capture here; transport stays
   a base/core question.
-- [ ] **M10.3 canned chat phrases** — quick replies on the
-  M7.1 panel pattern ("Hello!", "Follow me", "Thank you",
-  "BRB", …) that drop the phrase into the M6 keyboard draft
-  or straight into the M4 log as a local echo; sending to the
-  grid waits on the `lp_*` chat surface.
+- [x] **M10.3 canned chat phrases** (Dec 4, 2026):
+  `CannedPhrasesPanel` — eight fixed quick replies
+  ("Hello!", "Follow me", "Thank you", "BRB", "LOL", "Yes",
+  "No", "Goodbye!") on the M7.1 panel pattern, a click
+  dropping the phrase into the M6 keyboard draft (with a
+  space separator, via the new `VrKeyboard::insert_text()`)
+  or posting it straight to the M4 log as a local echo,
+  the target switchable — see docs/M10-CANNED-PHRASES.md.
+  Sending to the grid waits on the `lp_*` chat surface.
+  The Filament leg drawing the panel is Windows-gated.
 - [ ] **M10.4 in-VR help / controls reference panel** — a
   read-only panel on the M7.1 pattern listing the Touch
   bindings (stick move, snap turn, squeeze + trigger

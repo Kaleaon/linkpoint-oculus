@@ -74,6 +74,7 @@ add_library(lpoculus_core STATIC
     src/xr_chat_scope.cpp
     src/xr_voice_levels.cpp
     src/xr_mic.cpp
+    src/xr_canned_phrases.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -309,7 +310,15 @@ endif()
 # hold, mute wins over hold, the state survives a session
 # drop, as the shell state the M5.6 transport will read — no
 # OpenXR calls, no audio capture, no rendering, no grid
-# traffic; the transport stays a base/core question).
+# traffic; the transport stays a base/core question), and the
+# M10 canned chat phrases (eight fixed quick replies on the
+# M7.1 panel pattern — a click dropping the phrase into the
+# M6 keyboard draft with a space separator or posting it
+# straight to the M4 log as a local echo, the target
+# switchable, the draft cap and the log's backwards-clock
+# refusal honoured — no OpenXR calls, no rendering, no grid
+# traffic; sending to the grid waits on the lp_* chat surface
+# in linkpoint-base).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

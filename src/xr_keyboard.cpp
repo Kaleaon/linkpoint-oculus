@@ -225,6 +225,30 @@ bool VrKeyboard::dismiss() {
     return true;
 }
 
+bool VrKeyboard::insert_text(const std::string& text) {
+    events_.clear();
+    if (!valid_keyboard_config(config_)) {
+        last_error_ = "invalid keyboard config";
+        return false;
+    }
+    if (text.empty()) {
+        last_error_ = "nothing to insert";
+        return false;
+    }
+    if (text_.size() + text.size() > config_.max_chars) {
+        last_error_ = "draft past the character cap";
+        return false;
+    }
+    text_ += text;
+    for (char c : text) {
+        KeyboardEvent event;
+        event.kind = KeyboardEventKind::kCharTyped;
+        event.text = std::string(1, c);
+        events_.push_back(event);
+    }
+    return true;
+}
+
 bool VrKeyboard::submit_to_log(ChatLog& log, const std::string& agent_id,
                                const std::string& display_name,
                                double now_s) {
