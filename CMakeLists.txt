@@ -69,6 +69,7 @@ add_library(lpoculus_core STATIC
     src/xr_avatar_details.cpp
     src/xr_mute_panel.cpp
     src/xr_gesture.cpp
+    src/xr_typing.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -277,7 +278,12 @@ endif()
 # stop / tick over an absolute clock, replace stops the old
 # gesture first, backwards-clock refusal — no OpenXR calls,
 # no rendering, no grid traffic; sending a gesture to the
-# grid waits on the lp_* animation surface in linkpoint-base).
+# grid waits on the lp_* animation surface in linkpoint-base),
+# and the M9 typing indicator (the wearer's local typing state
+# from the keyboard draft, the per-avatar typing records the
+# core will report, the typing line for the mirror window —
+# no OpenXR calls, no rendering, no grid traffic; the remote
+# feed waits on the lp_* typing surface in linkpoint-base).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

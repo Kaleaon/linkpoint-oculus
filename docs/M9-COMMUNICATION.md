@@ -54,10 +54,18 @@ on linkpoint-base.
   sending a gesture to the grid waits on the core animation
   path. The Filament leg drawing the avatar doing the
   gesture is Windows-gated; there is no picker panel yet.
-- [ ] **M9.5 typing indicator** — the wearer's local typing
-  state (typing / idle, from the keyboard draft) and the
-  per-avatar typing state the roster will carry once the
-  core reports it. Display logic only.
+- [x] **M9.5 typing indicator** (Dec 4, 2026): `TypingIndicator` —
+  the wearer's local typing state (typing / idle, from the
+  keyboard draft — non-empty draft + a recent keystroke,
+  5 s idle window) and the per-avatar typing records the
+  roster will carry once the core reports them (10 s
+  expiry, cap, kTypingStarted / kTypingStopped /
+  kTypingExpired), with the one-line readout ("You are
+  typing…", "Alice and Bob are typing…") — see
+  docs/M9-TYPING.md. Display logic only; the remote feed
+  waits on the `lp_*` typing surface in linkpoint-base.
+  The Filament leg drawing the indicator is
+  Windows-gated.
 - [ ] **M9.6 chat scope selector** — nearby / whisper-to /
   shout as a panel on the M7.1 pattern (the scope the
   next message goes to, the whisper target from the

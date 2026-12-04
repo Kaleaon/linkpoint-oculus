@@ -105,6 +105,13 @@
 //     32 — no OpenXR calls, no rendering, no grid traffic;
 //     grid-side block/mute waits on the lp_* presence
 //     surface in linkpoint-base).
+//   * the M9 typing indicator follows the typing rules
+//     (the wearer's local typing state from the keyboard
+//     draft, the per-avatar typing records with expiry and
+//     a cap, the typing line for the mirror window — no
+//     OpenXR calls, no rendering, no grid traffic; the
+//     remote feed waits on the lp_* typing surface in
+//     linkpoint-base).
 //   * the M9 gestures / emotes follow the gesture rules
 //     (one gesture at a time, one-shot vs looping, start /
 //     stop / tick over an absolute clock, replace stops the
@@ -166,6 +173,7 @@
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_mute_panel.h"
 #include "linkpoint_oculus/xr_gesture.h"
+#include "linkpoint_oculus/xr_typing.h"
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
@@ -13720,6 +13728,268 @@ int main(int argc, char** argv) {
                       "gesture: one-shot kind finished by 1000 s");
             }
         }
+    }
+
+    // --- M9.5 typing indicator ------------------------------------------
+    {
+        // The wearer's local typing state (from the keyboard
+        // draft) and the per-avatar typing records the roster
+        // will carry once the core reports them — no grid
+        // traffic, no typing protocol invented.
+        TypingConfig bad_idle;
+        bad_idle.local_idle_after_s = 0.0;
+        check(!valid_typing_config(bad_idle), "typing: idle 0 refused");
+        TypingConfig bad_idle2;
+        bad_idle2.local_idle_after_s = 61.0;
+        check(!valid_typing_config(bad_idle2),
+              "typing: idle over 60 refused");
+        TypingConfig bad_timeout;
+        bad_timeout.remote_timeout_s = 0.0;
+        check(!valid_typing_config(bad_timeout),
+              "typing: timeout 0 refused");
+        TypingConfig bad_cap;
+        bad_cap.max_typers = 0;
+        check(!valid_typing_config(bad_cap), "typing: cap 0 refused");
+        check(valid_typing_config(TypingConfig()),
+              "typing: defaults valid");
+        check(std::string(TypingIndicator::event_name(
+                  TypingEventKind::kTypingStarted)) == "typing_started",
+              "typing: started event name");
+        check(std::string(TypingIndicator::event_name(
+                  TypingEventKind::kTypingStopped)) == "typing_stopped",
+              "typing: stopped event name");
+        check(std::string(TypingIndicator::event_name(
+                  TypingEventKind::kTypingExpired)) == "typing_expired",
+              "typing: expired event name");
+
+        // Local: nothing typed yet — idle, and the line is
+        // empty.
+        TypingIndicator local;
+        check(!local.local_typing(0.0), "typing: fresh local idle");
+        check(local.typing_line(0.0).empty(), "typing: fresh line empty");
+        check(local.remote_count(0.0) == 0, "typing: fresh remote count 0");
+        check(local.typing_ids(0.0).empty(), "typing: fresh ids empty");
+        VrKeyboard kb;
+        check(local.note_local_keystroke(kb, 10.0),
+              "typing: note empty keyboard runs");
+        check(!local.local_typing(10.0),
+              "typing: empty draft is not typing");
+        check(local.typing_line(10.0).empty(),
+              "typing: empty draft line empty");
+        // One character, then the wearer is typing.
+        check(kb.press_key(1, 0), "typing: keyboard q press runs");
+        check(local.note_local_keystroke(kb, 11.0),
+              "typing: note after q runs");
+        check(local.local_typing(11.0), "typing: q press is typing");
+        check(local.typing_line(11.0) == "You are typing…",
+              "typing: local-only line");
+        check(local.local_typing(16.0),
+              "typing: exactly at idle still typing");
+        check(!local.local_typing(16.000001),
+              "typing: past idle is idle");
+        check(local.typing_line(16.000001).empty(),
+              "typing: past idle line empty");
+        // Backspace to an empty draft clears typing at once.
+        check(kb.press_key(3, 8), "typing: backspace press runs");
+        check(kb.empty(), "typing: draft empty after backspace");
+        check(local.note_local_keystroke(kb, 17.0),
+              "typing: note after backspace runs");
+        check(!local.local_typing(17.0),
+              "typing: emptied draft is not typing");
+        // A submit / dismiss empties the draft the same way:
+        // the app reports the empty draft, not a keystroke.
+        check(kb.press_key(1, 0), "typing: keyboard q again runs");
+        check(local.note_local_keystroke(kb, 18.0),
+              "typing: note second q runs");
+        check(local.local_typing(18.0), "typing: second q is typing");
+        check(local.note_local_activity(false, 19.0),
+              "typing: note empty activity runs");
+        check(!local.local_typing(19.0),
+              "typing: empty activity clears typing");
+        // Backwards and non-finite clocks are refused and
+        // leave the state untouched.
+        check(!local.note_local_activity(true, 18.5),
+              "typing: backwards local note refused");
+        check(local.last_error() == "clock moved backwards",
+              "typing: backwards local error");
+        check(!local.local_typing(18.5),
+              "typing: refused note leaves state");
+        const double kNaNLocal =
+            std::numeric_limits<double>::quiet_NaN();
+        check(!local.note_local_activity(true, kNaNLocal),
+              "typing: NaN local note refused");
+        check(!local.local_typing(19.0),
+              "typing: NaN note leaves state");
+        check(local.note_local_keystroke(kb, 20.0),
+              "typing: note after refusals runs");
+
+        // Remote: invalid ids / names refused, no events.
+        TypingIndicator remote;
+        check(!remote.set_remote_typing("", "Alice", 30.0),
+              "typing: empty id refused");
+        check(!remote.set_remote_typing(std::string(129, 'x'), "Alice",
+                                        30.0),
+              "typing: long id refused");
+        check(!remote.set_remote_typing("a1", "", 30.0),
+              "typing: empty name refused");
+        check(!remote.set_remote_typing("a1", std::string(129, 'y'),
+                                        30.0),
+              "typing: long name refused");
+        check(remote.events().empty(),
+              "typing: refused sets emit nothing");
+        check(remote.remote_count(30.0) == 0,
+              "typing: refused sets add nobody");
+        // A new typer starts, with the started event.
+        check(remote.set_remote_typing("a1", "Alice", 30.0),
+              "typing: Alice set runs");
+        check(remote.events().size() == 1 &&
+                  remote.events()[0].kind ==
+                      TypingEventKind::kTypingStarted &&
+                  remote.events()[0].agent_id == "a1" &&
+                  near(remote.events()[0].at_s, 30.0),
+              "typing: Alice started event");
+        check(remote.is_typing("a1", 30.0), "typing: Alice is typing");
+        check(remote.remote_count(30.0) == 1,
+              "typing: one remote typer");
+        check(remote.typing_ids(30.0) ==
+                  std::vector<std::string>{"a1"},
+              "typing: Alice id listed");
+        check(remote.typing_line(30.0) == "Alice is typing…",
+              "typing: one remote line");
+        // A refresh updates the name and the report time and
+        // emits nothing.
+        check(remote.set_remote_typing("a1", "Alice R.", 35.0),
+              "typing: Alice refresh runs");
+        check(remote.events().empty(), "typing: refresh emits nothing");
+        check(remote.typing_line(35.0) == "Alice R. is typing…",
+              "typing: refreshed name in line");
+        // Two typers, in first-reported order; local + remote
+        // combine in the line.
+        check(remote.set_remote_typing("b2", "Bob", 36.0),
+              "typing: Bob set runs");
+        check(remote.typing_ids(36.0) ==
+                  (std::vector<std::string>{"a1", "b2"}),
+              "typing: ids in first-reported order");
+        check(remote.typing_line(36.0) ==
+                  "Alice R. and Bob are typing…",
+              "typing: two remote line");
+        TypingIndicator both;
+        VrKeyboard both_kb;
+        check(both_kb.press_key(1, 0), "typing: both keyboard q runs");
+        check(both.note_local_keystroke(both_kb, 40.0),
+              "typing: both local note runs");
+        check(both.set_remote_typing("a1", "Alice", 40.0),
+              "typing: both Alice set runs");
+        check(both.typing_line(40.0) == "You and Alice are typing…",
+              "typing: local + one remote line");
+        check(both.set_remote_typing("b2", "Bob", 41.0),
+              "typing: both Bob set runs");
+        check(both.set_remote_typing("c3", "Carol", 42.0),
+              "typing: both Carol set runs");
+        check(both.typing_line(42.0) ==
+                  "You, Alice and 2 others are typing…",
+              "typing: local + three remote line");
+        TypingIndicator many;
+        check(many.set_remote_typing("a1", "Alice", 50.0),
+              "typing: many Alice set runs");
+        check(many.set_remote_typing("b2", "Bob", 51.0),
+              "typing: many Bob set runs");
+        check(many.set_remote_typing("c3", "Carol", 52.0),
+              "typing: many Carol set runs");
+        check(many.typing_line(52.0) ==
+                  "Alice, Bob and 1 other are typing…",
+              "typing: three remote line");
+        // The cap refuses a new id past it, and the refusal
+        // leaves the records alone.
+        TypingConfig cap_cfg;
+        cap_cfg.max_typers = 1;
+        TypingIndicator capped(cap_cfg);
+        check(capped.set_remote_typing("a1", "Alice", 60.0),
+              "typing: capped first set runs");
+        check(!capped.set_remote_typing("b2", "Bob", 61.0),
+              "typing: capped second set refused");
+        check(capped.last_error() == "typing cap reached",
+              "typing: capped error");
+        check(capped.remote_count(61.0) == 1,
+              "typing: capped refusal leaves records");
+        check(capped.set_remote_typing("a1", "Alice", 62.0),
+              "typing: capped refresh still runs");
+        // Clearing: a stopped event, then a no-op false.
+        check(remote.clear_remote_typing("b2", 37.0),
+              "typing: Bob clear runs");
+        check(remote.events().size() == 1 &&
+                  remote.events()[0].kind ==
+                      TypingEventKind::kTypingStopped &&
+                  remote.events()[0].agent_id == "b2",
+              "typing: Bob stopped event");
+        check(!remote.is_typing("b2", 37.0),
+              "typing: Bob no longer typing");
+        check(!remote.clear_remote_typing("b2", 38.0),
+              "typing: second clear is a no-op false");
+        check(remote.events().empty(),
+              "typing: no-op clear emits nothing");
+        check(!remote.clear_remote_typing("nobody", 39.0),
+              "typing: unknown clear is a no-op false");
+        // Backwards / NaN remote calls are refused.
+        check(!remote.set_remote_typing("c3", "Carol", 38.5),
+              "typing: backwards remote set refused");
+        check(remote.last_error() == "clock moved backwards",
+              "typing: backwards remote error");
+        check(!remote.is_typing("c3", 39.0),
+              "typing: refused set adds nobody");
+        check(!remote.clear_remote_typing("a1", kNaNLocal),
+              "typing: NaN clear refused");
+        check(remote.is_typing("a1", 39.0),
+              "typing: NaN clear leaves record");
+        // Expiry: exactly at the timeout still typing (the
+        // boundary is exclusive), past it the record is dead
+        // for queries even before prune runs, and prune drops
+        // it with an expired event at the exact expiry time.
+        check(remote.is_typing("a1", 45.0),
+              "typing: exactly at timeout still typing");
+        check(remote.prune(45.0) == 0,
+              "typing: prune at timeout drops nothing");
+        check(!remote.is_typing("a1", 45.000001),
+              "typing: past timeout not typing (no prune)");
+        check(remote.remote_count(45.000001) == 0,
+              "typing: past timeout count 0 (no prune)");
+        check(remote.typing_line(45.000001).empty(),
+              "typing: past timeout line empty (no prune)");
+        check(remote.prune(46.0) == 1, "typing: prune drops expired");
+        check(remote.events().size() == 1 &&
+                  remote.events()[0].kind ==
+                      TypingEventKind::kTypingExpired &&
+                  remote.events()[0].agent_id == "a1" &&
+                  near(remote.events()[0].at_s, 45.0),
+              "typing: expired event at exact expiry");
+        check(remote.prune(46.0) == 0,
+              "typing: second prune drops nothing");
+        check(remote.events().empty(),
+              "typing: empty prune emits nothing");
+        // A prune with a backwards clock is refused.
+        check(remote.set_remote_typing("d4", "Dave", 50.0),
+              "typing: Dave set runs");
+        check(remote.prune(49.0) == 0, "typing: backwards prune refused");
+        check(remote.last_error() == "clock moved backwards",
+              "typing: backwards prune error");
+        check(remote.is_typing("d4", 50.0),
+              "typing: refused prune leaves record");
+        // clear() resets local and remote state, silently.
+        TypingIndicator reset;
+        VrKeyboard reset_kb;
+        check(reset_kb.press_key(1, 0), "typing: reset keyboard q runs");
+        check(reset.note_local_keystroke(reset_kb, 70.0),
+              "typing: reset local note runs");
+        check(reset.set_remote_typing("a1", "Alice", 70.0),
+              "typing: reset Alice set runs");
+        check(reset.local_typing(70.0) && reset.is_typing("a1", 70.0),
+              "typing: reset state set");
+        reset.clear();
+        check(!reset.local_typing(70.0), "typing: clear resets local");
+        check(!reset.is_typing("a1", 70.0), "typing: clear resets remote");
+        check(reset.typing_line(70.0).empty(),
+              "typing: clear resets line");
+        check(reset.events().empty(), "typing: clear is silent");
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
