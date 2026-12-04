@@ -52,10 +52,15 @@ linkpoint-base.
   M7.1 pattern, position and facing read live from the rig —
   see docs/M8-REGION.md. Display logic only: the region /
   parcel data waits on an `lp_*` surface in linkpoint-base.
-- [ ] **M8.6 session clock / play-time** — elapsed time
-  in-world this session and total play-time, as a
-  mirror-window line and an in-VR readout. Pure shell
-  timekeeping on the app's clock; no grid traffic.
+- [x] **M8.6 session clock / play-time** (Dec 4, 2026):
+  `SessionClock` + `PlayTimeStore` — elapsed time in-world
+  this session and total play-time, `H:MM:SS` formatting, a
+  mirror-window line and in-VR readout lines, the persisted
+  total in `play_time.txt` — see docs/M8-CLOCK.md. Pure shell
+  timekeeping on the app's clock; no grid traffic. The app
+  wiring (store → clock at startup, session elapsed → store
+  at stop) and the Filament leg drawing the readout are the
+  next chunks.
 - [ ] **M8.7 object context menu** — the M5.1 picker's
   context action as a real menu (touch / sit / pay / ...)
   on the M7.1 panel pattern: the menu state machine is

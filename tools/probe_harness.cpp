@@ -125,6 +125,7 @@
 #include "linkpoint_oculus/xr_radar.h"
 #include "linkpoint_oculus/xr_friends_panel.h"
 #include "linkpoint_oculus/xr_region_panel.h"
+#include "linkpoint_oculus/xr_session_clock.h"
 #include "linkpoint_oculus/xr_teleport_history.h"
 #include "linkpoint_oculus/xr_toast.h"
 #include "linkpoint_oculus/xr_media.h"
@@ -10971,6 +10972,430 @@ int main(int argc, char** argv) {
                       "region: pointer info click leaves panel visible");
             }
         }
+    }
+
+    // --- M8.6 session clock / play-time ----------------------------------
+    {
+        // format_duration: H:MM:SS, whole seconds truncated,
+        // "—" when no duration is known.
+        check(SessionClock::format_duration(0.0) == "0:00:00",
+              "clock: 0 s formats 0:00:00");
+        check(SessionClock::format_duration(7.0) == "0:00:07",
+              "clock: 7 s formats 0:00:07");
+        check(SessionClock::format_duration(59.0) == "0:00:59",
+              "clock: 59 s formats 0:00:59");
+        check(SessionClock::format_duration(60.0) == "0:01:00",
+              "clock: 60 s formats 0:01:00");
+        check(SessionClock::format_duration(61.0) == "0:01:01",
+              "clock: 61 s formats 0:01:01");
+        check(SessionClock::format_duration(3599.0) == "0:59:59",
+              "clock: 3599 s formats 0:59:59");
+        check(SessionClock::format_duration(3600.0) == "1:00:00",
+              "clock: 3600 s formats 1:00:00");
+        check(SessionClock::format_duration(5025.0) == "1:23:45",
+              "clock: 5025 s formats 1:23:45");
+        check(SessionClock::format_duration(86399.0) == "23:59:59",
+              "clock: 86399 s formats 23:59:59");
+        check(SessionClock::format_duration(86400.0) == "24:00:00",
+              "clock: 86400 s formats 24:00:00");
+        check(SessionClock::format_duration(90061.0) == "25:01:01",
+              "clock: 90061 s formats 25:01:01");
+        check(SessionClock::format_duration(7.9) == "0:00:07",
+              "clock: 7.9 s truncates to 0:00:07");
+        check(SessionClock::format_duration(59.999) == "0:00:59",
+              "clock: 59.999 s truncates to 0:00:59");
+        check(SessionClock::format_duration(
+                  std::numeric_limits<double>::quiet_NaN()) == "—",
+              "clock: NaN formats as a dash");
+        check(SessionClock::format_duration(
+                  std::numeric_limits<double>::infinity()) == "—",
+              "clock: infinity formats as a dash");
+        check(SessionClock::format_duration(-1.0) == "—",
+              "clock: negative formats as a dash");
+
+        // A fresh clock: nothing running, nothing played.
+        {
+            SessionClock clock;
+            check(!clock.is_running(), "clock: fresh not running");
+            check(clock.session_count() == 0,
+                  "clock: fresh session count 0");
+            check(clock.start_s() == 0.0, "clock: fresh start 0");
+            check(clock.last_session_s() == 0.0,
+                  "clock: fresh last session 0");
+            check(clock.last_seen_s() == 0.0, "clock: fresh last seen 0");
+            check(clock.elapsed_s(0.0) == 0.0, "clock: fresh elapsed 0");
+            check(clock.total_play_s(0.0) == 0.0,
+                  "clock: fresh total 0");
+            check(clock.status_line(0.0) ==
+                      "in-world 0:00:00, total 0:00:00",
+                  "clock: fresh status line");
+            check(clock.in_world_line(0.0) == "In-world: 0:00:00",
+                  "clock: fresh in-world line");
+            check(clock.total_line(0.0) == "Total play-time: 0:00:00",
+                  "clock: fresh total line");
+        }
+
+        // One session: elapsed and total grow while running,
+        // the stop banks the session and freezes the readout.
+        {
+            SessionClock clock;
+            check(clock.start(100.0), "clock: start runs");
+            check(clock.events().size() == 1,
+                  "clock: start emits one event");
+            check(clock.events()[0].kind ==
+                      SessionClockEventKind::kStarted,
+                  "clock: start event is kStarted");
+            check(clock.events()[0].seconds == 0.0,
+                  "clock: start event carries 0");
+            check(std::string(SessionClock::event_name(
+                      SessionClockEventKind::kStarted)) == "started",
+                  "clock: event name started");
+            check(clock.is_running(), "clock: running after start");
+            check(clock.session_count() == 1,
+                  "clock: session count 1 after start");
+            check(clock.start_s() == 100.0, "clock: start time kept");
+            check(near(clock.elapsed_s(160.0), 60.0),
+                  "clock: elapsed 60 s mid-session");
+            check(near(clock.total_play_s(160.0), 60.0),
+                  "clock: total 60 s mid-session");
+            check(clock.status_line(160.0) ==
+                      "in-world 0:01:00, total 0:01:00",
+                  "clock: status line mid-session");
+            check(clock.in_world_line(160.0) == "In-world: 0:01:00",
+                  "clock: in-world line mid-session");
+            check(clock.stop(200.0), "clock: stop runs");
+            check(clock.events().size() == 1,
+                  "clock: stop emits one event");
+            check(clock.events()[0].kind ==
+                      SessionClockEventKind::kStopped,
+                  "clock: stop event is kStopped");
+            check(near(clock.events()[0].seconds, 100.0),
+                  "clock: stop event carries 100 s");
+            check(std::string(SessionClock::event_name(
+                      SessionClockEventKind::kStopped)) == "stopped",
+                  "clock: event name stopped");
+            check(!clock.is_running(), "clock: not running after stop");
+            check(near(clock.last_session_s(), 100.0),
+                  "clock: last session 100 s");
+            check(near(clock.elapsed_s(200.0), 100.0),
+                  "clock: elapsed frozen at 100 s after stop");
+            check(near(clock.total_play_s(200.0), 100.0),
+                  "clock: total 100 s after stop");
+            check(clock.status_line(300.0) ==
+                      "in-world 0:01:40, total 0:01:40",
+                  "clock: status line frozen after stop");
+        }
+
+        // A second session accumulates onto the first.
+        {
+            SessionClock clock;
+            check(clock.start(100.0), "clock: second-run start runs");
+            check(clock.stop(200.0), "clock: second-run stop runs");
+            check(clock.start(300.0),
+                  "clock: second session start runs");
+            check(near(clock.elapsed_s(330.0), 30.0),
+                  "clock: second session elapsed 30 s");
+            check(near(clock.total_play_s(330.0), 130.0),
+                  "clock: total 130 s across sessions");
+            check(clock.stop(360.0), "clock: second session stop runs");
+            check(clock.session_count() == 2,
+                  "clock: session count 2 after two sessions");
+            check(near(clock.last_session_s(), 60.0),
+                  "clock: second session lasted 60 s");
+            check(near(clock.total_play_s(360.0), 160.0),
+                  "clock: total 160 s after two sessions");
+            check(clock.status_line(360.0) ==
+                      "in-world 0:01:00, total 0:02:40",
+                  "clock: status line after two sessions");
+        }
+
+        // A zero-length session counts, with 0 s elapsed.
+        {
+            SessionClock clock;
+            check(clock.start(400.0), "clock: zero-length start runs");
+            check(clock.stop(400.0), "clock: zero-length stop runs");
+            check(clock.session_count() == 1,
+                  "clock: zero-length session counts");
+            check(near(clock.events()[0].seconds, 0.0),
+                  "clock: zero-length stop carries 0 s");
+            check(near(clock.total_play_s(400.0), 0.0),
+                  "clock: zero-length session adds nothing");
+        }
+
+        // Refusals: a bad clock or a bad state leaves the clock
+        // untouched and emits no event.
+        {
+            SessionClock clock;
+            check(clock.start(500.0), "clock: refusal-run start runs");
+            check(!clock.start(510.0),
+                  "clock: start while running refused");
+            check(clock.events().empty(),
+                  "clock: refused start emits nothing");
+            check(clock.is_running(),
+                  "clock: refused start leaves it running");
+            check(clock.start_s() == 500.0,
+                  "clock: refused start leaves the start alone");
+            check(!clock.last_error().empty(),
+                  "clock: refused start sets an error");
+            check(!clock.start(
+                      std::numeric_limits<double>::quiet_NaN()),
+                  "clock: start NaN refused");
+            check(!clock.start(-1.0), "clock: start negative refused");
+            check(!clock.start(400.0),
+                  "clock: start backwards refused");
+            check(!clock.stop(
+                      std::numeric_limits<double>::quiet_NaN()),
+                  "clock: stop NaN refused");
+            check(!clock.stop(-1.0), "clock: stop negative refused");
+            check(!clock.stop(450.0),
+                  "clock: stop backwards refused");
+            check(clock.is_running(),
+                  "clock: refused stops leave it running");
+            check(!clock.reset(450.0),
+                  "clock: reset backwards refused");
+            check(clock.stop(600.0), "clock: refusal-run stop runs");
+            check(!clock.stop(610.0),
+                  "clock: stop with no session refused");
+            check(clock.events().empty(),
+                  "clock: refused stop emits nothing");
+            check(near(clock.total_play_s(610.0), 100.0),
+                  "clock: refused stop leaves the total alone");
+        }
+
+        // reset(): forgets the sessions and the total, then a
+        // new session can start at the reset time.
+        {
+            SessionClock clock;
+            check(clock.start(100.0), "clock: reset-run start runs");
+            check(clock.stop(200.0), "clock: reset-run stop runs");
+            check(clock.reset(600.0), "clock: reset runs");
+            check(clock.events().size() == 1,
+                  "clock: reset emits one event");
+            check(clock.events()[0].kind ==
+                      SessionClockEventKind::kReset,
+                  "clock: reset event is kReset");
+            check(std::string(SessionClock::event_name(
+                      SessionClockEventKind::kReset)) == "reset",
+                  "clock: event name reset");
+            check(!clock.is_running(), "clock: reset stops the clock");
+            check(clock.session_count() == 0,
+                  "clock: reset clears the session count");
+            check(near(clock.total_play_s(600.0), 0.0),
+                  "clock: reset clears the total");
+            check(near(clock.elapsed_s(600.0), 0.0),
+                  "clock: reset clears the elapsed");
+            check(!clock.start(599.0),
+                  "clock: start before the reset refused");
+            check(clock.start(600.0),
+                  "clock: start at the reset time runs");
+        }
+
+        // set_total_play_s: the store's number becomes the
+        // accumulated total, and a live session adds on top.
+        {
+            SessionClock clock;
+            check(clock.set_total_play_s(3600.0),
+                  "clock: set total runs");
+            check(near(clock.total_play_s(0.0), 3600.0),
+                  "clock: set total reads back");
+            check(clock.start(10.0), "clock: set-total start runs");
+            check(near(clock.total_play_s(70.0), 3660.0),
+                  "clock: live session adds to the set total");
+            check(clock.stop(70.0), "clock: set-total stop runs");
+            check(near(clock.total_play_s(70.0), 3660.0),
+                  "clock: set total banked after stop");
+            check(!clock.set_total_play_s(
+                      std::numeric_limits<double>::quiet_NaN()),
+                  "clock: set total NaN refused");
+            check(!clock.set_total_play_s(-5.0),
+                  "clock: set total negative refused");
+            check(near(clock.total_play_s(70.0), 3660.0),
+                  "clock: refused set leaves the total alone");
+            check(clock.start(100.0),
+                  "clock: set-while-running start runs");
+            check(clock.set_total_play_s(7200.0),
+                  "clock: set total while running runs");
+            check(near(clock.total_play_s(130.0), 7230.0),
+                  "clock: set total while running adds live time");
+        }
+
+        // Read-only queries never refuse: a bad time reads
+        // what is known for sure.
+        {
+            SessionClock clock;
+            check(clock.start(100.0), "clock: readout start runs");
+            check(clock.elapsed_s(
+                      std::numeric_limits<double>::quiet_NaN()) == 0.0,
+                  "clock: elapsed NaN reads 0");
+            check(clock.elapsed_s(50.0) == 0.0,
+                  "clock: elapsed before the start reads 0");
+            check(clock.stop(200.0), "clock: readout stop runs");
+            check(clock.total_play_s(
+                      std::numeric_limits<double>::quiet_NaN()) == 100.0,
+                  "clock: total NaN reads the banked total");
+            check(clock.total_play_s(150.0) == 100.0,
+                  "clock: total before last seen reads the banked total");
+        }
+    }
+
+    // --- M8.6 persisted play-time --------------------------------------
+    {
+        const std::filesystem::path clock_tmp =
+            unique_harness_dir("lpoculus_clock_harness");
+        std::filesystem::remove_all(clock_tmp);
+        std::filesystem::create_directories(clock_tmp);
+        const std::string play_file =
+            (clock_tmp / "play_time.txt").string();
+
+        // Default path.
+        check(!PlayTimeStore::default_play_time_path().empty(),
+              "clock: default play-time path set");
+        check(PlayTimeStore::default_play_time_path().find(
+                  "play_time.txt") != std::string::npos,
+              "clock: default play-time path named");
+
+        // In-memory only: no file, save() fails, the total
+        // still accumulates.
+        {
+            PlayTimeStore store;
+            check(store.total_s() == 0.0,
+                  "clock: in-memory store starts at 0");
+            check(!store.save(), "clock: in-memory save refused");
+            check(store.set_total_s(3600.0),
+                  "clock: in-memory set total runs");
+            check(store.total_s() == 3600.0,
+                  "clock: in-memory total set");
+            check(store.add_session_s(60.0),
+                  "clock: in-memory add session runs");
+            check(store.total_s() == 3660.0,
+                  "clock: in-memory total accumulates");
+            check(!store.add_session_s(-1.0),
+                  "clock: in-memory negative add refused");
+            check(store.total_s() == 3660.0,
+                  "clock: refused add leaves the total alone");
+            check(!store.set_total_s(
+                      std::numeric_limits<double>::quiet_NaN()),
+                  "clock: in-memory set total NaN refused");
+            check(store.total_s() == 3660.0,
+                  "clock: refused set leaves the total alone");
+        }
+
+        // Missing file starts at 0; saving writes one line;
+        // a reload reads it back bit for bit.
+        {
+            PlayTimeStore store(play_file);
+            check(store.total_s() == 0.0,
+                  "clock: missing file starts at 0");
+            check(store.file_path() == play_file,
+                  "clock: file path kept");
+            check(store.save(), "clock: save of 0 succeeds");
+            check(std::filesystem::exists(play_file),
+                  "clock: save creates the file");
+            check(store.set_total_s(12345.678901234567),
+                  "clock: set total with fractions runs");
+            std::ifstream in(play_file);
+            std::vector<std::string> lines;
+            std::string line;
+            while (std::getline(in, line)) lines.push_back(line);
+            check(lines.size() == 1, "clock: file holds one line");
+            if (lines.size() == 1) {
+                check(lines[0].rfind("total_s=", 0) == 0,
+                      "clock: line is the total");
+                std::size_t used = 0;
+                check(std::stod(lines[0].substr(
+                          std::string("total_s=").size()), &used) ==
+                          12345.678901234567,
+                      "clock: total line parses back exactly");
+            }
+        }
+        {
+            PlayTimeStore reloaded(play_file);
+            check(reloaded.total_s() == 12345.678901234567,
+                  "clock: total survives reload exactly");
+        }
+
+        // Write-through: the file already holds the new total
+        // after add_session_s, before any explicit save().
+        {
+            PlayTimeStore store(play_file);
+            check(store.add_session_s(60.0),
+                  "clock: add session writes through");
+            PlayTimeStore reloaded(play_file);
+            check(reloaded.total_s() == 12405.678901234567,
+                  "clock: added session survives reload");
+        }
+
+        // Malformed lines are ignored; a bad value leaves the
+        // stored total alone; a later valid line wins.
+        {
+            const std::string junk_file =
+                (clock_tmp / "junk.txt").string();
+            {
+                std::ofstream out(junk_file, std::ios::trunc);
+                out << "garbage\n";
+                out << "=5\n";
+                out << "total_s=junk\n";
+                out << "total_s=90\n";
+                out << "total_s=1.5junk\n";
+                out << "unknown=42\n";
+                out << "total_s=180\n";
+            }
+            PlayTimeStore store(junk_file);
+            check(store.total_s() == 180.0,
+                  "clock: later valid line wins over junk");
+        }
+        {
+            const std::string neg_file =
+                (clock_tmp / "negative.txt").string();
+            {
+                std::ofstream out(neg_file, std::ios::trunc);
+                out << "total_s=90\n";
+                out << "total_s=-5\n";
+            }
+            PlayTimeStore store(neg_file);
+            check(store.total_s() == 90.0,
+                  "clock: negative line leaves the total alone");
+        }
+        {
+            const std::string bad_file =
+                (clock_tmp / "badonly.txt").string();
+            {
+                std::ofstream out(bad_file, std::ios::trunc);
+                out << "total_s=-10\n";
+            }
+            PlayTimeStore store(bad_file);
+            check(store.total_s() == 0.0,
+                  "clock: negative-only file starts at 0");
+        }
+
+        // End to end: a finished session's elapsed joins the
+        // persisted total, and the next launch's clock picks
+        // it up.
+        {
+            SessionClock clock;
+            PlayTimeStore store(play_file);
+            check(store.set_total_s(3600.0),
+                  "clock: e2e set total runs");
+            check(clock.set_total_play_s(store.total_s()),
+                  "clock: e2e clock takes the stored total");
+            check(clock.start(100.0), "clock: e2e start runs");
+            check(clock.stop(200.0), "clock: e2e stop runs");
+            check(store.add_session_s(clock.last_session_s()),
+                  "clock: e2e session added to the store");
+            check(store.total_s() == 3700.0,
+                  "clock: e2e total 3700 s after the session");
+            PlayTimeStore relaunched(play_file);
+            SessionClock next_clock;
+            check(next_clock.set_total_play_s(relaunched.total_s()),
+                  "clock: e2e next clock takes the total");
+            check(near(next_clock.total_play_s(0.0), 3700.0),
+                  "clock: e2e next clock reads 3700 s");
+            check(next_clock.status_line(0.0) ==
+                      "in-world 0:00:00, total 1:01:40",
+                  "clock: e2e next clock status line");
+        }
+
+        std::filesystem::remove_all(clock_tmp);
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

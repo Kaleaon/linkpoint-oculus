@@ -63,6 +63,7 @@ add_library(lpoculus_core STATIC
     src/xr_friends_panel.cpp
     src/xr_teleport_history.cpp
     src/xr_region_panel.cpp
+    src/xr_session_clock.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
     src/base_bridge.cpp
@@ -238,7 +239,11 @@ endif()
 # the M7.1 pattern, position and facing read live from the
 # rig — no OpenXR calls, no rendering, no grid traffic; the
 # region / parcel data itself waits on an lp_* surface in
-# linkpoint-base).
+# linkpoint-base), and the M8 session clock / play-time
+# (elapsed in-world time this session and total play-time,
+# H:MM:SS formatting, a mirror-window line and in-VR readout
+# lines, the persisted total in play_time.txt — no OpenXR
+# calls, no rendering, no grid traffic).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)
