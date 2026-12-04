@@ -65,10 +65,14 @@ tools/
 
 ## Still M1, not yet done
 
-- Worker-thread login wiring in the mirror window (the button
-  currently reports not-linked status; the call shape is proven by
-  the harness against `BaseBridge`).
+- Worker-thread login wiring LANDED Dec 3, 2026 — see
+  docs/M1-LOGIN-WIRING.md (controller + mirror button + `WM_APP+1`
+  hop, harness 74 checks / 0 failures against a mock base). The
+  Win32 message-pump half and the first run against a real DLL
+  remain UNVERIFIED-ON-WINDOWS.
 - Copying `linkpoint_base.dll` beside the exe is wired in CMake when
   `LINKPOINT_BASE_DIR` is set; the DLL itself comes from the base
   mingwX64 build.
+- Diagnostics wiring per the family spec (log buffer + redacted
+  queued reports).
 - Filament stereo rendering is M2.

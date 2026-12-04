@@ -51,7 +51,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     lpoculus::XrSession session;
     const lpoculus::ProbeResult probe = lpoculus::probe_openxr_runtime();
     session.probe_runtime(probe);
-    return lpoculus::run_mirror_window(probe_summary(probe, session),
+    return lpoculus::run_mirror_window(base, probe_summary(probe, session),
                                        base_summary(base));
 }
 #else

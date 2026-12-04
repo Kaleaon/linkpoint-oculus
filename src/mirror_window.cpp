@@ -1,11 +1,20 @@
 // mirror_window.cpp — plain Win32 mirror window (M1 skeleton).
 // UNVERIFIED-ON-WINDOWS: written against the Win32 documentation on
-// a Linux VM; it has not been compiled with MSVC yet.
+// a Linux VM; it has not been compiled with MSVC yet. The login
+// wiring below (LoginController + WM_APP+1) is the same shape the
+// Linux harness proves against the mock base library — only the
+// Win32 message-pump half is unverified.
 #if defined(_WIN32)
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <iterator>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/mirror_window.h"
 
 namespace lpoculus {
@@ -17,9 +26,21 @@ constexpr int kIdGrid = 103;
 constexpr int kIdLogin = 104;
 constexpr int kIdProbe = 105;
 
+// Posted by the LoginController callback (worker thread) when a
+// login finishes; lparam owns a heap LoginOutcome, freed by the
+// window proc. PostMessage is the only thing the callback does —
+// it never touches a HWND itself.
+constexpr UINT kMsgLoginDone = WM_APP + 1;
+
 std::string g_probe_summary;
 std::string g_base_summary;
+HWND g_hwnd = nullptr;
 HWND g_status = nullptr;
+HWND g_username = nullptr;
+HWND g_password = nullptr;
+HWND g_grid = nullptr;
+HWND g_login_button = nullptr;
+LoginController* g_login = nullptr;  // owned by run_mirror_window
 
 std::wstring widen(const std::string& s) {
     if (s.empty()) return L"";
@@ -31,8 +52,35 @@ std::wstring widen(const std::string& s) {
     return out;
 }
 
+std::string narrow(const std::wstring& s) {
+    if (s.empty()) return "";
+    const int n = WideCharToMultiByte(CP_UTF8, 0, s.data(),
+                                      static_cast<int>(s.size()), nullptr, 0,
+                                      nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()),
+                        out.data(), n, nullptr, nullptr);
+    return out;
+}
+
+std::string control_text(HWND control) {
+    const int n = GetWindowTextLengthW(control);
+    if (n <= 0) return "";
+    std::wstring buf(static_cast<std::size_t>(n) + 1, L'\0');
+    GetWindowTextW(control, buf.data(), n + 1);
+    buf.resize(static_cast<std::size_t>(n));
+    return narrow(buf);
+}
+
 void set_status(const std::string& text) {
     if (g_status) SetWindowTextW(g_status, widen(text).c_str());
+}
+
+void set_login_enabled(bool enabled) {
+    if (g_login_button) EnableWindow(g_login_button, enabled ? TRUE : FALSE);
+    if (g_username) EnableWindow(g_username, enabled ? TRUE : FALSE);
+    if (g_password) EnableWindow(g_password, enabled ? TRUE : FALSE);
+    if (g_grid) EnableWindow(g_grid, enabled ? TRUE : FALSE);
 }
 
 HWND add_control(HWND parent, const wchar_t* cls, const wchar_t* text,
@@ -43,28 +91,114 @@ HWND add_control(HWND parent, const wchar_t* cls, const wchar_t* text,
                            GetModuleHandleW(nullptr), nullptr);
 }
 
+void on_login_clicked() {
+    if (!g_login) {
+        set_status("Login wiring: no login controller in this build.");
+        return;
+    }
+    const std::string username = control_text(g_username);
+    const std::string password = control_text(g_password);
+    if (username.empty() || password.empty()) {
+        set_status("Type a username and password first.");
+        return;
+    }
+    // Grid keys match the order the combo box is filled in WM_CREATE.
+    static const char* kGridKeys[] = {kGridAgni, kGridAditi, kGridOsgrid,
+                                      kGridKitely, kGridLocal};
+    const LRESULT sel = SendMessageW(g_grid, CB_GETCURSEL, 0, 0);
+    const char* grid_key =
+        (sel >= 0 && sel < static_cast<LRESULT>(std::size(kGridKeys)))
+            ? kGridKeys[sel]
+            : kGridAgni;
+    const std::string grid_url =
+        std::string(grid_key) == kGridLocal ? "http://127.0.0.1:9000/" : "";
+
+    LpLoginRequest req{};
+    req.grid_key = grid_key;
+    req.grid_login_url = grid_url.empty() ? nullptr : grid_url.c_str();
+    req.username = username.c_str();
+    req.password = password.c_str();
+    req.start = "last";
+    req.mfa_token = "";
+    req.mfa_hash = "";
+    req.device_id = "linkpoint-oculus";
+    req.platform = "Windows";
+    req.platform_version = "10";
+    req.viewer_version = "0.1.0";
+    // 0 until the user accepts this grid's ToS / reads its critical
+    // message in-app — the controller never sets these itself, and
+    // the base reports the refusal honestly if it needs them.
+    req.tos_accepted = 0;
+    req.critical_read = 0;
+
+    // start() copies every string, so these locals may die here.
+    const bool started = g_login->start(
+        req, [](const LoginOutcome& outcome) {
+            // Worker thread: hand the outcome to the UI thread.
+            auto* owned = new LoginOutcome(outcome);
+            PostMessageW(g_hwnd, kMsgLoginDone, 0,
+                         reinterpret_cast<LPARAM>(owned));
+        });
+    if (!started) {
+        if (g_login->state() == LoginController::State::kNotLinked) {
+            set_status("Login unavailable: linkpoint-base DLL is not "
+                       "linked — copy linkpoint_base.dll beside the exe.");
+        } else {
+            set_status("A login is already running.");
+        }
+        return;
+    }
+    set_login_enabled(false);
+    set_status("Logging in as " + username + " — please wait…");
+}
+
+void on_login_done(LoginOutcome* outcome) {
+    std::unique_ptr<LoginOutcome> owned(outcome);
+    set_login_enabled(true);
+    if (!owned) {
+        set_status("Login finished with no result — see the log.");
+        return;
+    }
+    if (owned->status == BaseBridge::Status::kOk) {
+        set_status("Logged in as " + std::string(owned->result.first_name) +
+                   " " + owned->result.last_name + " — region " +
+                   std::to_string(owned->result.region_x) + "," +
+                   std::to_string(owned->result.region_y) +
+                   " — VR session starts in M2.");
+    } else {
+        set_status("Login failed: " + owned->error + " (" +
+                   owned->error_code +
+                   ") — check the username, password, and grid.");
+    }
+}
+
 LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     switch (msg) {
         case WM_CREATE: {
+            g_hwnd = hwnd;
             add_control(hwnd, L"STATIC", L"Linkpoint — Oculus Rift viewer (M1)",
                         0, 16, 12, 460, 20, 0);
             add_control(hwnd, L"STATIC", L"Username:", 0, 16, 48, 80, 20, 0);
-            add_control(hwnd, L"EDIT", L"", WS_BORDER | ES_AUTOHIDESEL, 100, 46,
-                        260, 22, kIdUsername);
+            g_username = add_control(hwnd, L"EDIT", L"",
+                                     WS_BORDER | ES_AUTOHIDESEL, 100, 46,
+                                     260, 22, kIdUsername);
             add_control(hwnd, L"STATIC", L"Password:", 0, 76, 80, 20, 0);
-            add_control(hwnd, L"EDIT", L"", WS_BORDER | ES_PASSWORD, 100, 74,
-                        260, 22, kIdPassword);
+            g_password = add_control(hwnd, L"EDIT", L"",
+                                     WS_BORDER | ES_PASSWORD, 100, 74,
+                                     260, 22, kIdPassword);
             add_control(hwnd, L"STATIC", L"Grid:", 0, 104, 80, 20, 0);
-            HWND grid = add_control(hwnd, L"COMBOBOX", L"",
-                                    CBS_DROPDOWNLIST | WS_VSCROLL, 100, 102, 260,
-                                    120, kIdGrid);
+            g_grid = add_control(hwnd, L"COMBOBOX", L"",
+                                 CBS_DROPDOWNLIST | WS_VSCROLL, 100, 102, 260,
+                                 120, kIdGrid);
             const wchar_t* grids[] = {L"Second Life (agni)", L"SL Beta (aditi)",
                                       L"OSgrid", L"Kitely", L"Local OpenSim"};
             for (const wchar_t* g : grids)
-                SendMessageW(grid, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(g));
-            SendMessageW(grid, CB_SETCURSEL, 0, 0);
-            add_control(hwnd, L"BUTTON", L"Log in (via linkpoint-base)", 0, 100,
-                        134, 260, 28, kIdLogin);
+                SendMessageW(g_grid, CB_ADDSTRING, 0,
+                             reinterpret_cast<LPARAM>(g));
+            SendMessageW(g_grid, CB_SETCURSEL, 0, 0);
+            g_login_button =
+                add_control(hwnd, L"BUTTON", L"Log in (via linkpoint-base)", 0,
+                            100, 134, 260, 28, kIdLogin);
             add_control(hwnd, L"BUTTON", L"Re-check headset", 0, 372, 134, 140,
                         28, kIdProbe);
             g_status = add_control(hwnd, L"STATIC",
@@ -75,11 +209,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
         }
         case WM_COMMAND:
             if (LOWORD(wparam) == kIdLogin) {
-                // M1: the login call shape is proven by the harness
-                // (tools/probe_harness.cpp) against BaseBridge; the
-                // worker-thread wiring lands with the base DLL.
-                set_status("Login wiring: linkpoint-base DLL not linked in "
-                           "this build — see docs/M1-SKELETON.md");
+                on_login_clicked();
                 return 0;
             }
             if (LOWORD(wparam) == kIdProbe) {
@@ -87,7 +217,11 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                 return 0;
             }
             break;
+        case kMsgLoginDone:
+            on_login_done(reinterpret_cast<LoginOutcome*>(lparam));
+            return 0;
         case WM_DESTROY:
+            if (g_login) g_login->cancel();  // wait out any in-flight login
             PostQuitMessage(0);
             return 0;
         default:
@@ -98,10 +232,12 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
 
 }  // namespace
 
-int run_mirror_window(const std::string& probe_summary,
+int run_mirror_window(BaseBridge& base, const std::string& probe_summary,
                       const std::string& base_summary) {
     g_probe_summary = probe_summary;
     g_base_summary = base_summary;
+    LoginController login(base);
+    g_login = &login;
     WNDCLASSW wc = {};
     wc.lpfnWndProc = window_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
@@ -120,6 +256,7 @@ int run_mirror_window(const std::string& probe_summary,
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    g_login = nullptr;
     return static_cast<int>(msg.wParam);
 }
 

@@ -5,7 +5,7 @@
 - [x] Repo founded: `Kaleaon/linkpoint-oculus` (public), founding README + these docs.
 - [x] Localhost port assigned for this work in the family port registry (18779, Dec 3, 2026) — no ephemeral ports, ever.
 - [x] Shell skeleton (Dec 3, 2026): Win32 mirror window + OpenXR probe (runtime + headset/system name on SDK builds; honest no-runtime stub otherwise), flat fallback when absent — see docs/M1-SKELETON.md. Probe harness: 46 checks, 0 failures on Linux. Win32/OpenXR paths UNVERIFIED-ON-WINDOWS.
-- [ ] Base bridge: the dynamic bridge is written and harness-proven (`src/base_bridge.cpp`, resolves `lp_login`/`lp_logout`/`lp_base_version` from the mingwX64 DLL at runtime; `kNotLinked` when absent). Remaining: worker-thread login wiring in the mirror window against a real DLL.
+- [x] Base bridge: the dynamic bridge is written and harness-proven (`src/base_bridge.cpp`, resolves `lp_login`/`lp_logout`/`lp_base_version` from the mingwX64 DLL at runtime; `kNotLinked` when absent). Worker-thread login wiring landed Dec 3, 2026 (`src/login_controller.cpp` + mirror-window button wiring, `WM_APP+1` outcome hop; harness 74 checks, 0 failures against a mock base) — see docs/M1-LOGIN-WIRING.md. Remaining: first run against a real DLL (Windows, hardware-gated) and ToS/critical-message acceptance UI (wiring passes 0 until the user accepts in-app).
 - [ ] Diagnostics wiring per the family spec (log buffer + redacted queued reports).
 
 ## Explicitly NOT in M1

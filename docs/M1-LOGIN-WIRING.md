@@ -1,0 +1,79 @@
+# M1 worker-thread login wiring — landed Dec 3, 2026
+
+The Log in button in the mirror window now really logs in (or
+reports honestly why it cannot), without ever blocking the UI
+thread on a grid round-trip.
+
+## What landed
+
+- `include/linkpoint_oculus/login_controller.h` /
+  `src/login_controller.cpp` — `LoginController`, platform-independent:
+  - `start(request, callback)` copies every credential string into
+    owned storage, runs the blocking `BaseBridge::login` on a
+    `std::thread`, and invokes the callback on that worker thread
+    with a `LoginOutcome` (bridge status + `LpLoginResult` + error /
+    error code).
+  - A second `start()` while running is refused; `start()` is also
+    refused (state `kNotLinked`, no callback) when the base library
+    is not loaded — the mirror shows "DLL not linked" instead of a
+    fake login.
+  - `cancel()` marks the run cancelled and joins the worker
+    (`lp_login` itself cannot be interrupted, so this waits for the
+    grid to answer or time out). A cancelled run delivers **no**
+    callback — the caller that cancelled already knows.
+  - The password copy is zeroed as soon as the blocking call
+    returns, before the callback runs. `tos_accepted` /
+    `critical_read` are copied verbatim, never set by the
+    controller — only real in-app user action may set them.
+  - The callback must never call back into the controller
+    (`start`/`cancel`/`join` from inside it deadlocks on the worker
+    join); a Win32 caller must `PostMessage`, never touch HWNDs.
+- `src/mirror_window.cpp` / `include/linkpoint_oculus/mirror_window.h`
+  — the Log in button reads the username / password / grid controls,
+  builds the `LpLoginRequest`, and starts the controller. While a
+  login runs the controls are disabled and the status reads
+  "Logging in…". The callback heap-allocates the outcome and posts
+  `WM_APP+1`; the window proc frees it, re-enables the controls,
+  and shows either "Logged in as … — region x,y" or the base's
+  error + code. Window close cancels any in-flight login first.
+  `run_mirror_window` now takes the `BaseBridge&`; `src/main.cpp`
+  (Windows branch) passes the bridge it loaded at startup.
+- `tools/mock_base.cpp` — a fake linkpoint-base (`libmock_base.so`,
+  harness only, never shipped) answering `lp_login` from the request
+  alone: `slow-user` sleeps 300 ms then succeeds, password
+  `wrong-password` fails with code `auth`, anything else succeeds
+  with a fixed plausible result (local OpenSim 127.0.0.1:9000).
+- `tools/probe_harness.cpp` — 28 new checks (74 total): async
+  success on the worker thread with the result filled in, auth
+  failure with code, slow-login string-lifetime proof (request
+  strings die before the worker finishes), double-start refusal,
+  cancel suppression of the callback, clean reuse after a finished
+  run, and the not-linked refusal.
+
+## Verification (Dec 3, 2026, Linux development VM)
+
+- Direct `g++ -std=c++17 -Wall -Wextra` (no warnings) + CMake
+  build: **probe_harness 74 checks, 0 failures** (46 pre-existing
+  + 28 new); the same binary without a mock path still reports
+  46/0. `ctest` passes. The console entry still prints the honest
+  no-runtime / not-linked lines.
+- **UNVERIFIED-ON-WINDOWS:** the Win32 half — the button handler,
+  the `WM_APP+1` hop, control enable/disable — has never been
+  compiled with MSVC or run against a real DLL. This VM has no
+  MSVC, no Windows SDK, no OpenXR SDK, and no Rift. The controller
+  and the harness prove the logic; the message-pump wiring is
+  written carefully against the Win32 docs and labelled here.
+- **UNVERIFIED-AGAINST-REAL-DLL:** the mock is not the base. The
+  first run against a real `linkpoint_base.dll` (from the base
+  mingwX64 build) is still owed, on Windows.
+
+## Still M1, not yet done
+
+- First Windows build + first run against a real DLL (Joe /
+  hardware-gated — the CMake `LINKPOINT_BASE_DIR` copy step is
+  already wired for when the DLL exists).
+- ToS / critical-message acceptance UI: the wiring passes 0 for
+  both until the user accepts in-app; the base's refusal, if any,
+  is surfaced verbatim in the status line.
+- Diagnostics wiring per the family spec (log buffer + redacted
+  queued reports) — next M1 item in docs/SCOPE.md.

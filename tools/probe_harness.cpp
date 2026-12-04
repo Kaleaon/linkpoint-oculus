@@ -11,14 +11,21 @@
 //     assembled in the exact ABI shape.
 // This is a LINK / LOGIC CHECK ONLY: no login is performed, no
 // OpenXR call runs, no socket is opened.
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <thread>
 
 #include "linkpoint_oculus/base_bridge.h"
+#include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_session.h"
+
+using namespace lpoculus;
 
 namespace {
 int g_checks = 0;
@@ -37,9 +44,51 @@ bool near3(const double v[3], double x, double y, double z) {
     return near(v[0], x) && near(v[1], y) && near(v[2], z);
 }
 
+// Waits for a LoginController callback; records whether it fired,
+// what it carried, and which thread it ran on.
+struct CallbackWaiter {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool fired = false;
+    LoginOutcome outcome;
+    std::thread::id thread_id;
+
+    void operator()(const LoginOutcome& o) {
+        std::lock_guard<std::mutex> lock(mutex);
+        fired = true;
+        outcome = o;
+        thread_id = std::this_thread::get_id();
+        cv.notify_all();
+    }
+
+    bool wait(int ms) {
+        std::unique_lock<std::mutex> lock(mutex);
+        return cv.wait_for(lock, std::chrono::milliseconds(ms),
+                           [this] { return fired; });
+    }
+};
+
+LpLoginRequest mock_request(const char* username, const char* password) {
+    LpLoginRequest req{};
+    req.grid_key = kGridLocal;
+    req.grid_login_url = "http://127.0.0.1:9000/";
+    req.username = username;
+    req.password = password;
+    req.start = "last";
+    req.mfa_token = "";
+    req.mfa_hash = "";
+    req.device_id = "probe-harness";
+    req.platform = "Windows";
+    req.platform_version = "10";
+    req.viewer_version = "0.1.0";
+    req.tos_accepted = 0;
+    req.critical_read = 0;
+    return req;
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     using namespace lpoculus;
 
     // --- T1: identity pose splits the eyes along +Y ----------------
@@ -171,6 +220,117 @@ int main() {
               "login without DLL is kNotLinked, not a fake success");
         base.logout();  // must be a safe no-op
         check(true, "logout without DLL is a no-op");
+    }
+
+    // --- Login controller against the mock base library -------------
+    // tools/mock_base.cpp answers without a grid or a network; the
+    // harness binary takes its path as argv[1] (CMake passes it).
+    // Without it these tests are skipped, not faked.
+    if (argc < 2) {
+        std::printf("no mock base path given — login-controller tests "
+                    "skipped\n");
+    } else {
+        BaseBridge mock;
+        check(mock.load(argv[1]), "mock base library loads");
+        check(mock.base_version() == "0.1.0-mock", "mock version is 0.1.0-mock");
+        const std::thread::id main_id = std::this_thread::get_id();
+
+        // Success: outcome arrives, on the worker thread, with the
+        // mock result filled in.
+        {
+            LoginController ctl(mock);
+            CallbackWaiter waiter;
+            check(ctl.start(mock_request("Test User", "not-a-real-password"),
+                            std::ref(waiter)),
+                  "login start accepted");
+            check(ctl.state() == LoginController::State::kRunning,
+                  "login state is running");
+            check(waiter.wait(5000), "success callback fired");
+            check(waiter.outcome.status == BaseBridge::Status::kOk,
+                  "success outcome is kOk");
+            check(std::strcmp(waiter.outcome.result.first_name, "Test") == 0,
+                  "success result carries first_name");
+            check(waiter.outcome.result.sim_port == 9000,
+                  "success result carries sim_port 9000");
+            check(waiter.thread_id != main_id,
+                  "callback ran on the worker thread, not main");
+            check(ctl.state() == LoginController::State::kSucceeded,
+                  "state is succeeded after kOk");
+            ctl.join();
+        }
+        // Failure: bad password comes back as kFailed with the
+        // mock's error code.
+        {
+            LoginController ctl(mock);
+            CallbackWaiter waiter;
+            check(ctl.start(mock_request("Test User", "wrong-password"),
+                            std::ref(waiter)),
+                  "failing login start accepted");
+            check(waiter.wait(5000), "failure callback fired");
+            check(waiter.outcome.status == BaseBridge::Status::kFailed,
+                  "failure outcome is kFailed");
+            check(waiter.outcome.error_code == "auth",
+                  "failure error_code is auth");
+            check(ctl.state() == LoginController::State::kFailed,
+                  "state is failed after kFailed");
+            ctl.join();
+        }
+        // Slow login: the request strings live in a scope that dies
+        // before the worker finishes (start must have copied them);
+        // a second start is refused while running; cancel() waits
+        // for the worker and suppresses the callback.
+        {
+            LoginController ctl(mock);
+            CallbackWaiter waiter;
+            {
+                const std::string user = "slow-user";
+                const std::string pass = "not-a-real-password";
+                check(ctl.start(mock_request(user.c_str(), pass.c_str()),
+                                std::ref(waiter)),
+                      "slow login start accepted");
+            }  // user/pass die here; the worker must still succeed
+            check(!ctl.start(mock_request("Test User", "not-a-real-password"),
+                             std::ref(waiter)),
+                  "second start refused while running");
+            ctl.cancel();
+            check(ctl.state() == LoginController::State::kCancelled,
+                  "state is cancelled after cancel()");
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            check(!waiter.fired,
+                  "cancelled run delivers no callback");
+        }
+        // A controller reuses cleanly after a finished run.
+        {
+            LoginController ctl(mock);
+            CallbackWaiter waiter;
+            check(ctl.start(mock_request("Test User", "wrong-password"),
+                            std::ref(waiter)),
+                  "reuse: first start accepted");
+            check(waiter.wait(5000), "reuse: first callback fired");
+            CallbackWaiter waiter2;
+            check(ctl.start(mock_request("Test User", "not-a-real-password"),
+                            std::ref(waiter2)),
+                  "reuse: second start accepted after finish");
+            check(waiter2.wait(5000), "reuse: second callback fired");
+            check(waiter2.outcome.status == BaseBridge::Status::kOk,
+                  "reuse: second run succeeds");
+            check(ctl.state() == LoginController::State::kSucceeded,
+                  "reuse: state is succeeded");
+            ctl.join();
+        }
+        // Not linked: start is refused, no callback, honest state.
+        {
+            BaseBridge unloaded;
+            LoginController ctl(unloaded);
+            CallbackWaiter waiter;
+            check(!ctl.start(mock_request("Test User", "not-a-real-password"),
+                            std::ref(waiter)),
+                  "start refused when base is not linked");
+            check(ctl.state() == LoginController::State::kNotLinked,
+                  "state is not-linked");
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            check(!waiter.fired, "not-linked run fires no callback");
+        }
     }
 
     std::printf("probe_harness: %d checks, %d failures\n", g_checks, g_failures);

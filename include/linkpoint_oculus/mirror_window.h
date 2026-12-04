@@ -12,13 +12,18 @@
 
 #include <string>
 
+#include "linkpoint_oculus/base_bridge.h"
+
 namespace lpoculus {
 
-// Runs the mirror window message loop. `probe_summary` and
-// `base_summary` are shown in the status area at startup (e.g.
-// "No XR runtime found on this device", "linkpoint-base: not
-// linked"). Returns the process exit code.
-int run_mirror_window(const std::string& probe_summary,
+// Runs the mirror window message loop. `base` is the (possibly
+// unloaded) linkpoint-base bridge: the Log in button drives it
+// through a LoginController on a worker thread, so the UI never
+// blocks on a grid login. `probe_summary` and `base_summary` are
+// shown in the status area at startup (e.g. "No XR runtime found
+// on this device", "linkpoint-base: not linked"). Returns the
+// process exit code.
+int run_mirror_window(BaseBridge& base, const std::string& probe_summary,
                       const std::string& base_summary);
 
 }  // namespace lpoculus

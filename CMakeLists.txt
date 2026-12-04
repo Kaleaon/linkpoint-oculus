@@ -34,7 +34,8 @@ set(LINKPOINT_BASE_DIR "" CACHE PATH
 add_library(lpoculus_core STATIC
     src/xr_probe.cpp
     src/xr_session.cpp
-    src/base_bridge.cpp)
+    src/base_bridge.cpp
+    src/login_controller.cpp)
 target_include_directories(lpoculus_core PUBLIC include)
 if(LPOCULUS_HAVE_OPENXR)
     target_compile_definitions(lpoculus_core PUBLIC LINKPOINT_OCULUS_HAVE_OPENXR)
@@ -74,11 +75,23 @@ endif()
 
 # --- M1 probe harness -------------------------------------------------------
 # Platform-independent logic/link check: XR math vs the base seam's
-# test vectors, the session graph, probe honesty, bridge honesty.
-# No headset, no SDK, no network, no sockets.
+# test vectors, the session graph, probe honesty, bridge honesty,
+# and the worker-thread login controller (against the mock base
+# library below — no grid, no network, no sockets).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)
 
 enable_testing()
-add_test(NAME probe_harness COMMAND probe_harness)
+if(NOT WIN32)
+    # Fake linkpoint-base for the harness: answers lp_login from the
+    # request alone (success / auth failure / 300 ms slow login).
+    # Never shipped; the real DLL comes from linkpoint-base mingwX64.
+    add_library(mock_base SHARED tools/mock_base.cpp)
+    target_include_directories(mock_base PRIVATE include)
+    set_target_properties(mock_base PROPERTIES OUTPUT_NAME "mock_base")
+    add_test(NAME probe_harness
+             COMMAND probe_harness $<TARGET_FILE:mock_base>)
+else()
+    add_test(NAME probe_harness COMMAND probe_harness)
+endif()
