@@ -448,9 +448,17 @@ still drives by hand. Full queue in docs/M16-APP.md.
   retention drop the way it did on the cap — harness
   8880 checks, 0 failures (40 new) — see
   docs/M16-CHAT-LOG-PRUNE.md).
-- [ ] M16.6 roster staleness prune owned by the app
-  (`tick()` prunes the wired roster once per frame;
-  the fill rule is the item's own landing decision).
+- [x] M16.6 roster staleness prune owned by the app
+  (Dec 5, 2026 — `tick()` prunes the wired roster
+  once per frame; the fill rule is the item's own
+  landing decision — it fills from the first wired
+  panel that holds one, in `VrAppPanels` order:
+  friends, then mute, then the scope selector, then
+  the avatar details panel, trailing argument wins;
+  the meter's roster never fills (const) — harness
+  8952 checks, 0 failures (72 new) — see
+  docs/M16-ROSTER-PRUNE.md). **The M16 queue is now
+  complete.**
 
 ## Explicitly NOT in M1
 

@@ -516,6 +516,31 @@ bool VrApp::tick(double now_s, bool had_input) {
     // notifier never saw, the way a cap drop does.
     if (notifier_ != nullptr && notifier_->log() != nullptr)
         (void)notifier_->log()->prune(now_s);
+    // M16.6: prune the wired M4 roster once per frame,
+    // so a stale avatar leaves the roster — and the
+    // radar, the friends panel, the voice meter, and the
+    // name tags that read it — on a frame instead of
+    // waiting for the frame loop to remember it by hand.
+    // A refused prune never fails a frame — the roster
+    // keeps its records and the prune surfaces when the
+    // app clock catches up; the only refusal is a bad
+    // config, which the constructor already rejects, so
+    // the branch is defensive, and a roster driven past
+    // the app clock by hand simply reads as not stale
+    // (a negative age never exceeds stale_after_s). The
+    // prune is harmless when the frame loop also prunes
+    // it — a second prune at the same time drops
+    // nothing. The prune's own events (kSpeakingStopped
+    // + kAvatarLeft per dropped avatar) stay on the
+    // roster: the app forwards nothing — it owns no
+    // avatar-arrival / left event kind — and the leg
+    // reads roster->events() after tick(), the way it
+    // reads the gate's events, before the next tick's
+    // prune clears them. The prune clears the roster's
+    // events first (the roster's own contract), so a
+    // presence feed the frame loop drove between ticks
+    // is replaced by this frame's prune events.
+    if (roster_ != nullptr) (void)roster_->prune_stale(now_s);
     // M14.6: advance the wired gesture player once per
     // frame, so a one-shot gesture finishes on a frame
     // and the finish is forwarded as the app's own event.

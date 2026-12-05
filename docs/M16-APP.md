@@ -89,23 +89,34 @@ waits on linkpoint-base.
   A refused prune never fails a frame. See
   docs/M16-CHAT-LOG-PRUNE.md. Harness 8880 checks, 0
   failures (40 new).
-- [ ] **M16.6 roster staleness prune owned by the
-  app**: `tick()` prunes the wired M4 roster once per
-  frame (`prune_stale`), so a stale avatar leaves the
-  roster — and the radar, the friends panel, the
-  voice meter, and the name tags that read it — on a
-  frame instead of waiting for the frame loop to
-  remember it by hand. The radar doc already names
-  this as the app's job. The app takes an optional
-  trailing `SocialRoster*` — the roster is a readout
-  view, not a panel, so it is not in `VrAppPanels`
-  and there is no fill rule yet; whether it fills from
-  the first wired panel that holds one is the item's
-  own landing decision, the way M15.2's queue text
-  named a bare `NameTagOptions*` and the landing
-  corrected it to the store. A refused prune never
-  fails a frame. Pure shell lifecycle on a subsystem
-  that already exists.
+- [x] **M16.6 roster staleness prune owned by the
+  app** (Dec 5, 2026): `tick()` prunes the wired M4
+  roster once per frame (`prune_stale`), so a stale
+  avatar leaves the roster — and the radar, the
+  friends panel, the voice meter, and the name tags
+  that read it — on a frame instead of waiting for
+  the frame loop to remember it by hand. The radar
+  doc already names this as the app's job. The app
+  takes an optional trailing `SocialRoster*` — the
+  roster is a readout view, not a panel, so it is not
+  in `VrAppPanels` and there is no fill rule yet;
+  whether it fills from the first wired panel that
+  holds one is the item's own landing decision, the
+  way M15.2's queue text named a bare
+  `NameTagOptions*` and the landing corrected it to
+  the store. The landing decision: it fills, in
+  `VrAppPanels` order — friends, then mute, then the
+  scope selector, then the avatar details panel, with
+  the trailing argument winning over every panel; a
+  panel with a null roster fills nothing. The meter's
+  roster never fills (it is `const`), and neither
+  does the radar's, the resumer's, or the status's:
+  none of them is a panel the app registers. A
+  refused prune never fails a frame. Pure shell
+  lifecycle on a subsystem that already exists. See
+  docs/M16-ROSTER-PRUNE.md. Harness 8952 checks, 0
+  failures (72 new). **The M16 queue is now
+  complete.**
 
 ## Not in M16
 

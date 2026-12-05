@@ -109,6 +109,23 @@
 //     ran first, so a line pruned on this frame was already
 //     drained — the missed-messages latch only fires for a
 //     line the notifier never saw, the way a cap drop does.
+//     A tick also prunes the wired M4 roster (M16.6 — one
+//     prune_stale() per successful tick, after the session
+//     check, so a stale avatar leaves the roster — and
+//     the radar, the friends panel, the voice meter, and
+//     the name tags that read it — on a frame instead of
+//     waiting for the frame loop to remember it by hand);
+//     a refused prune never fails a frame, the way a
+//     refused notifier poll never does — the roster keeps
+//     its records and the prune surfaces when the app
+//     clock catches up. The prune's own events stay on
+//     the roster: the app forwards nothing — it owns no
+//     avatar-arrival / left event kind — and the leg
+//     reads roster->events() after tick(), the way it
+//     reads the gate's events, before the next tick's
+//     prune clears them. A second prune at the same time
+//     drops nothing, so the call is harmless when the
+//     frame loop also prunes the roster.
 //   * status_block(now) — the mirror window's block, read
 //     live from the wired MirrorStatus (M7.3 + the M11.6
 //     voice line); "" when no status is wired. A live
@@ -486,7 +503,8 @@
 // typing indicator, the name-tag options store, the
 // canned phrases panel, the mute panel, the voice
 // level meter, the diagnostics prefs, the diagnostics
-// reporter, and the mic state store are
+// reporter, the mic state store, and the social roster
+// are
 // optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
@@ -506,7 +524,9 @@
 // itself, if the caller drives it by hand, still works, no
 // mute panel means the unmute calls refuse and the session
 // runs without the app driving the mute list — the panel
-// itself, if the caller drives it by hand, still works).
+// itself, if the caller drives it by hand, still works, no
+// roster means no per-frame staleness prune and the session
+// runs with the roster the frame loop prunes by hand).
 // The panels in VrAppPanels are optional the same way:
 // a null entry is never registered. When the details panel
 // is wired only through VrAppPanels (the trailing details
@@ -600,6 +620,7 @@
 #include "linkpoint_oculus/xr_session_resume.h"
 #include "linkpoint_oculus/xr_session_summary.h"
 #include "linkpoint_oculus/xr_settings_panel.h"
+#include "linkpoint_oculus/xr_social.h"
 #include "linkpoint_oculus/xr_teleport_panel.h"
 #include "linkpoint_oculus/xr_typing.h"
 #include "linkpoint_oculus/xr_voice_levels.h"
@@ -911,7 +932,25 @@ struct VrAppPanels {
 // not in VrAppPanels either: it is not a panel, and
 // there is no fill rule — the caller hands it as the
 // trailing argument, the way the prefs is handed
-// (M15.6).
+// (M15.6). A wired roster must be valid too — a roster
+// with a bad config makes an invalid app, the way a
+// wired typing indicator with a bad config does (the
+// prune would refuse every frame, so the mis-wiring
+// fails closed at construction instead of silently
+// never pruning). The roster fills from the first wired
+// panel that holds one (M16.6): the trailing argument
+// wins; otherwise the friends panel's roster, then the
+// mute panel's, then the scope selector's, then the
+// avatar details panel's — in VrAppPanels order, so the
+// caller names the roster once, in the panel, and gets
+// both the panel and the prune, the way the scope
+// selector and the gesture player fill (M14.5 / M14.6);
+// a panel with a null roster fills nothing, and the
+// search moves on. The meter's roster never fills —
+// it is const, a read-only view — and neither does the
+// radar's, the resumer's, or the status's: none of them
+// is a panel the app registers. See
+// docs/M16-ROSTER-PRUNE.md.
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -936,7 +975,8 @@ public:
           VoiceLevelMeter* meter = nullptr,
           DiagnosticsPrefs* diag_prefs = nullptr,
           DiagnosticsReporter* diag_reporter = nullptr,
-          MicStateStore* mic_store = nullptr)
+          MicStateStore* mic_store = nullptr,
+          SocialRoster* roster = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -965,6 +1005,7 @@ public:
           diag_prefs_(diag_prefs),
           diag_reporter_(diag_reporter),
           mic_store_(mic_store),
+          roster_(resolve_roster(roster, wired, scope_, details_)),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -979,7 +1020,9 @@ public:
                   valid_typing_config(typing->config())) &&
                  (phrases_ == nullptr || phrases_->is_valid()) &&
                  (mute_ == nullptr || mute_->is_valid()) &&
-                 (meter_ == nullptr || meter_->is_valid())) {}
+                 (meter_ == nullptr || meter_->is_valid()) &&
+                 (roster_ == nullptr ||
+                  valid_social_config(roster_->config()))) {}
 
     // True when the app was built on a live play-time
     // session and idle tracker. False apps refuse every
@@ -2004,6 +2047,16 @@ public:
     // mode through the app, not through this pointer. A
     // read-only call.
     MicStateStore* mic_state_store() const { return mic_store_; }
+    // The wired social roster (M16.6) — the trailing
+    // argument when one was given, otherwise the roster
+    // behind the first wired panel that holds one (the
+    // friends panel's, then the mute panel's, then the
+    // scope selector's, then the avatar details
+    // panel's); null when none is wired. The Win32 leg
+    // reads the roster's events() through this pointer
+    // after tick(), for the kAvatarLeft transitions the
+    // prune produced. A read-only call.
+    SocialRoster* roster() const { return roster_; }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -2057,6 +2110,36 @@ private:
     // >= 0, and not earlier than the last time seen.
     // Sets last_error and returns false on refusal.
     bool valid_now(double now_s) const;
+
+    // The roster the app prunes (M16.6): the trailing
+    // argument wins; otherwise the first wired panel
+    // that holds one, in VrAppPanels order — the friends
+    // panel's roster, then the mute panel's, then the
+    // scope selector's (the trailing selector when one
+    // was given, else the struct's), then the avatar
+    // details panel's (the same way) — so the caller
+    // names the roster once, in the panel, and gets both
+    // the panel and the prune. A panel with a null roster
+    // fills nothing: the search moves on. The meter's
+    // roster never fills — it is const, a read-only view
+    // — and neither does the radar's, the resumer's, or
+    // the status's: none of them is a panel the app
+    // registers.
+    static SocialRoster* resolve_roster(
+        SocialRoster* trailing, const VrAppPanels& wired,
+        ChatScopeSelector* scope, AvatarDetailsPanel* details) {
+        if (trailing != nullptr) return trailing;
+        if (wired.friends != nullptr &&
+            wired.friends->roster() != nullptr)
+            return wired.friends->roster();
+        if (wired.mute != nullptr && wired.mute->roster() != nullptr)
+            return wired.mute->roster();
+        if (scope != nullptr && scope->roster() != nullptr)
+            return scope->roster();
+        if (details != nullptr && details->roster() != nullptr)
+            return details->roster();
+        return nullptr;
+    }
 
     // Forward the idle tracker's events from the last
     // call (note_activity / update) into events_, mapping
@@ -2178,6 +2261,7 @@ private:
     DiagnosticsPrefs* diag_prefs_ = nullptr;
     DiagnosticsReporter* diag_reporter_ = nullptr;
     MicStateStore* mic_store_ = nullptr;
+    SocialRoster* roster_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;

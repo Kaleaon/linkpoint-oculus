@@ -30457,6 +30457,411 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M16.6 roster staleness prune owned by the app ------------------
+    // tick() prunes the wired M4 roster once per frame, so a
+    // stale avatar leaves the roster — and the radar, the
+    // friends panel, the voice meter, and the name tags
+    // that read it — on a frame instead of waiting for the
+    // frame loop to remember it by hand. The app takes an
+    // optional trailing SocialRoster*, and fills it from
+    // the first wired panel that holds one, in VrAppPanels
+    // order (friends, mute, scope selector, avatar
+    // details); a refused prune never fails a frame, and
+    // the prune's own events stay on the roster — the app
+    // forwards nothing.
+    {
+        auto make_presence = [](const char* id, const char* name,
+                                double x, double y, double z,
+                                double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        auto make_app = [](PlayTimeSession* session, IdleTracker* idle,
+                           SocialRoster* roster) {
+            return VrApp(session, idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         roster);
+        };
+        auto make_wired_app = [](PlayTimeSession* session,
+                                 IdleTracker* idle,
+                                 const VrAppPanels& wired,
+                                 ChatScopeSelector* scope,
+                                 AvatarDetailsPanel* details,
+                                 SocialRoster* roster) {
+            return VrApp(session, idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), nullptr, details, wired,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         scope, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         roster);
+        };
+
+        // A stale avatar leaves on a frame: it lives
+        // exactly at the 10 s window and is gone just past
+        // it, the roster carries the kAvatarLeft, and the
+        // app emits nothing of its own.
+        {
+            SocialRoster roster;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &roster);
+            check(app.is_valid(), "approsterprune: boundary app valid");
+            check(app.roster() == &roster,
+                  "approsterprune: boundary trailing roster kept");
+            check(app.start_session(100.0),
+                  "approsterprune: boundary start runs");
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 10.0, 0.0, 0.0, 0.0),
+                      101.0),
+                  "approsterprune: boundary roster posts");
+            check(app.tick(102.0, false),
+                  "approsterprune: boundary first tick runs");
+            check(roster.count() == 1,
+                  "approsterprune: avatar held after first tick");
+            check(app.tick(111.0, false),
+                  "approsterprune: tick at the window runs");
+            check(roster.count() == 1,
+                  "approsterprune: avatar lives exactly at the "
+                  "window");
+            check(app.tick(111.1, false),
+                  "approsterprune: tick past the window runs");
+            check(roster.count() == 0,
+                  "approsterprune: avatar gone past the window");
+            check(roster.events().size() == 1,
+                  "approsterprune: prune emits one roster event");
+            check(roster.events()[0].kind ==
+                      SocialEventKind::kAvatarLeft,
+                  "approsterprune: prune event is avatar-left");
+            check(roster.events()[0].agent_id == "a",
+                  "approsterprune: prune event carries the id");
+            check(app.events().empty(),
+                  "approsterprune: prune emits no app event");
+        }
+
+        // The fill: the trailing roster wins; otherwise
+        // the first wired panel that holds one, in
+        // VrAppPanels order — friends, then mute, then
+        // the scope selector, then the avatar details
+        // panel — and the trailing selector / details
+        // fill the same way the struct's do. No session
+        // is started here, so one session + idle pair
+        // serves every construction.
+        {
+            SocialRoster friends_roster, mute_roster, scope_roster,
+                details_roster, trailing_roster;
+            AvatarRig rig;
+            FriendsPanel friends(&friends_roster, &rig);
+            MutePanel mute(&mute_roster);
+            ChatScopeSelector scope(&scope_roster, &rig);
+            ChatScopeSelector trailing_scope(&scope_roster, &rig);
+            AvatarDetailsPanel details(&details_roster, &rig);
+            AvatarDetailsPanel trailing_details(&details_roster, &rig);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            {
+                VrAppPanels wired;
+                wired.friends = &friends;
+                wired.mute = &mute;
+                wired.chat_scope = &scope;
+                wired.avatar_details = &details;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr, nullptr);
+                check(app.is_valid(),
+                      "approsterprune: fill-all app valid");
+                check(app.roster() == &friends_roster,
+                      "approsterprune: friends fills first");
+            }
+            {
+                VrAppPanels wired;
+                wired.mute = &mute;
+                wired.chat_scope = &scope;
+                wired.avatar_details = &details;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr, nullptr);
+                check(app.is_valid(),
+                      "approsterprune: fill-no-friends app valid");
+                check(app.roster() == &mute_roster,
+                      "approsterprune: mute fills without friends");
+            }
+            {
+                VrAppPanels wired;
+                wired.chat_scope = &scope;
+                wired.avatar_details = &details;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr, nullptr);
+                check(app.is_valid(),
+                      "approsterprune: fill-scope app valid");
+                check(app.roster() == &scope_roster,
+                      "approsterprune: scope fills without friends "
+                      "or mute");
+            }
+            {
+                VrAppPanels wired;
+                wired.avatar_details = &details;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr, nullptr);
+                check(app.is_valid(),
+                      "approsterprune: fill-details app valid");
+                check(app.roster() == &details_roster,
+                      "approsterprune: details fills last");
+            }
+            {
+                VrAppPanels wired;
+                wired.friends = &friends;
+                wired.mute = &mute;
+                wired.chat_scope = &scope;
+                wired.avatar_details = &details;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr,
+                                           &trailing_roster);
+                check(app.is_valid(),
+                      "approsterprune: trailing-wins app valid");
+                check(app.roster() == &trailing_roster,
+                      "approsterprune: trailing roster wins over "
+                      "every panel");
+            }
+            {
+                VrApp app = make_wired_app(&session, &idle,
+                                           VrAppPanels(),
+                                           &trailing_scope, nullptr,
+                                           nullptr);
+                check(app.is_valid(),
+                      "approsterprune: trailing-scope app valid");
+                check(app.roster() == &scope_roster,
+                      "approsterprune: trailing scope fills");
+            }
+            {
+                VrApp app = make_wired_app(&session, &idle,
+                                           VrAppPanels(), nullptr,
+                                           &trailing_details, nullptr);
+                check(app.is_valid(),
+                      "approsterprune: trailing-details app valid");
+                check(app.roster() == &details_roster,
+                      "approsterprune: trailing details fills");
+            }
+            {
+                VrApp app = make_wired_app(&session, &idle,
+                                           VrAppPanels(), nullptr,
+                                           nullptr, nullptr);
+                check(app.is_valid(),
+                      "approsterprune: unwired-roster app valid");
+                check(app.roster() == nullptr,
+                      "approsterprune: no roster anywhere reads "
+                      "null");
+            }
+        }
+
+        // The prune follows the fill: only the roster the
+        // app resolved is pruned — the friends panel's
+        // roster drops its stale avatar while the mute
+        // panel's roster keeps its own.
+        {
+            SocialRoster friends_roster, mute_roster;
+            AvatarRig rig;
+            FriendsPanel friends(&friends_roster, &rig);
+            MutePanel mute(&mute_roster);
+            VrAppPanels wired;
+            wired.friends = &friends;
+            wired.mute = &mute;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_wired_app(&session, &idle, wired,
+                                       nullptr, nullptr, nullptr);
+            check(app.is_valid(),
+                  "approsterprune: filled-prune app valid");
+            check(app.roster() == &friends_roster,
+                  "approsterprune: filled-prune roster is the "
+                  "friends one");
+            check(app.start_session(100.0),
+                  "approsterprune: filled-prune start runs");
+            check(friends_roster.update_presence(
+                      make_presence("a", "Alice", 10.0, 0.0, 0.0, 0.0),
+                      101.0),
+                  "approsterprune: filled-prune friends posts");
+            check(mute_roster.update_presence(
+                      make_presence("b", "Bob", 0.0, 20.0, 0.0, 0.0),
+                      101.0),
+                  "approsterprune: filled-prune mute posts");
+            check(app.tick(102.0, false),
+                  "approsterprune: filled-prune first tick runs");
+            check(friends_roster.count() == 1,
+                  "approsterprune: filled-prune friends held");
+            check(mute_roster.count() == 1,
+                  "approsterprune: filled-prune mute held");
+            check(app.tick(111.1, false),
+                  "approsterprune: filled-prune prune tick runs");
+            check(friends_roster.count() == 0,
+                  "approsterprune: filled-prune friends pruned");
+            check(mute_roster.count() == 1,
+                  "approsterprune: filled-prune mute untouched");
+        }
+
+        // A speaking avatar's prune carries both roster
+        // events — speaking-stopped, then left — and the
+        // readers agree: the voice meter reads the level
+        // while the avatar is listed and silence once the
+        // prune drops it.
+        {
+            SocialRoster roster;
+            VoiceLevelMeter meter(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &roster);
+            check(app.is_valid(),
+                  "approsterprune: speaking app valid");
+            check(app.start_session(100.0),
+                  "approsterprune: speaking start runs");
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 10.0, 0.0, 0.0, 0.5),
+                      101.0),
+                  "approsterprune: speaking roster posts");
+            check(app.tick(102.0, false),
+                  "approsterprune: speaking first tick runs");
+            check(near(meter.level_of("a", 102.0), 0.5),
+                  "approsterprune: meter reads the live level");
+            check(roster.speaking_count() == 1,
+                  "approsterprune: avatar speaking before the "
+                  "prune");
+            check(app.tick(111.1, false),
+                  "approsterprune: speaking prune tick runs");
+            check(roster.count() == 0,
+                  "approsterprune: speaking avatar pruned");
+            check(roster.speaking_count() == 0,
+                  "approsterprune: speaking count drops with the "
+                  "avatar");
+            check(roster.events().size() == 2,
+                  "approsterprune: speaking prune emits two "
+                  "roster events");
+            check(roster.events()[0].kind ==
+                      SocialEventKind::kSpeakingStopped,
+                  "approsterprune: speaking prune stops speaking "
+                  "first");
+            check(roster.events()[1].kind ==
+                      SocialEventKind::kAvatarLeft,
+                  "approsterprune: speaking prune leaves second");
+            check(roster.events()[1].agent_id == "a",
+                  "approsterprune: speaking prune event carries "
+                  "the id");
+            check(near(meter.level_of("a", 111.1), -1.0),
+                  "approsterprune: meter reads silence after the "
+                  "prune");
+            check(app.events().empty(),
+                  "approsterprune: speaking prune emits no app "
+                  "event");
+        }
+
+        // A roster driven past the app clock by hand is
+        // not stale yet: the prune drops nothing at the
+        // app's time, the frame still runs, and the prune
+        // surfaces once the app clock catches up past the
+        // window.
+        {
+            SocialRoster roster;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &roster);
+            check(app.is_valid(),
+                  "approsterprune: future app valid");
+            check(app.start_session(100.0),
+                  "approsterprune: future start runs");
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 10.0, 0.0, 0.0, 0.0),
+                      500.0),
+                  "approsterprune: future roster posts ahead");
+            check(app.tick(103.0, false),
+                  "approsterprune: tick behind the roster clock "
+                  "runs");
+            check(roster.count() == 1,
+                  "approsterprune: future avatar held behind the "
+                  "clock");
+            // had_input so the idle tracker notes activity
+            // instead of going away on this long-gap tick —
+            // the prune must be the only thing the tick did.
+            check(app.tick(511.0, true),
+                  "approsterprune: tick past the window runs");
+            check(roster.count() == 0,
+                  "approsterprune: prune surfaces when the clock "
+                  "catches up");
+            check(app.events().empty(),
+                  "approsterprune: catch-up prune emits no app "
+                  "event");
+            check(roster.events().size() == 1,
+                  "approsterprune: catch-up prune emits one "
+                  "roster event");
+            check(roster.events()[0].kind ==
+                      SocialEventKind::kAvatarLeft,
+                  "approsterprune: catch-up prune event is "
+                  "avatar-left");
+        }
+
+        // A tick with no roster wired prunes nothing and
+        // fails nothing — the app without a roster has no
+        // staleness to run.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.start_session(100.0),
+                  "approsterprune: unwired start runs");
+            // had_input so the idle tracker notes activity
+            // instead of going away on this long-gap tick —
+            // the tick must emit nothing of its own.
+            check(app.tick(500.0, true),
+                  "approsterprune: unwired tick runs");
+            check(app.events().empty(),
+                  "approsterprune: unwired tick emits nothing");
+        }
+
+        // A roster with a bad config makes an invalid app
+        // — the prune would refuse every frame, so the
+        // mis-wiring fails closed at construction — whether
+        // the roster is handed as the trailing argument or
+        // filled from a panel built on it.
+        {
+            SocialRoster bad(SocialConfig{0.0});
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &bad);
+            check(!app.is_valid(),
+                  "approsterprune: bad trailing roster makes an "
+                  "invalid app");
+            check(!app.start_session(100.0),
+                  "approsterprune: bad trailing roster start "
+                  "refuses");
+        }
+        {
+            SocialRoster bad(SocialConfig{0.0});
+            AvatarRig rig;
+            FriendsPanel friends(&bad, &rig);
+            VrAppPanels wired;
+            wired.friends = &friends;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_wired_app(&session, &idle, wired,
+                                       nullptr, nullptr, nullptr);
+            check(!app.is_valid(),
+                  "approsterprune: bad filled roster makes an "
+                  "invalid app");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,
