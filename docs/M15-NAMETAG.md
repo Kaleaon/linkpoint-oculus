@@ -92,16 +92,13 @@ clock, and a settings change is not a frame event.
   round-trip, the fixed three-line order, and the
   write-through save are all M10.7 / M11.2's, unchanged,
   and the panel still emits its own events on a click.
-- It does not wire the panel to the store: the panel
-  takes a `NameTagOptions*` and the store exposes its
-  options read-only, so the leg cannot point the panel at
-  the store's live options without breaking write-through.
-  Until that follow-up lands, the panel's clicks and the
-  app's calls must not be wired at once — two writers on
-  one options object would diverge, the panel's clicks
-  never reaching the file. The follow-up is the leg's: the
-  panel takes the store (like the app), or the store gains
-  a panel-safe write path.
+- It does not wire the panel to the store: that
+  follow-up is closed by M16.2 — the panel now takes a
+  `NameTagOptionsStore*` and every click goes through
+  the store's setters, so the panel's clicks and the
+  app's calls are two writers on the one store (see
+  docs/M16-NAMETAG-PANEL.md). The bare-options
+  constructor is gone on purpose.
 - It does not touch the Win32 leg: the leg constructing
   the store at startup and painting the tag rows is still
   Windows-gated, and the Filament leg drawing the tags is

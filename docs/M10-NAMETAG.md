@@ -57,14 +57,20 @@ Windows-gated next chunks.
   `"Speaking highlight: on"`, `"Reset to defaults"`).
   Clicks forward the options' events as panel events; a
   hidden panel refuses clicks; `handle_ui_event()` takes a
-  `UiPointer` click on this panel's id.
+  `UiPointer` click on this panel's id. The panel binds
+  to the M11.2 store (M16.2), not a bare options object:
+  every click goes through the store's setters, so it
+  persists write-through exactly like an app call, and
+  the panel and the app share the one store's options.
+  The bare-options constructor is gone on purpose — a
+  bare pointer has no save path.
 - **Its own panel, not four more rows on M7.1** — the
   settings panel's seven-row contract is landed (row_at,
   labels, geometry), and growing it to eleven rows would
   change every one of those. The wiring is the same
   pattern — a panel owning a `UiPanel` plus a non-owning
-  pointer to the app's live options — and the app opens
-  this panel from the settings area the way it opens any
+  pointer to the store the app owns (M16.2) — and the app
+  opens this panel from the settings area the way it opens any
   other panel.
 
 ## App wiring (not implemented in main yet)

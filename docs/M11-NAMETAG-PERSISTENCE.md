@@ -33,11 +33,11 @@ ComfortSettingsStore pattern. See
   not rewrite the file. `reset()` restores the defaults
   and persists them. An empty path means in-memory only:
   setters still work, `save()` reports nothing written.
-- **Wiring**: the name-tag panel (M10.7) and the mirror
-  window will edit through the store; that leg is
-  Windows-gated. The store itself changes nothing about
-  what the roster reports — it only remembers what the
-  wearer chose.
+- **Wiring**: the name-tag panel (M10.7, bound to the
+  store since M16.2) and the mirror window edit through
+  the store; that leg is Windows-gated. The store itself
+  changes nothing about what the roster reports — it
+  only remembers what the wearer chose.
 
 Verified on Linux: probe_harness 5723 checks / 0 failures
 (33 new); direct g++ -Wall -Wextra clean; CMake + ctest
@@ -47,6 +47,9 @@ this run — all 33 new checks passed on the first run.
 
 Pure shell preferences — no `lp_*` surface involved. The
 Win32 / Filament leg binding the panel to the store is
+Windows-gated — the binding itself landed in M16.2
+(the panel takes the store); the leg constructing the
+store at startup and painting the rows is still
 Windows-gated. Everything here is UNVERIFIED-ON-WINDOWS /
 UNVERIFIED-ON-HEADSET until a Windows + Rift run proves it
 against a real user.

@@ -421,9 +421,12 @@ still drives by hand. Full queue in docs/M16-APP.md.
   (77 new) — see docs/M16-MIC-PERSISTENCE.md.
   No audio capture; the transport stays a base/core
   question (M5.6).
-- [ ] M16.2 name-tag panel wired to the store (the
-  M15.2 follow-up: the panel binds to the store so a
-  panel click persists exactly like an app call).
+- [x] M16.2 name-tag panel wired to the store (the
+  M15.2 follow-up: the panel takes a
+  `NameTagOptionsStore*`, so a panel click persists
+  exactly like an app call — harness 8649 checks, 0
+  failures (30 new) — see
+  docs/M16-NAMETAG-PANEL.md).
 - [ ] M16.3 custom canned phrases (the M10.3
   follow-up: the wearer's own phrases, persisted on
   the M6.2 pattern, merged with the fixed eight).

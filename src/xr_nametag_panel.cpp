@@ -57,10 +57,11 @@ const char* NameTagPanel::row_name(NameTagPanelRow row) {
     return "unknown";
 }
 
-NameTagPanel::NameTagPanel(NameTagOptions* options, const UiPanel& panel)
-    : options_(options), panel_(panel) {
-    if (options_ == nullptr) {
-        last_error_ = "options must not be null";
+NameTagPanel::NameTagPanel(NameTagOptionsStore* store,
+                           const UiPanel& panel)
+    : store_(store), panel_(panel) {
+    if (store_ == nullptr) {
+        last_error_ = "store must not be null";
         return;
     }
     if (!valid_ui_panel(panel_)) {
@@ -70,8 +71,8 @@ NameTagPanel::NameTagPanel(NameTagOptions* options, const UiPanel& panel)
     valid_ = true;
 }
 
-NameTagPanel::NameTagPanel(NameTagOptions* options)
-    : NameTagPanel(options, default_nametag_panel()) {}
+NameTagPanel::NameTagPanel(NameTagOptionsStore* store)
+    : NameTagPanel(store, default_nametag_panel()) {}
 
 int NameTagPanel::row_at(double v) {
     if (!std::isfinite(v) || v < 0.0 || v > 1.0) return -1;
@@ -90,7 +91,7 @@ int NameTagPanel::row_at(double v) {
 
 std::string NameTagPanel::row_label(int row) const {
     if (!valid_ || row < 0 || row >= kNameTagPanelRowCount) return "";
-    const NameTagOptionsValues& v = options_->values();
+    const NameTagOptionsValues& v = store_->options().values();
     char buf[64];
     switch (static_cast<NameTagPanelRow>(row)) {
         case NameTagPanelRow::kShowTags:
@@ -110,7 +111,7 @@ std::string NameTagPanel::row_label(int row) const {
 
 void NameTagPanel::forward_events() {
     events_.clear();
-    for (const NameTagEvent& e : options_->events()) {
+    for (const NameTagEvent& e : store_->options().events()) {
         NameTagPanelEventKind kind =
             e.kind == NameTagEventKind::kReset
                 ? NameTagPanelEventKind::kReset
@@ -120,27 +121,32 @@ void NameTagPanel::forward_events() {
 }
 
 bool NameTagPanel::apply_row(int row) {
-    const NameTagOptionsValues& v = options_->values();
+    // Every mutation goes through the store's setters, so
+    // the click is persisted write-through exactly like
+    // an app call — the store's setters are the only write
+    // path, and the options' events they emit are what
+    // forward_events() copies.
+    const NameTagOptionsValues& v = store_->options().values();
     bool ok = false;
     switch (static_cast<NameTagPanelRow>(row)) {
         case NameTagPanelRow::kShowTags:
-            ok = options_->set_show_tags(!v.show_tags);
+            ok = store_->set_show_tags(!v.show_tags);
             break;
         case NameTagPanelRow::kDistance:
-            ok = options_->set_max_distance_m(
+            ok = store_->set_max_distance_m(
                 next_tag_distance(v.max_distance_m));
             break;
         case NameTagPanelRow::kHighlight:
-            ok = options_->set_speaking_highlight(
+            ok = store_->set_speaking_highlight(
                 !v.speaking_highlight);
             break;
         case NameTagPanelRow::kReset:
-            options_->reset();
+            store_->reset();
             ok = true;
             break;
     }
     if (!ok) {
-        last_error_ = options_->last_error();
+        last_error_ = store_->options().last_error();
         events_.clear();
         return false;
     }

@@ -18146,8 +18146,8 @@ int main(int argc, char** argv) {
 
         // The panel: geometry, row map, labels, event names.
         {
-            NameTagOptions options;
-            NameTagPanel panel(&options);
+            NameTagOptionsStore store;
+            NameTagPanel panel(&store);
             check(panel.is_valid(), "nametag panel: default valid");
             check(panel.panel().width_m == 0.9 &&
                       panel.panel().height_m == 0.4,
@@ -18198,10 +18198,10 @@ int main(int argc, char** argv) {
                   "nametag panel: reset name");
             NameTagPanel null_panel(nullptr);
             check(!null_panel.is_valid(),
-                  "nametag panel: null options invalid");
+                  "nametag panel: null store invalid");
             UiPanel bad = default_nametag_panel();
             bad.width_m = 0.0;
-            NameTagPanel bad_panel(&options, bad);
+            NameTagPanel bad_panel(&store, bad);
             check(!bad_panel.is_valid(),
                   "nametag panel: bad geometry invalid");
         }
@@ -18209,11 +18209,11 @@ int main(int argc, char** argv) {
         // Panel clicks: each row does its action, the events
         // forward, the labels read live.
         {
-            NameTagOptions options;
-            NameTagPanel panel(&options);
+            NameTagOptionsStore store;
+            NameTagPanel panel(&store);
             check(panel.handle_click(0.5, 0.9),
                   "nametag panel: click show runs");
-            check(!options.values().show_tags,
+            check(!store.options().values().show_tags,
                   "nametag panel: click hides tags");
             check(panel.events().size() == 1 &&
                       panel.events()[0].kind ==
@@ -18225,13 +18225,13 @@ int main(int argc, char** argv) {
                   "nametag panel: hidden label live");
             check(panel.handle_click(0.0, 0.9),
                   "nametag panel: u ignored, click runs");
-            check(options.values().show_tags,
+            check(store.options().values().show_tags,
                   "nametag panel: u ignored, tags shown again");
             const double want[] = {64.0, 8.0, 16.0, 32.0};
             for (double d : want) {
                 check(panel.handle_click(0.5, 0.6),
                       "nametag panel: click distance runs");
-                check(options.values().max_distance_m == d,
+                check(store.options().values().max_distance_m == d,
                       "nametag panel: distance cycles");
             }
             char buf[64];
@@ -18241,13 +18241,13 @@ int main(int argc, char** argv) {
                   "nametag panel: distance label after cycle");
             check(panel.handle_click(0.5, 0.4),
                   "nametag panel: click highlight runs");
-            check(!options.values().speaking_highlight,
+            check(!store.options().values().speaking_highlight,
                   "nametag panel: click highlight off");
             check(panel.row_label(2) == "Speaking highlight: off",
                   "nametag panel: highlight label live");
             check(panel.handle_click(0.5, 0.1),
                   "nametag panel: click reset runs");
-            check(options.is_default(),
+            check(store.options().is_default(),
                   "nametag panel: reset restores defaults");
             check(panel.events().size() == 1 &&
                       panel.events()[0].kind ==
@@ -18256,21 +18256,21 @@ int main(int argc, char** argv) {
         }
 
         // Panel refusals: hidden, invalid, non-finite, outside
-        // — the options stay alone.
+        // — the store stays alone.
         {
-            NameTagOptions options;
-            NameTagPanel panel(&options);
+            NameTagOptionsStore store;
+            NameTagPanel panel(&store);
             panel.set_visible(false);
             check(!panel.handle_click(0.5, 0.9),
                   "nametag panel: hidden click refused");
-            check(options.values().show_tags,
+            check(store.options().values().show_tags,
                   "nametag panel: hidden click changes nothing");
             check(!panel.last_error().empty(),
                   "nametag panel: hidden sets last_error");
             panel.set_visible(true);
             check(panel.handle_click(0.5, 0.9),
                   "nametag panel: shown again click runs");
-            check(!options.values().show_tags,
+            check(!store.options().values().show_tags,
                   "nametag panel: shown again hides tags");
             const double nan = std::numeric_limits<double>::quiet_NaN();
             check(!panel.handle_click(nan, 0.9),
@@ -18279,7 +18279,7 @@ int main(int argc, char** argv) {
                   "nametag panel: NaN v refused");
             check(!panel.handle_click(0.5, 1.5),
                   "nametag panel: v above refused");
-            check(!options.values().show_tags,
+            check(!store.options().values().show_tags,
                   "nametag panel: refused clicks change nothing");
             NameTagPanel null_panel(nullptr);
             check(!null_panel.handle_click(0.5, 0.9),
@@ -18289,8 +18289,8 @@ int main(int argc, char** argv) {
         // handle_ui_event: only a click on this panel's id
         // applies.
         {
-            NameTagOptions options;
-            NameTagPanel panel(&options, default_nametag_panel(7));
+            NameTagOptionsStore store;
+            NameTagPanel panel(&store, default_nametag_panel(7));
             UiEvent click;
             click.kind = UiEventKind::kClick;
             click.panel_id = 7;
@@ -18298,18 +18298,18 @@ int main(int argc, char** argv) {
             click.v = 0.9;
             check(panel.handle_ui_event(click),
                   "nametag panel: ui click runs");
-            check(!options.values().show_tags,
+            check(!store.options().values().show_tags,
                   "nametag panel: ui click hides tags");
             click.panel_id = 8;
             check(!panel.handle_ui_event(click),
                   "nametag panel: wrong panel ignored");
-            check(!options.values().show_tags,
+            check(!store.options().values().show_tags,
                   "nametag panel: wrong panel changes nothing");
             click.panel_id = 7;
             click.kind = UiEventKind::kPress;
             check(!panel.handle_ui_event(click),
                   "nametag panel: press ignored");
-            check(!options.values().show_tags,
+            check(!store.options().values().show_tags,
                   "nametag panel: press changes nothing");
         }
     }
@@ -23333,7 +23333,7 @@ int main(int argc, char** argv) {
             GesturePickerPanel picker;
             CannedPhrasesPanel canned;
             RegionInfoPanel region;
-            NameTagOptions options;
+            NameTagOptionsStore nametag_store;
             NameTagPanel nametags;
             ChatScopeSelector scope;
             AvatarDetailsPanel details;
@@ -23348,7 +23348,7 @@ int main(int argc, char** argv) {
                   picker(&player),
                   canned(&keyboard, &log, "me", "Me"),
                   region(&rig),
-                  nametags(&options),
+                  nametags(&nametag_store),
                   scope(&roster, &rig),
                   details(&roster, &rig),
                   tos(""),
@@ -29441,6 +29441,145 @@ int main(int argc, char** argv) {
         }
         std::filesystem::remove(mic_file);
         std::filesystem::remove_all(mic_tmp);
+    }
+
+    // --- M16.2 name-tag panel wired to the store --------------------------
+    // The panel binds to the M11.2 store, not a bare
+    // NameTagOptions: every click goes through the store's
+    // setters, so it persists write-through exactly like
+    // an app call, and the panel and the app agree because
+    // they share the one store's options instead of racing
+    // two copies of them.
+    {
+        const std::filesystem::path nametag_tmp =
+            unique_harness_dir("lpoculus_nametagpanel_harness");
+        std::filesystem::remove_all(nametag_tmp);
+        std::filesystem::create_directories(nametag_tmp);
+        const std::string nametag_file =
+            (nametag_tmp / "panel_nametag_options.txt").string();
+        auto read_file = [](const std::string& path) {
+            std::ifstream in(path);
+            std::string content;
+            std::string line;
+            while (std::getline(in, line)) content += line + "\n";
+            return content;
+        };
+
+        // The clicks persist: hide, distance cycle, and
+        // highlight all land in the file, and a fresh
+        // store over the same file reads them back; a reset
+        // click puts the file back on the defaults.
+        {
+            NameTagOptionsStore store(nametag_file);
+            NameTagPanel panel(&store);
+            check(panel.is_valid(),
+                  "nametagpanel-store: panel valid");
+            check(panel.store() == &store,
+                  "nametagpanel-store: store kept");
+            check(panel.options() != nullptr &&
+                      panel.options() == &store.options(),
+                  "nametagpanel-store: options read the store");
+            check(panel.handle_click(0.5, 0.9),
+                  "nametagpanel-store: hide click runs");
+            check(read_file(nametag_file).find("show_tags=0") !=
+                      std::string::npos,
+                  "nametagpanel-store: hide reaches the file");
+            check(panel.handle_click(0.5, 0.6),
+                  "nametagpanel-store: distance click runs");
+            check(read_file(nametag_file).find("max_distance_m=64") !=
+                      std::string::npos,
+                  "nametagpanel-store: distance reaches the file");
+            check(panel.handle_click(0.5, 0.4),
+                  "nametagpanel-store: highlight click runs");
+            check(read_file(nametag_file)
+                          .find("speaking_highlight=0") !=
+                      std::string::npos,
+                  "nametagpanel-store: highlight reaches the file");
+            NameTagOptionsStore reloaded(nametag_file);
+            check(!reloaded.options().values().show_tags &&
+                      reloaded.options().values().max_distance_m ==
+                          64.0 &&
+                      !reloaded.options().values().speaking_highlight,
+                  "nametagpanel-store: reload reads the clicks");
+            check(panel.handle_click(0.5, 0.1),
+                  "nametagpanel-store: reset click runs");
+            check(read_file(nametag_file) ==
+                      "show_tags=1\nmax_distance_m=32\n"
+                      "speaking_highlight=1\n",
+                  "nametagpanel-store: reset file back to defaults");
+        }
+
+        // The panel and the app agree: both write through
+        // the one store, so an app set shows in the panel's
+        // labels and a panel click shows in the app's reads.
+        {
+            NameTagOptionsStore store(nametag_file);
+            NameTagPanel panel(&store);
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, &store);
+            check(app.is_valid(),
+                  "nametagpanel-store: wired app valid");
+            check(app.set_nametag_max_distance_m(16.5),
+                  "nametagpanel-store: app set runs");
+            check(panel.row_label(1) == "Tag distance: 16 m",
+                  "nametagpanel-store: app set shows in the panel");
+            check(panel.handle_click(0.5, 0.6),
+                  "nametagpanel-store: panel cycle runs");
+            check(app.nametag_max_distance_m() == 32.0,
+                  "nametagpanel-store: panel click shows in the app");
+            check(read_file(nametag_file).find("max_distance_m=32") !=
+                      std::string::npos,
+                  "nametagpanel-store: panel click reaches the file");
+            check(app.set_nametag_show_tags(false),
+                  "nametagpanel-store: app hide runs");
+            check(panel.row_label(0) == "Name tags: hidden",
+                  "nametagpanel-store: app hide shows in the panel");
+            check(panel.handle_click(0.5, 0.9),
+                  "nametagpanel-store: panel show runs");
+            check(app.nametag_show_tags(),
+                  "nametagpanel-store: panel show shows in the app");
+        }
+
+        // In-memory: no path, no file — the clicks still
+        // run and the store still holds them.
+        {
+            NameTagOptionsStore store;
+            NameTagPanel panel(&store);
+            check(store.file_path().empty(),
+                  "nametagpanel-store: in-memory has no path");
+            check(panel.handle_click(0.5, 0.9),
+                  "nametagpanel-store: in-memory click runs");
+            check(!store.options().values().show_tags,
+                  "nametagpanel-store: in-memory click lands");
+        }
+
+        // A refused click leaves the file exactly as it
+        // was — a hidden panel never writes, and a panel
+        // built on a null store never writes either.
+        {
+            NameTagOptionsStore store(nametag_file);
+            NameTagPanel panel(&store);
+            const std::string before = read_file(nametag_file);
+            panel.set_visible(false);
+            check(!panel.handle_click(0.5, 0.9),
+                  "nametagpanel-store: hidden click refused");
+            check(read_file(nametag_file) == before,
+                  "nametagpanel-store: refused click leaves the file");
+            NameTagPanel null_panel(nullptr);
+            check(!null_panel.is_valid(),
+                  "nametagpanel-store: null store invalid");
+            check(!null_panel.handle_click(0.5, 0.9),
+                  "nametagpanel-store: null store click refused");
+            check(read_file(nametag_file) == before,
+                  "nametagpanel-store: null click leaves the file");
+        }
+        std::filesystem::remove(nametag_file);
+        std::filesystem::remove_all(nametag_tmp);
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

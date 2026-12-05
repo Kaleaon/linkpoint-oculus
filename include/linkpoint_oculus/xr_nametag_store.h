@@ -37,9 +37,10 @@
 //     returns false, leaves the options untouched, and does
 //     not rewrite the file.
 //
-// The store owns the options; the name-tag panel (M10.7) and
-// the mirror window will edit through it (their leg is
-// Windows-gated). Nothing here calls OpenXR, nothing renders,
+// The store owns the options; the name-tag panel (M10.7,
+// bound to the store since M16.2) and the mirror window
+// edit through it (their leg is Windows-gated). Nothing
+// here calls OpenXR, nothing renders,
 // and nothing talks to the grid — persistence is the only job.
 // All of it is UNVERIFIED-ON-WINDOWS / UNVERIFIED-ON-HEADSET
 // until a Windows + Rift run proves it against a real user.

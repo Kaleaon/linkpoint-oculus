@@ -5,18 +5,25 @@
 // on the M7.1 settings panel pattern, so the wearer can
 // change how name tags show without taking the headset off.
 //   * NameTagPanel owns one UiPanel (the panel the Filament
-//     leg draws) and a non-owning NameTagOptions* (the live
-//     options the app owns). It never copies the options and
-//     never owns them: the panel is a view onto the app's
-//     options, so a change made here is the change the
-//     renderer reads.
+//     leg draws) and a non-owning NameTagOptionsStore* (the
+//     M11.2 store the app owns, M16.2). It never copies the
+//     options and never owns them: the panel is a view onto
+//     the store's live options, and every click goes
+//     through the store's setters, so a click persists
+//     exactly like an app call — the panel and the app are
+//     two writers on the one store, not two copies of the
+//     options racing each other. The bare-options
+//     constructor the panel used to take is gone on purpose:
+//     a bare options pointer has no save path, so clicks
+//     through it mutated in memory and silently stopped
+//     persisting, which is exactly the gap M16.2 closes.
 //   * Four equal-height rows, top to bottom: show tags
 //     (toggle shown / hidden), tag distance (cycle 8 / 16 /
 //     32 / 64 m), speaking highlight (toggle on / off),
 //     reset to defaults. Every row is one button across the
 //     panel's full width: u does not matter, v picks the row.
 //   * handle_click(u, v) applies the row's action to the
-//     options and forwards the options' own events as panel
+//     store and forwards the options' own events as panel
 //     events, so the caller sees exactly what changed (a
 //     reset emits one kReset). handle_ui_event() is the
 //     wiring shortcut: it takes a UiPointer click event,
@@ -26,7 +33,7 @@
 //     for that row and the mirror window can print: "Name
 //     tags: shown", "Tag distance: 32 m", "Speaking
 //     highlight: on", "Reset to defaults".
-//   * A hidden panel refuses clicks and leaves the options
+//   * A hidden panel refuses clicks and leaves the store
 //     alone: the panel only takes input while it is shown,
 //     so a stray click through a closed panel never flips an
 //     option the wearer cannot see.
@@ -52,7 +59,7 @@
 #include <string>
 #include <vector>
 
-#include "linkpoint_oculus/xr_nametag.h"
+#include "linkpoint_oculus/xr_nametag_store.h"
 #include "linkpoint_oculus/xr_ui.h"
 
 namespace lpoculus {
@@ -97,18 +104,18 @@ UiPanel default_nametag_panel(int panel_id = 0);
 
 // --- Name-tag options panel -------------------------------------------
 // Owns the panel geometry and the visibility flag; the
-// options are the app's, held as a non-owning pointer.
+// store is the app's, held as a non-owning pointer.
 // events() returns this click's events after handle_click()
-// / handle_ui_event(); a refused click leaves the options
+// / handle_ui_event(); a refused click leaves the store
 // untouched and sets last_error. The panel is valid only
-// when built on a non-null options object and a valid
-// UiPanel; an invalid panel refuses every click.
+// when built on a non-null store and a valid UiPanel; an
+// invalid panel refuses every click.
 class NameTagPanel {
 public:
-    NameTagPanel(NameTagOptions* options, const UiPanel& panel);
-    NameTagPanel(NameTagOptions* options);
+    NameTagPanel(NameTagOptionsStore* store, const UiPanel& panel);
+    NameTagPanel(NameTagOptionsStore* store);
 
-    // True when the panel was built on live options and a
+    // True when the panel was built on a live store and a
     // valid panel. False panels refuse every click.
     bool is_valid() const { return valid_; }
 
@@ -126,7 +133,7 @@ public:
     // Apply the click at (u, v): u is ignored (the whole
     // row is the button), v picks the row. Refuses a hidden
     // or invalid panel, a non-finite u/v, or a v outside
-    // [0, 1]; a refused click leaves the options alone.
+    // [0, 1]; a refused click leaves the store alone.
     // Returns true when a row's action applied.
     bool handle_click(double u, double v);
     // Wiring shortcut for the frame loop: takes a UiPointer
@@ -139,7 +146,15 @@ public:
     bool visible() const { return visible_; }
 
     const UiPanel& panel() const { return panel_; }
-    NameTagOptions* options() const { return options_; }
+    // The store the panel writes through (null when the
+    // panel was built on a null store).
+    NameTagOptionsStore* store() const { return store_; }
+    // The store's live options, read-only: the panel never
+    // mutates through this pointer — every write goes
+    // through the store's setters, so it is persisted.
+    const NameTagOptions* options() const {
+        return store_ != nullptr ? &store_->options() : nullptr;
+    }
     const std::vector<NameTagPanelEvent>& events() const { return events_; }
     const std::string& last_error() const { return last_error_; }
 
@@ -147,15 +162,15 @@ public:
     static const char* row_name(NameTagPanelRow row);
 
 private:
-    // Apply one row's action to the options and forward
+    // Apply one row's action to the store and forward
     // the options' events as panel events. Returns false
-    // when the options call refused (the panel event list
+    // when the store call refused (the panel event list
     // stays empty and last_error carries the reason).
     bool apply_row(int row);
-    // Copy the options' current events into events_.
+    // Copy the store's options' current events into events_.
     void forward_events();
 
-    NameTagOptions* options_ = nullptr;
+    NameTagOptionsStore* store_ = nullptr;
     UiPanel panel_{};
     bool valid_ = false;
     bool visible_ = true;

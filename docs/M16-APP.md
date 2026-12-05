@@ -38,19 +38,19 @@ waits on linkpoint-base.
   docs/M16-MIC-PERSISTENCE.md. Harness 8619 checks, 0
   failures (77 new). No audio capture; the
   transport stays a base/core question (M5.6).
-- [ ] **M16.2 name-tag panel wired to the store**: the
-  follow-up the M15.2 doc left open — the M10.7 panel
-  takes a bare `NameTagOptions*` and the M11.2 store
-  exposes its options read-only, so the leg cannot
-  point the panel at the store's live options without
-  breaking write-through, and until that lands the
-  panel's clicks and the app's calls must not be wired
-  at once. Close the gap: the panel binds to the store
-  (or the store hands the panel a write-through view),
-  so a panel click persists exactly like an app call
-  and the two paths agree instead of racing two copies
-  of the options. Pure shell wiring on state that
-  already exists. The Filament leg drawing the tags
+- [x] **M16.2 name-tag panel wired to the store**
+  (Dec 5, 2026): the follow-up the M15.2 doc left open
+  — the M10.7 panel takes a `NameTagOptionsStore*`
+  instead of a bare `NameTagOptions*`, so a panel click
+  goes through the store's setters and persists
+  write-through exactly like an app call, and the panel
+  and the app agree because they share the one store's
+  options instead of racing two copies of them. The
+  bare-options constructor is gone on purpose: a bare
+  pointer has no save path, so clicks through it
+  mutated in memory and silently stopped persisting.
+  See docs/M16-NAMETAG-PANEL.md. Harness 8649 checks, 0
+  failures (30 new). The Filament leg drawing the tags
   stays Windows-gated.
 - [ ] **M16.3 custom canned phrases**: the follow-up
   the M10.3 doc left open — the phrase table is fixed
