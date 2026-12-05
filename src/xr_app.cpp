@@ -141,6 +141,22 @@ bool VrApp::start_session(double now_s) {
         last_error_ = idle_->last_error();
         return false;
     }
+    // M14.1: resync the wired chat-toast notifier before
+    // the session starts, so the toast stream starts
+    // fresh at the log's current end — a log that already
+    // holds history (a fresh app on a live log, or the
+    // previous session's tail) never toasts old chat as if
+    // it just arrived, and a missed-messages latch from
+    // the last session is cleared instead of surviving
+    // into the new one. A refusal here leaves the session
+    // untouched; it is unreachable for a valid app — the
+    // constructor rejects an invalid wired notifier, and
+    // resync refuses only on one — so the branch is
+    // defensive.
+    if (notifier_ != nullptr && !notifier_->resync()) {
+        last_error_ = notifier_->last_error();
+        return false;
+    }
     if (!play_time_->start_session(now_s)) {
         last_error_ = play_time_->last_error();
         return false;

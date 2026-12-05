@@ -24267,6 +24267,161 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M14.1 VrApp resyncs the chat-toast notifier at session start ---
+    // start_session resyncs the wired notifier before the
+    // session starts, so the toast stream starts fresh at
+    // the log's current end: history the log already holds
+    // never toasts as if it just arrived, and a missed
+    // latch from the last session is cleared instead of
+    // surviving into the new one.
+    {
+        auto post = [](ChatLog& log, const std::string& agent,
+                       const std::string& name, const std::string& text,
+                       double t, bool self = false) {
+            ChatMessage message;
+            message.agent_id = agent;
+            message.display_name = name;
+            message.text = text;
+            message.from_self = self;
+            return log.post(message, t);
+        };
+
+        // History posted before the start never toasts:
+        // the start resync marks it seen, so the first
+        // tick drains nothing — and a fresh message after
+        // the start still toasts.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(post(log, "a", "Alice", "old one", 90.0),
+                  "apprsy: history log posts first");
+            check(post(log, "b", "Bob", "old two", 91.0),
+                  "apprsy: history log posts second");
+            check(post(log, "m", "Me", "my old echo", 92.0, true),
+                  "apprsy: history log posts self echo");
+            check(app.start_session(100.0),
+                  "apprsy: history start runs");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStarted,
+                  "apprsy: start emits only kSessionStarted");
+            check(notifier.seen_count() == 3,
+                  "apprsy: resync marks the history seen");
+            check(app.tick(101.0, false),
+                  "apprsy: first tick runs");
+            check(toasts.count() == 0,
+                  "apprsy: first tick toasts no history");
+            check(app.events().empty(),
+                  "apprsy: first tick emits nothing");
+            check(post(log, "c", "Carol", "fresh", 102.0),
+                  "apprsy: fresh log posts");
+            check(app.tick(103.0, false),
+                  "apprsy: fresh tick runs");
+            check(toasts.count() == 1 &&
+                      toasts.visible()[0].text == "Carol: fresh",
+                  "apprsy: fresh message still toasts");
+        }
+
+        // A missed latch from the last session is cleared
+        // by the next start, and the old tail does not
+        // re-toast.
+        {
+            ChatConfig cfg;
+            cfg.max_messages = 2;
+            ChatLog log(cfg);
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "apprsy: latch start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "apprsy: latch log posts first");
+            check(app.tick(101.0, false),
+                  "apprsy: latch first tick runs");
+            check(toasts.count() == 1,
+                  "apprsy: latch first message toasts");
+            check(post(log, "b", "Bob", "two", 102.0),
+                  "apprsy: latch log posts second");
+            check(post(log, "c", "Carol", "three", 103.0),
+                  "apprsy: latch log posts third");
+            check(log.count() == 2,
+                  "apprsy: latch log dropped the oldest");
+            check(app.tick(104.0, false),
+                  "apprsy: latch tick runs");
+            check(app.missed_chat_messages(),
+                  "apprsy: latch latched");
+            check(toasts.count() == 3,
+                  "apprsy: latch survivors toasted");
+            check(app.stop_session(105.0),
+                  "apprsy: latch stop runs");
+            check(app.missed_chat_messages(),
+                  "apprsy: latch survives the stop");
+            check(app.start_session(106.0),
+                  "apprsy: latch restart runs");
+            check(!app.missed_chat_messages(),
+                  "apprsy: restart clears the latch");
+            check(app.tick(107.0, false),
+                  "apprsy: restart tick runs");
+            check(toasts.count() == 3,
+                  "apprsy: restart tick posts nothing new");
+            check(app.events().empty(),
+                  "apprsy: restart tick emits nothing");
+        }
+
+        // A message posted while the session is stopped is
+        // marked seen by the restart, not toasted.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "apprsy: stopped start runs");
+            check(app.stop_session(101.0),
+                  "apprsy: stopped stop runs");
+            check(post(log, "a", "Alice", "while stopped", 102.0),
+                  "apprsy: stopped log posts");
+            check(app.start_session(103.0),
+                  "apprsy: stopped restart runs");
+            check(notifier.seen_count() == 1,
+                  "apprsy: restart marks the stopped message seen");
+            check(app.tick(104.0, false),
+                  "apprsy: stopped tick runs");
+            check(toasts.count() == 0,
+                  "apprsy: stopped message never toasts");
+        }
+
+        // No notifier wired: the start runs as before —
+        // the resync is a no-op, not a requirement.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.start_session(100.0),
+                  "apprsy: no-notifier start runs");
+            check(app.events().size() == 1,
+                  "apprsy: no-notifier start emits one event");
+        }
+    }
+
     // --- M13.6 VrApp owns the keyboard openings ---
     // Answering the chat panel's kTypeRequested /
     // kSearchRequested arms the M12.3 dispatch target and

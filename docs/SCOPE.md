@@ -238,6 +238,63 @@ docs/M13-APP.md.
   kSubmitted event; the Filament leg drawing the keyboard
   panel is Windows-gated. **The M13 queue is now complete.**
 
+## In scope for M14 (the app owns the leftovers)
+
+M13 is complete. M14 is the queue of follow-ups the
+earlier queues explicitly deferred: the pieces the app
+still does not drive and main.cpp (or the Win32 leg)
+still would have to join by hand. Full queue in
+docs/M14-APP.md.
+
+- [ ] M14.1 chat-toast resync at session start
+  (Dec 5, 2026): `start_session` resyncs the wired
+  M12.4 notifier, so the toast stream starts fresh at
+  the log's current end — a log that already holds
+  history never toasts old chat as if it just arrived,
+  and a missed-messages latch from the last session is
+  cleared instead of surviving into the new one —
+  `include/linkpoint_oculus/xr_app.h` +
+  `src/xr_app.cpp`, harness 7620 checks, 0 failures
+  (38 new) — see docs/M14-RESYNC.md. Pure shell
+  lifecycle on a subsystem that already exists. The
+  mirror window printing the cleared latch is
+  Windows-gated.
+- [ ] M14.2 onboarding gate update driven by the app:
+  `tick()` calls the wired M12.5 gate's `update()` once
+  per successful frame while the gate is wired, so the
+  gate opens the moment the flow hides instead of
+  waiting for the Win32 leg to remember to ask after
+  every flow click; a refused update never fails a
+  frame, the way a refused notifier poll never does.
+  The Win32 leg calling `tick()` once per frame is
+  Windows-gated.
+- [ ] M14.3 chat search clear owned by the app:
+  `VrApp::clear_chat_search()` clears the M10.5 filter
+  on the chat panel and, when the keyboard is open for
+  a search, closes the M13.6 opening too, so the in-VR
+  clear path is one app call; the in-VR clear gesture
+  itself is still not designed — this is the
+  app-callable path the gesture will call.
+- [ ] M14.4 mic state owned by the app: `VrApp` takes
+  an optional trailing `MicState*` and owns the M10.2
+  mic — mute toggle, talk-button hold, and mode switch
+  as app calls at the app clock, the mic's own events
+  forwarded as the app's. No audio capture; the
+  transport stays a base/core question (M5.6).
+- [ ] M14.5 chat scope owned by the app: `VrApp` takes
+  an optional trailing `ChatScopeSelector*` (the panel
+  already registers through `VrAppPanels`) and owns the
+  M9.6 scope — set / read / `ready_to_send()` as app
+  calls. Sending with a scope still waits on the `lp_*`
+  chat surface in linkpoint-base.
+- [ ] M14.6 gesture play owned by the app: `VrApp`
+  takes an optional trailing `GesturePlayer*` and owns
+  the M9.4 player — play / stop at the app clock,
+  driven from the M10.1 picker panel, and `tick()`
+  advances the player so a one-shot gesture finishes
+  on a frame. Sending a gesture to the grid still waits
+  on the `lp_*` animation surface.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

@@ -21,7 +21,13 @@
 //     stale in-session block after logout — the M10.6
 //     session summary is the post-logout block instead.
 //     Starting notes activity on the idle tracker, so a
-//     fresh session starts active.
+//     fresh session starts active. A successful start
+//     also resyncs the wired M12.4 chat-toast notifier
+//     (M14.1), so the toast stream starts fresh at the
+//     log's current end — history the log already holds
+//     never toasts as if it just arrived, and a
+//     missed-messages latch from the last session is
+//     cleared instead of surviving into the new one.
 //   * tick(now, had_input) — the per-frame heartbeat the
 //     frame loop calls: input notes activity on the idle
 //     tracker (a quiet frame advances it instead), the
@@ -412,7 +418,17 @@ public:
     // refuses before the play-time session starts. An idle reset refusal (only
     // reachable when something outside the app drove the
     // idle clock) also refuses, before the play-time
-    // session starts. On success resets the session
+    // session starts. Resyncs the wired chat-toast
+    // notifier (M14.1 — the toast stream starts fresh at
+    // the log's current end, so history never toasts as if
+    // it just arrived and a missed latch from the last
+    // session is cleared) after the idle reset and before
+    // the play-time start, so a refusal leaves the session
+    // untouched. The refusal is unreachable for a valid
+    // app — resync refuses only on an invalid notifier,
+    // which the constructor already rejects — so the
+    // branch is defensive. With no notifier wired the
+    // start runs as before. On success resets the session
     // summary's counters (M13.1 — a new session starts at
     // 0) and clears the stopped summary block from the
     // last session, and emits one kSessionStarted.
