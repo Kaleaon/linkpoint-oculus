@@ -57,21 +57,33 @@ linkpoint-base.
   chat to the grid still waits on the `lp_*` chat
   surface. See docs/M17-TOAST-SUPPRESSION.md.
   Harness 9116 checks, 0 failures (97 new).
-- [ ] **M17.3 session summary chat watch owned by the
-  app**: the follow-up the M13.1 doc left open — "The
-  app does not watch the chat log, the gesture player,
-  or the teleport history: the caller that owns each
-  event calls the matching note. Wiring those call
-  sites into the frame loop is the next chunk (M13.5
-  owns the toast poll; the note call sites ride the
-  same per-frame join)". `tick()` notes newly-seen log
-  lines into the wired session summary — sent when
+- [x] **M17.3 session summary chat watch owned by the
+  app** (Dec 5, 2026): the follow-up the M13.1 doc
+  left open — "The app does not watch the chat log, the
+  gesture player, or the teleport history: the caller
+  that owns each event calls the matching note. Wiring
+  those call sites into the frame loop is the next chunk
+  (M13.5 owns the toast poll; the note call sites ride
+  the same per-frame join)". `tick()` notes newly-seen
+  log lines into the wired session summary — sent when
   `from_self`, received otherwise — riding the
-  notifier's `seen_count()` and the log's `messages()`,
-  so the caller stops calling `note_message()` by
-  hand. A cap / retention drop between ticks is the
-  item's own landing decision. The summary stays a
-  mirror-window block, not a grid statistic.
+  notifier's drain and the log's `messages()`, so the
+  caller stops calling `note_message()` by hand. The
+  watch keeps a stamp watermark of its own (the
+  `posted_s` of the last line noted, plus the lines at
+  that stamp already noted) — the queue text's
+  `seen_count()` tail does not work, because `resync()`
+  resets the count to the log's current size and the
+  summary would stop counting entirely while the chat
+  panel is open once the log has ever dropped a line;
+  see docs/M17-SUMMARY-CHAT-WATCH.md for the trace. A
+  cap / retention drop between ticks is the landing
+  decision: a line dropped before any tick saw it is
+  never counted (its `from_self` is unrecoverable —
+  the missed latch is the record), a line dropped
+  after being seen was already counted. The summary
+  stays a mirror-window block, not a grid statistic.
+  Harness 9273 checks, 0 failures (157 new).
 - [ ] **M17.4 session summary gesture watch owned by
   the app**: the second of the three M13.1 watches —
   `tick()` notes gestures into the wired summary from

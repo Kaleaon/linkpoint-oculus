@@ -31635,6 +31635,570 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M17.3 session summary chat watch owned by the app -----------
+    // tick() notes the newly-seen log lines into the wired
+    // session summary — sent when from_self, received
+    // otherwise — so the caller stops calling note_message()
+    // by hand. The watch keeps a stamp watermark of its own
+    // (the posted_s of the last line noted, plus the lines
+    // at that stamp already noted): the queue text's
+    // seen_count() tail would break on the resync branch,
+    // where the count resets to the log's current size and
+    // the summary would stop counting entirely while the
+    // chat panel is open once the log has ever dropped a
+    // line. The watch runs after the poll branch and before
+    // the log prune, so a line pruned on this frame was
+    // already noted, and it runs on a suppressed tick too —
+    // suppression stops the toast, not the count. A line
+    // dropped before any tick saw it is never counted (the
+    // missed latch is the record); a line dropped after
+    // being seen was already counted.
+    {
+        auto post = [](ChatLog& log, const std::string& agent,
+                       const std::string& name, const std::string& text,
+                       double t, bool self = false) {
+            ChatMessage message;
+            message.agent_id = agent;
+            message.display_name = name;
+            message.text = text;
+            message.from_self = self;
+            return log.post(message, t);
+        };
+        auto make_app = [](PlayTimeSession* session, IdleTracker* idle,
+                           SessionSummary* summary,
+                           const VrAppPanels& wired,
+                           ChatToastNotifier* notifier) {
+            return VrApp(session, idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), summary, nullptr, wired,
+                         nullptr, notifier);
+        };
+
+        // The basic watch: a received line and a self echo
+        // counted on one tick, the toast firing only for
+        // the received line, the watch emitting no app
+        // event of its own.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), &notifier);
+            check(app.is_valid(), "appsummchat: basic app valid");
+            check(app.start_session(100.0),
+                  "appsummchat: basic start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "appsummchat: basic log posts received");
+            check(post(log, "me", "Me", "my line", 102.0, true),
+                  "appsummchat: basic log posts echo");
+            check(app.tick(103.0, false),
+                  "appsummchat: basic tick runs");
+            check(summary.messages_received() == 1 &&
+                      summary.messages_sent() == 1,
+                  "appsummchat: basic tick counts one each");
+            check(toasts.count() == 1,
+                  "appsummchat: basic tick toasts only received");
+            check(toasts.visible()[0].text == "Alice: one",
+                  "appsummchat: basic toast is the received line");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kToastPosted,
+                  "appsummchat: basic tick forwards only the toast");
+            check(notifier.seen_count() == 2,
+                  "appsummchat: basic lines count as seen");
+            check(app.summary_block(103.0).find(
+                      "Messages: 1 sent, 1 received") !=
+                      std::string::npos,
+                  "appsummchat: basic block reads 1 and 1");
+        }
+
+        // No double count: a tick with nothing new counts
+        // nothing, and a new line counts once.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), &notifier);
+            check(app.start_session(100.0),
+                  "appsummchat: double start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "appsummchat: double log posts first");
+            check(app.tick(102.0, false),
+                  "appsummchat: double first tick runs");
+            check(summary.messages_received() == 1,
+                  "appsummchat: double first tick counts one");
+            check(app.tick(103.0, false),
+                  "appsummchat: double empty tick runs");
+            check(summary.messages_received() == 1,
+                  "appsummchat: double empty tick counts nothing");
+            check(toasts.count() == 1,
+                  "appsummchat: double empty tick posts nothing");
+            check(post(log, "b", "Bob", "two", 104.0),
+                  "appsummchat: double log posts second");
+            check(app.tick(105.0, false),
+                  "appsummchat: double second tick runs");
+            check(summary.messages_received() == 2,
+                  "appsummchat: double second tick counts the new "
+                  "line");
+            check(toasts.count() == 2,
+                  "appsummchat: double second tick toasts the new "
+                  "line");
+            check(post(log, "me", "Me", "mine", 106.0, true),
+                  "appsummchat: double log posts echo");
+            check(app.tick(107.0, false),
+                  "appsummchat: double echo tick runs");
+            check(summary.messages_sent() == 1 &&
+                      summary.messages_received() == 2,
+                  "appsummchat: double echo counts as sent");
+            check(toasts.count() == 1,
+                  "appsummchat: double echo posts no toast");
+            check(toasts.visible()[0].text == "Bob: two",
+                  "appsummchat: first toast expired at its lifetime");
+        }
+
+        // History never counts: lines posted before the
+        // session stay out of the new session's numbers.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), &notifier);
+            check(post(log, "a", "Alice", "one", 50.0),
+                  "appsummchat: history log posts first");
+            check(post(log, "me", "Me", "mine", 51.0, true),
+                  "appsummchat: history log posts echo");
+            check(app.start_session(100.0),
+                  "appsummchat: history start runs");
+            check(app.tick(101.0, false),
+                  "appsummchat: history tick runs");
+            check(summary.messages_received() == 0 &&
+                      summary.messages_sent() == 0,
+                  "appsummchat: history tick counts nothing");
+            check(toasts.count() == 0,
+                  "appsummchat: history tick posts no toast");
+            check(notifier.seen_count() == 2,
+                  "appsummchat: history counts as seen");
+            check(post(log, "c", "Carol", "three", 102.0),
+                  "appsummchat: history log posts after start");
+            check(app.tick(103.0, false),
+                  "appsummchat: history second tick runs");
+            check(summary.messages_received() == 1,
+                  "appsummchat: history second tick counts the new "
+                  "line");
+            check(toasts.count() == 1,
+                  "appsummchat: history second tick toasts the new "
+                  "line");
+        }
+
+        // Suppression stops the toast, not the count:
+        // lines arriving while the chat panel is open
+        // count into the summary even though none posts.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            ChatPanel panel(&log, nullptr);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary, wired,
+                                 &notifier);
+            check(app.is_valid(),
+                  "appsummchat: suppressed app valid");
+            check(panel.visible(),
+                  "appsummchat: suppressed panel starts visible");
+            check(app.start_session(100.0),
+                  "appsummchat: suppressed start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "appsummchat: suppressed log posts received");
+            check(post(log, "me", "Me", "my line", 102.0, true),
+                  "appsummchat: suppressed log posts echo");
+            check(app.tick(103.0, false),
+                  "appsummchat: suppressed tick runs");
+            check(toasts.count() == 0,
+                  "appsummchat: suppressed tick posts no toast");
+            check(app.events().empty(),
+                  "appsummchat: suppressed tick emits nothing");
+            check(summary.messages_received() == 1 &&
+                      summary.messages_sent() == 1,
+                  "appsummchat: suppressed tick counts both lines");
+            check(panel.row_count() == 5,
+                  "appsummchat: suppressed panel lists both lines "
+                  "plus fixed rows");
+            check(panel.row_label(0) == "Alice: one",
+                  "appsummchat: suppressed first row reads the "
+                  "received line");
+            check(panel.row_label(1) == "You: my line",
+                  "appsummchat: suppressed second row reads the "
+                  "echo");
+        }
+
+        // Cap drops neither double-count an old line nor
+        // swallow a new one — including while the panel
+        // is open at the cap, where a count-based watch
+        // would freeze and count nothing further. (The
+        // toast counts below also show the queue's own
+        // 5 s expiry still running while the panel is
+        // open: the first toast is gone by the first
+        // suppressed tick, the second by the next.)
+        {
+            ChatConfig cfg;
+            cfg.max_messages = 2;
+            ChatLog log(cfg);
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            ChatPanel panel(&log, nullptr);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary, wired,
+                                 &notifier);
+            check(panel.hide(), "appsummchat: cap hide runs");
+            check(app.start_session(100.0),
+                  "appsummchat: cap start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "appsummchat: cap log posts first");
+            check(post(log, "me", "Me", "mine", 102.0, true),
+                  "appsummchat: cap log posts echo");
+            check(app.tick(103.0, false),
+                  "appsummchat: cap first tick runs");
+            check(summary.messages_received() == 1 &&
+                      summary.messages_sent() == 1,
+                  "appsummchat: cap first tick counts both");
+            check(toasts.count() == 1,
+                  "appsummchat: cap first tick toasts the received "
+                  "line");
+            check(post(log, "c", "Carol", "three", 104.0),
+                  "appsummchat: cap log posts third");
+            check(log.count() == 2,
+                  "appsummchat: cap dropped the oldest");
+            check(app.tick(105.0, false),
+                  "appsummchat: cap second tick runs");
+            check(summary.messages_received() == 2,
+                  "appsummchat: cap second tick counts the "
+                  "survivor");
+            check(toasts.count() == 2,
+                  "appsummchat: cap second tick toasts the "
+                  "survivor");
+            check(!app.missed_chat_messages(),
+                  "appsummchat: cap drop misses nothing");
+            check(post(log, "me", "Me", "again", 106.0, true),
+                  "appsummchat: cap log posts second echo");
+            check(app.tick(107.0, false),
+                  "appsummchat: cap third tick runs");
+            check(summary.messages_sent() == 2,
+                  "appsummchat: cap third tick counts the echo");
+            check(toasts.count() == 2,
+                  "appsummchat: cap echo posts no toast");
+            check(panel.show(), "appsummchat: cap show runs");
+            check(post(log, "e", "Erin", "five", 108.0),
+                  "appsummchat: cap log posts fifth");
+            check(app.tick(109.0, false),
+                  "appsummchat: cap suppressed tick runs");
+            check(summary.messages_received() == 3,
+                  "appsummchat: suppressed tick at the cap still "
+                  "counts");
+            check(toasts.count() == 1,
+                  "appsummchat: first toast expired by the "
+                  "suppressed tick");
+            check(!app.missed_chat_messages(),
+                  "appsummchat: suppressed cap drop misses nothing");
+            check(post(log, "f", "Fay", "six", 110.0),
+                  "appsummchat: cap log posts sixth");
+            check(app.tick(111.0, false),
+                  "appsummchat: cap second suppressed tick runs");
+            check(summary.messages_received() == 4,
+                  "appsummchat: second suppressed tick still "
+                  "counts");
+            check(toasts.count() == 0,
+                  "appsummchat: second toast expired by the next "
+                  "suppressed tick");
+            check(panel.hide(),
+                  "appsummchat: cap hide again runs");
+            check(post(log, "me", "Me", "last", 112.0, true),
+                  "appsummchat: cap log posts last echo");
+            check(app.tick(113.0, false),
+                  "appsummchat: cap resumed tick runs");
+            check(summary.messages_sent() == 3 &&
+                      summary.messages_received() == 4,
+                  "appsummchat: resumed tick counts the echo");
+            check(toasts.count() == 0,
+                  "appsummchat: resumed echo posts no toast");
+            check(!app.missed_chat_messages(),
+                  "appsummchat: resumed drain still misses nothing");
+            check(notifier.seen_count() == 3,
+                  "appsummchat: resync reset the seen count to the "
+                  "window");
+        }
+
+        // A burst past the cap between ticks latches
+        // missed, and the dropped-unseen line is never
+        // counted — the survivors are.
+        {
+            ChatConfig cfg;
+            cfg.max_messages = 2;
+            ChatLog log(cfg);
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), &notifier);
+            check(app.start_session(100.0),
+                  "appsummchat: missed start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "appsummchat: missed log posts first");
+            check(app.tick(102.0, false),
+                  "appsummchat: missed first tick runs");
+            check(summary.messages_received() == 1,
+                  "appsummchat: missed first tick counts the line");
+            check(toasts.count() == 1,
+                  "appsummchat: missed first tick toasts");
+            check(post(log, "b", "Bob", "two", 103.0),
+                  "appsummchat: missed log posts second");
+            check(post(log, "c", "Carol", "three", 104.0),
+                  "appsummchat: missed log posts third");
+            check(post(log, "d", "Dave", "four", 105.0),
+                  "appsummchat: missed log posts fourth");
+            check(log.count() == 2,
+                  "appsummchat: missed burst dropped the unseen "
+                  "line");
+            check(app.tick(106.0, false),
+                  "appsummchat: missed burst tick runs");
+            check(summary.messages_received() == 3,
+                  "appsummchat: burst tick counts the survivors "
+                  "only");
+            check(toasts.count() == 3,
+                  "appsummchat: burst tick toasts the survivors");
+            check(app.missed_chat_messages(),
+                  "appsummchat: burst latches missed");
+            check(app.tick(107.0, false),
+                  "appsummchat: missed quiet tick runs");
+            check(summary.messages_received() == 3,
+                  "appsummchat: quiet tick counts nothing more");
+            check(app.missed_chat_messages(),
+                  "appsummchat: latch stays until a resync");
+        }
+
+        // Two distinct lines at one stamp both count.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), &notifier);
+            check(app.start_session(100.0),
+                  "appsummchat: stamp start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "appsummchat: stamp log posts first");
+            check(post(log, "me", "Me", "mine", 101.0, true),
+                  "appsummchat: stamp log posts echo at the same "
+                  "stamp");
+            check(app.tick(102.0, false),
+                  "appsummchat: stamp first tick runs");
+            check(summary.messages_received() == 1 &&
+                      summary.messages_sent() == 1,
+                  "appsummchat: stamp first tick counts both");
+            check(toasts.count() == 1,
+                  "appsummchat: stamp first tick toasts the "
+                  "received line");
+            check(post(log, "c", "Carol", "three", 103.0),
+                  "appsummchat: stamp log posts third");
+            check(post(log, "d", "Dave", "four", 103.0),
+                  "appsummchat: stamp log posts fourth at the same "
+                  "stamp");
+            check(app.tick(104.0, false),
+                  "appsummchat: stamp second tick runs");
+            check(summary.messages_received() == 3,
+                  "appsummchat: stamp second tick counts both new "
+                  "lines");
+            check(toasts.count() == 3,
+                  "appsummchat: stamp second tick toasts both");
+            check(app.summary_block(104.0).find(
+                      "Messages: 1 sent, 3 received") !=
+                      std::string::npos,
+                  "appsummchat: stamp block reads 1 and 3");
+        }
+
+        // With a summary but no notifier there is no drain
+        // for the watch to ride: the tick counts nothing,
+        // and hand notes still work.
+        {
+            ChatLog log;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), &summary);
+            check(app.is_valid(),
+                  "appsummchat: no-notifier app valid");
+            check(app.notifier() == nullptr,
+                  "appsummchat: no-notifier app holds no notifier");
+            check(app.start_session(100.0),
+                  "appsummchat: no-notifier start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "appsummchat: no-notifier log posts");
+            check(app.tick(102.0, false),
+                  "appsummchat: no-notifier tick runs");
+            check(summary.messages_received() == 0,
+                  "appsummchat: no-notifier tick counts nothing");
+            check(app.note_message(false),
+                  "appsummchat: no-notifier hand note works");
+            check(summary.messages_received() == 1,
+                  "appsummchat: hand note counts");
+            check(app.tick(103.0, false),
+                  "appsummchat: no-notifier second tick runs");
+            check(summary.messages_received() == 1,
+                  "appsummchat: second tick counts nothing more");
+        }
+
+        // With a notifier but no summary the tick toasts
+        // fine and the watch is a no-op.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.is_valid(),
+                  "appsummchat: no-summary app valid");
+            check(app.summary() == nullptr,
+                  "appsummchat: no-summary app holds no summary");
+            check(app.start_session(100.0),
+                  "appsummchat: no-summary start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "appsummchat: no-summary log posts");
+            check(app.tick(102.0, false),
+                  "appsummchat: no-summary tick runs");
+            check(toasts.count() == 1,
+                  "appsummchat: no-summary tick toasts");
+            check(!app.note_message(false),
+                  "appsummchat: no-summary note refuses");
+        }
+
+        // A refused tick notes nothing, and the next good
+        // tick counts the line.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), &notifier);
+            check(app.start_session(100.0),
+                  "appsummchat: refused start runs");
+            check(app.tick(100.0, false),
+                  "appsummchat: refused empty tick runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "appsummchat: refused log posts");
+            check(!app.tick(99.5, false),
+                  "appsummchat: backwards tick refuses");
+            check(summary.messages_received() == 0,
+                  "appsummchat: refused tick counts nothing");
+            check(notifier.seen_count() == 0,
+                  "appsummchat: refused tick marks nothing seen");
+            check(toasts.count() == 0,
+                  "appsummchat: refused tick posts nothing");
+            check(app.tick(102.0, false),
+                  "appsummchat: refused good tick runs");
+            check(summary.messages_received() == 1,
+                  "appsummchat: good tick counts the line");
+            check(toasts.count() == 1,
+                  "appsummchat: good tick toasts the line");
+        }
+
+        // A second session starts clean: the stop
+        // snapshots the counts, the next start resets
+        // them, and the old history never counts.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), &notifier);
+            check(app.start_session(100.0),
+                  "appsummchat: second-session start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "appsummchat: second-session log posts first");
+            check(post(log, "me", "Me", "mine", 102.0, true),
+                  "appsummchat: second-session log posts echo");
+            check(app.tick(103.0, false),
+                  "appsummchat: second-session tick runs");
+            check(summary.messages_sent() == 1 &&
+                      summary.messages_received() == 1,
+                  "appsummchat: first session counts both");
+            check(app.stop_session(200.0),
+                  "appsummchat: second-session stop runs");
+            check(app.stopped_summary_block().find(
+                      "Messages: 1 sent, 1 received") !=
+                      std::string::npos,
+                  "appsummchat: stop snapshots the counts");
+            check(app.summary_block_time_s() == 200.0,
+                  "appsummchat: stopped time is the stop time");
+            check(summary.messages_sent() == 0 &&
+                      summary.messages_received() == 0,
+                  "appsummchat: stop resets the counters");
+            check(app.start_session(300.0),
+                  "appsummchat: second start runs");
+            check(app.stopped_summary_block().empty(),
+                  "appsummchat: second start clears the stopped "
+                  "block");
+            check(app.tick(301.0, false),
+                  "appsummchat: second-session quiet tick runs");
+            check(summary.messages_sent() == 0 &&
+                      summary.messages_received() == 0,
+                  "appsummchat: quiet tick counts no history");
+            check(toasts.count() == 0,
+                  "appsummchat: quiet tick posts no toast");
+            check(post(log, "c", "Carol", "three", 302.0),
+                  "appsummchat: second-session log posts new line");
+            check(app.tick(303.0, false),
+                  "appsummchat: second-session new tick runs");
+            check(summary.messages_received() == 1,
+                  "appsummchat: new tick counts only the new line");
+            check(toasts.visible().size() == 1 &&
+                      toasts.visible()[0].text == "Carol: three",
+                  "appsummchat: new tick toasts only the new line");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

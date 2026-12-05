@@ -29,7 +29,15 @@ publishes its block at the stop.
   event (the chat log post, the gesture start, the
   teleport record) calls the matching note in the same
   place — the app does not watch those subsystems, it
-  is told.
+  is told. Since M17.3 the chat note is the exception:
+  when a chat-toast notifier is wired, `tick()` watches
+  the log and notes newly-seen lines itself, so the
+  caller stops calling `note_message()` by hand (and
+  must not call it for a line the watch will see, or
+  the line counts twice) — see
+  docs/M17-SUMMARY-CHAT-WATCH.md. The gesture and
+  teleport notes stay hand-called until their watches
+  land (M17.4 / M17.5).
 - **Live read.** `summary_block(now_s)` reads the
   summary's block live — the five lines in order, the
   time read live from the play-time clock. "" when no
@@ -104,12 +112,15 @@ and notes refused).
   is Windows-gated (main.cpp does not construct VrApp
   yet). The block is the app's to hand over; painting
   it is the leg's.
-- The app does not watch the chat log, the gesture
-  player, or the teleport history: the caller that
-  owns each event calls the matching note. Wiring
-  those call sites into the frame loop is the next
-  chunk (M13.5 owns the toast poll; the note call
-  sites ride the same per-frame join).
+- The app now watches the chat log (M17.3): `tick()`
+  notes newly-seen lines into the summary, so the
+  caller stops calling `note_message()` by hand when a
+  notifier is wired. The gesture player and the
+  teleport history are still unwatched: the caller that
+  owns each event calls the matching note. Wiring those
+  call sites into the frame loop is the next chunk
+  (M17.4 / M17.5; the note call sites ride the same
+  per-frame join the chat watch rides).
 - Sending anything in the summary to the grid is out
   of scope — the summary is a mirror-window block,
   not a grid statistic. No `lp_*` surface is involved.

@@ -5,6 +5,17 @@
 
 namespace lpoculus {
 
+// Two chat lines are the same log line when every field
+// the log owns matches (posted_s included) — the same
+// comparison the notifier uses for its own watermark, so
+// the chat watch skips exactly the lines the drain
+// already saw.
+bool same_chat_message(const ChatMessage& a, const ChatMessage& b) {
+    return a.agent_id == b.agent_id &&
+           a.display_name == b.display_name && a.text == b.text &&
+           a.from_self == b.from_self && a.posted_s == b.posted_s;
+}
+
 bool VrApp::valid_now(double now_s) const {
     if (!std::isfinite(now_s) || now_s < 0.0) {
         last_error_ = "VrApp: invalid time";
@@ -45,6 +56,108 @@ void VrApp::forward_toast_events() {
             forwarded.text = e.text;
             events_.push_back(forwarded);
         }
+    }
+}
+
+void VrApp::note_new_chat_lines() {
+    if (summary_ == nullptr || notifier_ == nullptr ||
+        notifier_->log() == nullptr)
+        return;
+    const std::vector<ChatMessage>& messages =
+        notifier_->log()->messages();
+    // How many leading messages at the last-noted stamp
+    // are survivors the watch already counted: a cap drop
+    // can only remove the oldest of the noted list, so
+    // the survivors are a suffix of it — find the longest
+    // prefix of this stamp's group in the log that equals
+    // a suffix of the noted list. Everything after that
+    // prefix at the same stamp is new. (The notifier's
+    // poll does this same walk for its own watermark; the
+    // watch keeps its own because the summary counts the
+    // self lines the toast drain only skips.)
+    std::size_t skip_at_stamp = 0;
+    if (summary_chat_last_stamp_ >= 0.0 &&
+        !summary_chat_last_stamp_noted_.empty()) {
+        std::size_t group_start = messages.size();
+        std::size_t group_size = 0;
+        for (std::size_t i = 0; i < messages.size(); ++i) {
+            if (messages[i].posted_s == summary_chat_last_stamp_) {
+                if (group_size == 0) group_start = i;
+                ++group_size;
+            }
+        }
+        const std::size_t remembered =
+            summary_chat_last_stamp_noted_.size();
+        std::size_t best = 0;
+        const std::size_t max_try =
+            group_size < remembered ? group_size : remembered;
+        for (std::size_t k = max_try; k > 0; --k) {
+            bool match = true;
+            for (std::size_t i = 0; i < k; ++i) {
+                if (!same_chat_message(
+                        messages[group_start + i],
+                        summary_chat_last_stamp_noted_[remembered - k +
+                                                      i])) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                best = k;
+                break;
+            }
+        }
+        skip_at_stamp = best;
+    }
+
+    std::size_t skipped_at_stamp = 0;
+    for (const ChatMessage& message : messages) {
+        if (message.posted_s < summary_chat_last_stamp_) {
+            // Already noted: the watermark is the stamp of
+            // the most recently noted line, stamps never
+            // decrease down the log, so anything older
+            // precedes it in arrival order and was noted
+            // on an earlier tick.
+            continue;
+        }
+        if (message.posted_s == summary_chat_last_stamp_) {
+            if (skipped_at_stamp < skip_at_stamp) {
+                ++skipped_at_stamp;
+                continue;  // already noted at this stamp
+            }
+            // A new line at the same stamp: fall through
+            // to note it below.
+        }
+        // A refused note stops the walk at the refused
+        // line: the watermark stays behind it, so the next
+        // tick retries it, and the frame never fails for
+        // it — the way a refused poll keeps its place.
+        // Unreachable for a valid app (the constructor
+        // rejects a mis-wired summary), so the branch is
+        // defensive.
+        if (!summary_->note_message(message.from_self)) return;
+        // Advance the watermark past the noted line.
+        if (message.posted_s == summary_chat_last_stamp_) {
+            summary_chat_last_stamp_noted_.push_back(message);
+        } else {
+            summary_chat_last_stamp_ = message.posted_s;
+            summary_chat_last_stamp_noted_.clear();
+            summary_chat_last_stamp_noted_.push_back(message);
+        }
+    }
+}
+
+void VrApp::reset_summary_chat_watch() {
+    summary_chat_last_stamp_ = -1.0;
+    summary_chat_last_stamp_noted_.clear();
+    if (notifier_ == nullptr || notifier_->log() == nullptr) return;
+    const std::vector<ChatMessage>& messages =
+        notifier_->log()->messages();
+    if (messages.empty()) return;
+    summary_chat_last_stamp_ = messages.back().posted_s;
+    for (const ChatMessage& message : messages) {
+        if (message.posted_s == summary_chat_last_stamp_)
+            summary_chat_last_stamp_noted_.push_back(message);
     }
 }
 
@@ -325,6 +438,11 @@ bool VrApp::start_session(double now_s) {
     // runs only after the play-time start succeeded, so a
     // refused start leaves the counters alone.
     if (summary_ != nullptr) (void)summary_->reset();
+    // M17.3: the chat watch resets with the counters —
+    // the history the log already holds never counts in
+    // the new session, the way the start resync above
+    // never toasts it.
+    reset_summary_chat_watch();
     stopped_summary_block_.clear();
     stopped_summary_time_s_ = -1.0;
     last_now_s_ = now_s;
@@ -501,6 +619,21 @@ bool VrApp::tick(double now_s, bool had_input) {
         }
     }
     forward_toast_events();
+    // M17.3: note the newly-seen log lines into the
+    // wired session summary — sent when from_self,
+    // received otherwise — so the caller stops calling
+    // note_message() by hand. The watch runs after the
+    // poll branch and before the log prune below, so a
+    // line pruned on this frame was already noted, and it
+    // runs on a suppressed tick too: suppression stops
+    // the toast, not the count. The watch needs both a
+    // summary and a notifier wired; with a summary but
+    // no notifier the caller keeps noting by hand. It
+    // emits no app event, and a refused note never fails
+    // a frame — the watch keeps its place and retries
+    // the line on the next tick, the way a refused poll
+    // does.
+    note_new_chat_lines();
     // M16.4: tick the notifier's toast queue once per
     // frame, so an expired toast leaves the queue on a
     // frame instead of waiting for the frame loop to

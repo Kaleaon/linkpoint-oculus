@@ -58,6 +58,39 @@
 //     seen without a toast) instead of posting them, and
 //     the missed latch never fires for a suppressed line;
 //     a toast already posted stays until its M16.4 expiry.
+//     A tick also notes the newly-seen log lines into the
+//     wired session summary (M17.3 — the M13.1 chat watch):
+//     one note per line the drain just saw, sent when
+//     from_self, received otherwise, so the caller stops
+//     calling note_message() by hand. The watch rides the
+//     log's messages() with a stamp watermark of its own
+//     — the posted_s of the last line noted, plus the
+//     lines at that stamp already noted — the same shape
+//     as the notifier's own watermark, because a count
+//     would break on the resync branch: resync() resets
+//     the notifier's seen_count() to the log's current
+//     size, so a tail of length seen_count() minus the
+//     baseline reads zero on every suppressed tick once
+//     the log has ever dropped a line, and the summary
+//     would stop counting entirely while the chat panel
+//     is open. The watch runs after the poll branch and
+//     before the log prune, so a line pruned on this
+//     frame was already noted, and it runs on a
+//     suppressed tick too — suppression stops the toast,
+//     not the count, because the wearer still read the
+//     line in the panel. A line dropped from the log
+//     before any tick saw it is never counted (the log
+//     keeps no lifetime total, so its from_self is
+//     unrecoverable) — the missed-messages latch is the
+//     record of that loss, and a line dropped after
+//     being seen was already counted. The watch emits
+//     no app event, the way note_message() emits none,
+//     and it needs both a summary and a notifier wired:
+//     with a summary but no notifier the caller keeps
+//     noting by hand. A refused note never fails a
+//     frame — the watch stops at the refused line and
+//     the next tick retries it, the way a refused poll
+//     keeps its place.
 //     A tick also polls the wired M12.5 onboarding gate
 //     (M14.2 — one update() per tick that passes
 //     validation, before the session check, so the gate
@@ -1260,7 +1293,12 @@ public:
     // summary wired, or with no session running — the
     // counters untouched, last_error set. A forward is
     // not a clock call: it never moves the app's clock
-    // floor, and it emits no app event.
+    // floor, and it emits no app event. Since M17.3 the
+    // per-frame watch owns this note whenever a notifier
+    // is wired — the caller must not call this for a line
+    // the watch will see, or the line counts twice — and
+    // this call remains the path only when no notifier is
+    // wired, where there is no drain for the watch to ride.
     bool note_message(bool from_self);
     // Forward one gesture played to the session summary.
     // Refuses on an invalid app, with no summary wired,
@@ -2247,6 +2285,25 @@ private:
     // is wired or the poll posted nothing.
     void forward_toast_events();
 
+    // Note the newly-seen log lines into the wired
+    // session summary (M17.3): one note_message() per
+    // line past the chat watch's stamp watermark, sent
+    // when from_self, received otherwise. No-op when no
+    // summary or no notifier is wired (with no notifier
+    // there is no drain for the watch to ride, and the
+    // caller notes by hand). A refused note stops the
+    // walk at the refused line — the watermark stays
+    // behind it, so the next tick retries it — and never
+    // fails the frame.
+    void note_new_chat_lines();
+
+    // Reset the chat watch's watermark to the log's
+    // current end (M17.3): the history the log already
+    // holds never counts in the new session, the way the
+    // start_session resync never toasts it. No-op when
+    // no notifier or log is wired.
+    void reset_summary_chat_watch();
+
     // Forward the mic's events from the last mic call
     // into events_, mapping kMuted / kUnmuted /
     // kTalkStarted / kTalkStopped / kModeChanged onto
@@ -2360,6 +2417,16 @@ private:
     NearbyRadar* radar_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
+    // The chat watch's stamp watermark (M17.3): the
+    // posted_s of the last log line noted into the
+    // session summary (-1 before any line is noted this
+    // session), and the lines at that stamp already
+    // noted, in arrival order — the same shape as the
+    // notifier's own watermark. A cap drop can only
+    // remove the oldest of the noted list, so the
+    // survivors are always a suffix of it.
+    double summary_chat_last_stamp_ = -1.0;
+    std::vector<ChatMessage> summary_chat_last_stamp_noted_;
     std::string cached_status_block_;
     double cached_status_time_s_ = -1.0;
     std::string stopped_summary_block_;

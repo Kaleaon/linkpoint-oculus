@@ -487,10 +487,14 @@ deferred. Full queue in docs/M17-APP.md.
   so the poll marks new lines seen instead of posting
   them — harness 9116 checks, 0 failures (97 new) —
   see docs/M17-TOAST-SUPPRESSION.md.
-- [ ] M17.3 session summary chat watch owned by the
-  app (the M13.1 follow-up: `tick()` notes newly-seen
-  log lines into the wired summary, so the caller
-  stops calling `note_message()` by hand).
+- [x] M17.3 session summary chat watch owned by the
+  app (Dec 5, 2026 — the M13.1 follow-up: `tick()` notes
+  newly-seen log lines into the wired summary, so the
+  caller stops calling `note_message()` by hand; the
+  watch keeps a stamp watermark of its own because the
+  queue text's `seen_count()` tail breaks on the resync
+  branch — harness 9273 checks, 0 failures (157 new) —
+  see docs/M17-SUMMARY-CHAT-WATCH.md).
 - [ ] M17.4 session summary gesture watch owned by
   the app (the second M13.1 watch: `tick()` notes
   gestures from the player events it already

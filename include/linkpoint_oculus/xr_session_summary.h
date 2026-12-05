@@ -21,12 +21,14 @@
 // history holds a capped back-stack — none of them can
 // answer "how many this session" by a live read, so the
 // summary counts events as they happen and the app forwards
-// them: note_message() on every ChatLog::post() (sent vs
-// received by from_self), note_gesture() on every
-// GesturePlayer::start(), and note_teleport() on every
-// genuine new teleport (the same place the app calls
-// TeleportHistory::record() — back / forward navigation is
-// not a new teleport and is never counted). A count read live
+// them: since M17.3 the app's tick watches the chat log and
+// notes newly-seen lines itself (note_message() by hand
+// remains only when no chat-toast notifier is wired),
+// note_gesture() on every GesturePlayer::start(), and
+// note_teleport() on every genuine new teleport (the same
+// place the app calls TeleportHistory::record() — back /
+// forward navigation is not a new teleport and is never
+// counted). A count read live
 // would undercount a long session; a count kept here is exact
 // for the session, or it is reset and reads 0. The summary
 // owns only its counters; the clock is the app's, held as a
