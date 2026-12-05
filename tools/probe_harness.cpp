@@ -26306,6 +26306,496 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M14.6 VrApp owns the gesture play ---
+    // play_gesture() / stop_gesture() drive the wired
+    // M9.4 player as app calls at the app clock, tick()
+    // advances the player once per frame so a one-shot
+    // gesture finishes on a frame, and the player's own
+    // events are forwarded as the app's — so main.cpp
+    // stops driving the player by hand and the picker
+    // panel's clicks and the app's calls join on one
+    // player. The calls require a session running, a
+    // stop_session stops a gesture still playing, and
+    // note_gesture() still counts the play in the
+    // session summary.
+    {
+        auto gesture_events_are = [](const VrApp& app,
+                                     std::vector<VrAppEvent> want) {
+            if (app.events().size() != want.size()) return false;
+            for (size_t i = 0; i < want.size(); ++i) {
+                const VrAppEvent& got = app.events()[i];
+                const VrAppEvent& exp = want[i];
+                if (got.kind != exp.kind ||
+                    got.gesture != exp.gesture ||
+                    got.at_s != exp.at_s) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        auto started = [](GestureKind kind, double at) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kGestureStarted;
+            e.gesture = kind;
+            e.at_s = at;
+            return e;
+        };
+        auto stopped = [](GestureKind kind, double at) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kGestureStopped;
+            e.gesture = kind;
+            e.at_s = at;
+            return e;
+        };
+        auto finished = [](GestureKind kind, double at) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kGestureFinished;
+            e.gesture = kind;
+            e.at_s = at;
+            return e;
+        };
+
+        // The play case: wave starts, a nod replaces it
+        // (the stop for the old gesture first, then the
+        // start for the new one), a stop ends it, and the
+        // calls move the app's clock floor.
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, &player);
+            check(app.is_valid(), "appgesture: wired app valid");
+            check(app.gesture_player() == &player,
+                  "appgesture: player kept");
+            check(app.current_gesture() == GestureKind::kInvalid,
+                  "appgesture: no gesture at start");
+            check(!app.gesture_is_playing(),
+                  "appgesture: not playing at start");
+            check(app.start_session(100.0),
+                  "appgesture: play start runs");
+            check(app.play_gesture(GestureKind::kWave, 100.0),
+                  "appgesture: play wave runs");
+            check(app.current_gesture() == GestureKind::kWave,
+                  "appgesture: wave reads playing");
+            check(app.gesture_is_playing(),
+                  "appgesture: wave is playing");
+            check(gesture_events_are(
+                      app, {started(GestureKind::kWave, 100.0)}),
+                  "appgesture: wave emits started");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kGestureStarted)) ==
+                      "gesture-started",
+                  "appgesture: started event named");
+            check(app.play_gesture(GestureKind::kNod, 101.0),
+                  "appgesture: play nod runs");
+            check(app.current_gesture() == GestureKind::kNod,
+                  "appgesture: nod replaces wave");
+            check(gesture_events_are(
+                      app,
+                      {stopped(GestureKind::kWave, 101.0),
+                       started(GestureKind::kNod, 101.0)}),
+                  "appgesture: replace emits stopped then "
+                  "started");
+            check(app.stop_gesture(102.0),
+                  "appgesture: stop runs");
+            check(app.current_gesture() == GestureKind::kInvalid,
+                  "appgesture: no gesture after stop");
+            check(!app.gesture_is_playing(),
+                  "appgesture: not playing after stop");
+            check(gesture_events_are(
+                      app, {stopped(GestureKind::kNod, 102.0)}),
+                  "appgesture: stop emits stopped");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kGestureStopped)) ==
+                      "gesture-stopped",
+                  "appgesture: stopped event named");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kGestureFinished)) ==
+                      "gesture-finished",
+                  "appgesture: finished event named");
+            check(app.last_seen_s() == 102.0,
+                  "appgesture: play and stop move the clock");
+        }
+
+        // The tick-finish case: a one-shot nod finishes
+        // on the frame that reaches its end time, at the
+        // exact end time even when the tick lands late,
+        // and a looping wave never finishes on a tick.
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, &player);
+            check(app.start_session(100.0),
+                  "appgesture: finish start runs");
+            check(app.play_gesture(GestureKind::kNod, 100.0),
+                  "appgesture: finish play runs");
+            check(app.tick(100.5, true),
+                  "appgesture: tick before the end runs");
+            check(app.events().empty(),
+                  "appgesture: tick before the end emits "
+                  "nothing");
+            check(app.gesture_is_playing(),
+                  "appgesture: nod still playing before the "
+                  "end");
+            check(app.tick(101.5, true),
+                  "appgesture: tick at the end runs");
+            check(gesture_events_are(
+                      app, {finished(GestureKind::kNod, 101.5)}),
+                  "appgesture: tick at the end emits "
+                  "finished at the exact end");
+            check(!app.gesture_is_playing(),
+                  "appgesture: nod idle after the finish");
+            check(app.tick(102.0, true),
+                  "appgesture: tick after the finish runs");
+            check(app.events().empty(),
+                  "appgesture: tick after the finish emits "
+                  "nothing");
+        }
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, &player);
+            check(app.start_session(100.0),
+                  "appgesture: late start runs");
+            check(app.play_gesture(GestureKind::kNod, 100.0),
+                  "appgesture: late play runs");
+            check(app.tick(103.0, true),
+                  "appgesture: late tick runs");
+            check(gesture_events_are(
+                      app, {finished(GestureKind::kNod, 101.5)}),
+                  "appgesture: late tick finishes at the "
+                  "exact end, not the tick time");
+        }
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, &player);
+            check(app.start_session(100.0),
+                  "appgesture: loop start runs");
+            check(app.play_gesture(GestureKind::kWave, 100.0),
+                  "appgesture: loop play runs");
+            check(app.tick(110.0, true),
+                  "appgesture: loop tick runs");
+            check(app.events().empty(),
+                  "appgesture: looping wave never finishes "
+                  "on a tick");
+            check(app.gesture_is_playing(),
+                  "appgesture: looping wave still playing");
+        }
+
+        // The no-session case: play and stop refuse
+        // before the first start and after logout, and a
+        // stop_session stops a gesture still playing —
+        // silently, the player's own stopped event
+        // carrying it — so no gesture survives into the
+        // next session.
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, &player);
+            check(!app.play_gesture(GestureKind::kWave, 100.0),
+                  "appgesture: play before start refuses");
+            check(!player.is_playing(),
+                  "appgesture: refused play leaves the "
+                  "player idle");
+            check(!app.stop_gesture(100.0),
+                  "appgesture: stop before start refuses");
+            check(!app.last_error().empty(),
+                  "appgesture: no-session refusal sets an "
+                  "error");
+            check(app.events().empty(),
+                  "appgesture: no-session refusals emit "
+                  "nothing");
+            check(app.start_session(100.0),
+                  "appgesture: no-session start runs");
+            check(app.play_gesture(GestureKind::kWave, 101.0),
+                  "appgesture: no-session play runs");
+            check(app.stop_session(200.0),
+                  "appgesture: no-session stop runs");
+            check(!player.is_playing(),
+                  "appgesture: stop ends the playing gesture");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStopped,
+                  "appgesture: stop emits only "
+                  "session-stopped, no gesture event");
+            check(player.events().size() == 1 &&
+                      player.events()[0].kind ==
+                          GestureEventKind::kStopped &&
+                      player.events()[0].gesture ==
+                          GestureKind::kWave &&
+                      player.events()[0].at_s == 200.0,
+                  "appgesture: player's own stopped carries "
+                  "the logout stop");
+            check(!app.play_gesture(GestureKind::kWave, 201.0),
+                  "appgesture: play after stop refuses");
+            check(app.start_session(300.0),
+                  "appgesture: restart runs");
+            check(!app.gesture_is_playing(),
+                  "appgesture: no gesture survives into the "
+                  "next session");
+        }
+
+        // The summary case: a play noted with
+        // note_gesture() counts in the session summary,
+        // and a refused play counts nothing.
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), &summary, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, &player);
+            check(app.is_valid(), "appgesture: summary app valid");
+            check(app.start_session(100.0),
+                  "appgesture: summary start runs");
+            check(app.play_gesture(GestureKind::kWave, 101.0),
+                  "appgesture: summary wave runs");
+            check(app.note_gesture(GestureKind::kWave),
+                  "appgesture: summary wave noted");
+            check(summary.gestures_played() == 1,
+                  "appgesture: summary counts one gesture");
+            check(app.play_gesture(GestureKind::kNod, 102.0),
+                  "appgesture: summary nod runs");
+            check(app.note_gesture(GestureKind::kNod),
+                  "appgesture: summary nod noted");
+            check(summary.gestures_played() == 2,
+                  "appgesture: summary counts two gestures");
+            check(!app.play_gesture(GestureKind::kInvalid, 103.0),
+                  "appgesture: invalid kind refuses");
+            check(summary.gestures_played() == 2,
+                  "appgesture: refused play counts nothing");
+            check(app.events().empty(),
+                  "appgesture: refused play emits nothing");
+        }
+
+        // Refusals: no player wired, a backwards or
+        // negative clock, and an invalid app — each
+        // leaves the player exactly as it was.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.is_valid(), "appgesture: no-player app valid");
+            check(app.gesture_player() == nullptr,
+                  "appgesture: no-player app holds null");
+            check(app.current_gesture() == GestureKind::kInvalid,
+                  "appgesture: no-player current reads "
+                  "invalid");
+            check(!app.gesture_is_playing(),
+                  "appgesture: no-player reads not playing");
+            check(app.start_session(100.0),
+                  "appgesture: no-player start runs");
+            check(!app.play_gesture(GestureKind::kWave, 101.0),
+                  "appgesture: no-player play refuses");
+            check(!app.stop_gesture(101.0),
+                  "appgesture: no-player stop refuses");
+            check(!app.last_error().empty(),
+                  "appgesture: no-player refusal sets an "
+                  "error");
+            check(app.events().empty(),
+                  "appgesture: no-player refusals emit "
+                  "nothing");
+        }
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, &player);
+            check(app.start_session(100.0),
+                  "appgesture: clock start runs");
+            check(app.play_gesture(GestureKind::kWave, 100.0),
+                  "appgesture: clock wave runs");
+            check(!app.play_gesture(GestureKind::kNod, 99.0),
+                  "appgesture: backwards play refuses");
+            check(app.current_gesture() == GestureKind::kWave,
+                  "appgesture: refused play keeps the wave");
+            check(app.events().empty(),
+                  "appgesture: backwards play emits nothing");
+            check(!app.stop_gesture(99.0),
+                  "appgesture: backwards stop refuses");
+            check(app.gesture_is_playing(),
+                  "appgesture: refused stop keeps playing");
+        }
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, &player);
+            check(app.start_session(0.0),
+                  "appgesture: negative-clock start runs");
+            check(!app.play_gesture(GestureKind::kWave, -1.0),
+                  "appgesture: negative play refuses");
+            check(!player.is_playing(),
+                  "appgesture: negative play leaves the "
+                  "player idle");
+        }
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            KeyboardDispatch bad(nullptr, nullptr);
+            VrApp app(nullptr, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, &bad, nullptr,
+                      nullptr, &player);
+            check(!app.is_valid(), "appgesture: invalid app invalid");
+            check(!app.play_gesture(GestureKind::kWave, 100.0),
+                  "appgesture: invalid app play refuses");
+            check(!app.stop_gesture(100.0),
+                  "appgesture: invalid app stop refuses");
+            check(!player.is_playing(),
+                  "appgesture: invalid refusals leave the "
+                  "player idle");
+            check(app.events().empty(),
+                  "appgesture: invalid refusals emit nothing");
+        }
+
+        // Wiring: a player wired only through the picker
+        // panel in VrAppPanels drives the app's gesture
+        // calls, a trailing player wins over the panel's,
+        // and a picker with no player behind it wires
+        // nothing — plus the panel click and the app tick
+        // join on one player, so a gesture the picker
+        // started finishes on the app's frame.
+        {
+            GesturePlayer player;
+            GesturePickerPanel picker(&player);
+            VrAppPanels wired;
+            wired.gesture_picker = &picker;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired);
+            check(app.is_valid(),
+                  "appgesture: panels-only app valid");
+            check(app.gesture_player() == &player,
+                  "appgesture: panels-only player kept");
+            check(app.start_session(100.0),
+                  "appgesture: panels-only start runs");
+            check(app.play_gesture(GestureKind::kWave, 101.0),
+                  "appgesture: panels-only play runs");
+            check(player.is_playing(),
+                  "appgesture: panels-only play drives the "
+                  "panel player");
+            check(picker.row_label(0) == "Wave (looping) [playing]",
+                  "appgesture: picker row marks the playing "
+                  "gesture");
+        }
+        {
+            GesturePlayer player;
+            GesturePickerPanel picker(&player);
+            VrAppPanels wired;
+            wired.gesture_picker = &picker;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired);
+            check(app.start_session(100.0),
+                  "appgesture: panel-click start runs");
+            check(picker.handle_click(0.5, 0.85, 100.0),
+                  "appgesture: panel nod click runs");
+            check(picker.events().size() == 1 &&
+                      picker.events()[0].kind ==
+                          GesturePickerEventKind::kGestureStarted &&
+                      picker.events()[0].gesture ==
+                          GestureKind::kNod,
+                  "appgesture: panel click starts the nod");
+            check(app.tick(101.5, true),
+                  "appgesture: panel-click tick runs");
+            check(gesture_events_are(
+                      app, {finished(GestureKind::kNod, 101.5)}),
+                  "appgesture: app tick finishes the "
+                  "picker-started nod");
+        }
+        {
+            GesturePlayer panel_player;
+            GesturePlayer trailing_player;
+            GesturePickerPanel picker(&panel_player);
+            VrAppPanels wired;
+            wired.gesture_picker = &picker;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired,
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, &trailing_player);
+            check(app.is_valid(),
+                  "appgesture: trailing-wins app valid");
+            check(app.gesture_player() == &trailing_player,
+                  "appgesture: trailing player wins");
+            check(app.start_session(100.0),
+                  "appgesture: trailing-wins start runs");
+            check(app.play_gesture(GestureKind::kWave, 101.0),
+                  "appgesture: trailing-wins play runs");
+            check(trailing_player.is_playing(),
+                  "appgesture: trailing-wins play drives the "
+                  "trailing player");
+            check(!panel_player.is_playing(),
+                  "appgesture: trailing-wins play leaves the "
+                  "panel player alone");
+        }
+        {
+            GesturePickerPanel picker(nullptr);
+            VrAppPanels wired;
+            wired.gesture_picker = &picker;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired);
+            check(app.is_valid(),
+                  "appgesture: null-player app valid");
+            check(app.gesture_player() == nullptr,
+                  "appgesture: null-player panel wires "
+                  "nothing");
+            check(app.start_session(100.0),
+                  "appgesture: null-player start runs");
+            check(!app.play_gesture(GestureKind::kWave, 101.0),
+                  "appgesture: null-player play refuses");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

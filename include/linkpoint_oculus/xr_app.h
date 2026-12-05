@@ -65,6 +65,14 @@
 //     still polls the gate, because the frame loop ticks
 //     from launch, before any session exists, and that is
 //     how the gate opens during onboarding.
+//     A tick also advances the wired M9.4 gesture player
+//     (M14.6 — one tick() per successful tick, after the
+//     session check, so a one-shot gesture finishes on a
+//     frame and the finish is forwarded as the app's own
+//     kGestureFinished event); a refused player tick never
+//     fails a frame, the way a refused notifier poll never
+//     does — the player keeps its place and the finish
+//     surfaces when the app clock catches up.
 //   * status_block(now) — the mirror window's block, read
 //     live from the wired MirrorStatus (M7.3 + the M11.6
 //     voice line); "" when no status is wired. A live
@@ -150,6 +158,30 @@
 //     not clock calls: the selector keeps no time, so they take
 //     no now_s and never move the app's clock floor. Sending chat
 //     with a scope still waits on the lp_* chat surface.
+//   * play_gesture() / stop_gesture() — the app owns the M9.4
+//     gesture player (M14.6): play / stop as app calls at the
+//     app clock, so the mirror window and any non-panel trigger
+//     (a Touch shortcut) play a gesture without driving the
+//     player by hand, and tick() advances the player once per
+//     frame, so a one-shot gesture finishes on a frame and the
+//     finish is forwarded as the app's own kGestureFinished
+//     event. The player's own events are forwarded as the app's
+//     (kGestureStarted / kGestureStopped / kGestureFinished,
+//     carrying the gesture and the time it happened at), in the
+//     player's own order — a play that replaces a playing
+//     gesture forwards the stop for the old one first, then the
+//     start for the new one. The calls require a session
+//     running — a gesture is the avatar doing something
+//     in-world — and they are clock calls: they take a now_s,
+//     refuse a non-finite or backwards clock, and move the
+//     app's clock floor on success, the way start_session /
+//     stop_session / tick do. A stop_session stops a gesture
+//     still playing (the avatar leaves the world, so a looping
+//     wave must not resume waving in the next session when its
+//     tick resumes); the stop is silent — the player's own
+//     kStopped carries it, the way the keyboard disarm emits
+//     no app event. Sending a gesture to the grid still waits
+//     on the lp_* animation surface.
 //   * clear_chat_search() — the app owns the M10.5
 //     filter's clear path (M14.3): one call clears the
 //     filter on the chat panel and, when the keyboard is
@@ -215,7 +247,7 @@
 // the mirror status, the session summary, the avatar
 // details panel, the onboarding gate, the chat-toast
 // notifier, the keyboard, the keyboard dispatch, the mic,
-// and the chat scope selector are optional
+// the chat scope selector, and the gesture player are optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
 // means no panel to close, no status means no block, no
@@ -242,6 +274,15 @@
 // the caller names it once, in the struct, and gets both the
 // panel registration (M13.3) and the scope ownership
 // (M14.5); a trailing selector, when one is given, wins.
+// The gesture player fills the same way again (M14.6):
+// when it is wired only through the picker panel in
+// VrAppPanels (the trailing player argument left null), the
+// player behind the picker is the player the app drives —
+// the caller names it once, in the panel, and gets both the
+// panel registration (M13.3) and the gesture ownership; a
+// trailing player, when one is given, wins. A picker panel
+// with no player behind it fills nothing — the app simply
+// has no player wired, and the gesture calls refuse.
 // A wired summary must be built on the play-time session's
 // own clock — the app's time line is that clock's — so a
 // summary on any other clock (or on no clock) makes an
@@ -259,8 +300,8 @@
 // first and then pushes that call's events, so events()
 // always reads as "what this call did".
 // stop_session's one partial case: the panel is closed
-// (and the keyboard opening disarmed, M13.6) before the
-// play-time session stops, and a play-time refusal after
+// (the keyboard opening disarmed, M13.6, and a playing
+// gesture stopped, M14.6) before the play-time session stops, and a play-time refusal after
 // a good clock is only reachable when
 // something outside the app drove the play-time clock
 // past now_s — the app's own calls can never do that.
@@ -291,6 +332,7 @@
 #include "linkpoint_oculus/xr_chat_scope.h"
 #include "linkpoint_oculus/xr_chat_toast.h"
 #include "linkpoint_oculus/xr_friends_panel.h"
+#include "linkpoint_oculus/xr_gesture.h"
 #include "linkpoint_oculus/xr_gesture_picker.h"
 #include "linkpoint_oculus/xr_help_panel.h"
 #include "linkpoint_oculus/xr_idle.h"
@@ -333,6 +375,14 @@ namespace lpoculus {
 // the app emits the change — the scope + whisper target
 // after the call, in the scope / agent_id / name fields.
 // A set that changes nothing emits no event.
+// kGestureStarted / kGestureStopped / kGestureFinished are
+// the M9.4 player's own events forwarded as the app's
+// (M14.6): the gesture and the time it happened at, in the
+// gesture / at_s fields, in the player's own order — a play
+// that replaces a playing gesture forwards the stop for the
+// old one first, then the start for the new one, and a
+// finish carries the exact end time (start + duration), not
+// the tick's time.
 enum class VrAppEventKind : int {
     kSessionStarted = 0,
     kSessionStopped = 1,
@@ -347,6 +397,9 @@ enum class VrAppEventKind : int {
     kMicModeChanged = 10,
     kChatScopeChanged = 11,
     kChatScopeTargetChanged = 12,
+    kGestureStarted = 13,
+    kGestureStopped = 14,
+    kGestureFinished = 15,
 };
 
 struct VrAppEvent {
@@ -369,6 +422,15 @@ struct VrAppEvent {
     // for every other kind (and for a scope with no
     // target).
     std::string name;
+    // The gesture for kGestureStarted / kGestureStopped /
+    // kGestureFinished; kInvalid for every other kind.
+    GestureKind gesture = GestureKind::kInvalid;
+    // The time the gesture event happened at, for
+    // kGestureStarted / kGestureStopped /
+    // kGestureFinished (for kGestureFinished, the exact
+    // end time, start + duration — the tick may have
+    // landed after it); 0 for every other kind.
+    double at_s = 0.0;
 };
 
 // --- App hooks --------------------------------------------------------
@@ -421,8 +483,9 @@ struct VrAppPanels {
 // required; the resumer, the panel manager, the mirror
 // status, the session summary, the avatar details
 // panel, the onboarding gate, the chat-toast
-// notifier, the keyboard, the keyboard dispatch, and the
-// mic are optional (null means unwired). The panels in
+// notifier, the keyboard, the keyboard dispatch, the
+// mic, the chat scope selector, and the gesture player
+// are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
 // play-time session's own clock (see the file comment).
@@ -440,7 +503,9 @@ struct VrAppPanels {
 // a selector on a null roster or rig makes an invalid
 // app the same way. The mic is always valid — it keeps no clock
 // and no pointers — so a wired mic never makes an
-// invalid app.
+// invalid app. The gesture player is always valid too —
+// it keeps no pointers and has no invalid state — so a
+// wired player never makes an invalid app.
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -456,7 +521,8 @@ public:
           VrKeyboard* keyboard = nullptr,
           KeyboardDispatch* dispatch = nullptr,
           MicState* mic = nullptr,
-          ChatScopeSelector* scope = nullptr)
+          ChatScopeSelector* scope = nullptr,
+          GesturePlayer* player = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -472,6 +538,11 @@ public:
           dispatch_(dispatch),
           mic_(mic),
           scope_(scope != nullptr ? scope : wired.chat_scope),
+          player_(player != nullptr
+                      ? player
+                      : (wired.gesture_picker != nullptr
+                             ? wired.gesture_picker->player()
+                             : nullptr)),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -849,6 +920,43 @@ public:
     // and is not a clock call, like set_chat_scope.
     bool set_chat_whisper_target(const std::string& agent_id);
 
+    // Play a gesture (M14.6): start the M9.4 gesture at
+    // now_s, as an app call — the picker panel's rows
+    // still start the player directly on a click, and
+    // this is the same start for the mirror window and
+    // any non-panel trigger (a Touch shortcut that plays
+    // a gesture without opening the picker). The player's
+    // own events are forwarded as the app's (a play that
+    // replaces a playing gesture forwards kGestureStopped
+    // for the old one first, then kGestureStarted for
+    // the new one), in the player's own order. Refuses on
+    // an invalid app, with no gesture player wired, with
+    // no session running, or when the player refuses
+    // (an invalid kind, or a backwards clock — reachable
+    // when the picker panel drove the player past the app
+    // clock by hand) — the player untouched, last_error
+    // from the player. Requires a session: a gesture is
+    // the avatar doing something in-world. A clock call:
+    // it takes a now_s, refuses a non-finite or backwards
+    // clock, and moves the app's clock floor on success.
+    // It does not count the gesture in the session
+    // summary — the caller notes the play with
+    // note_gesture() afterwards, the way the picker click
+    // handler does after a panel start (see
+    // xr_session_summary.h).
+    bool play_gesture(GestureKind kind, double now_s);
+    // Stop the playing gesture (M14.6): the same call as
+    // the picker's Stop row, as an app call — for the
+    // mirror window and any non-panel trigger. The
+    // player's kStopped is forwarded as the app's
+    // kGestureStopped. Refuses on an invalid app, with
+    // no gesture player wired, with no session running,
+    // or when the player refuses (nothing playing, or a
+    // backwards clock) — the player untouched, last_error
+    // from the player. Requires a session and is a clock
+    // call, like play_gesture.
+    bool stop_gesture(double now_s);
+
     // The scope the next message goes to (M14.5), read
     // live from the wired selector — kNearby when no
     // selector is wired. A read-only call: it never
@@ -874,6 +982,20 @@ public:
     // A read-only call.
     bool chat_scope_ready_to_send() const {
         return scope_ != nullptr && scope_->ready_to_send();
+    }
+
+    // The gesture playing now (M14.6), or kInvalid when
+    // idle or when no gesture player is wired. A
+    // read-only call: it never requires a session running.
+    GestureKind current_gesture() const {
+        return player_ != nullptr ? player_->current_kind()
+                                  : GestureKind::kInvalid;
+    }
+    // True while a gesture is playing (M14.6). False
+    // while idle or when no gesture player is wired. A
+    // read-only call.
+    bool gesture_is_playing() const {
+        return player_ != nullptr && player_->is_playing();
     }
 
     // The session summary block at now_s, read live from
@@ -925,6 +1047,13 @@ public:
     // leg reads summary_line() through it. A read-only
     // call.
     ChatScopeSelector* scope() const { return scope_; }
+    // The wired gesture player (M14.6) — the trailing
+    // argument when one was given, otherwise the player
+    // behind the picker panel in VrAppPanels (the panel
+    // the session registers); null when neither is wired.
+    // The Win32 leg reads summary_line() through it. A
+    // read-only call.
+    GesturePlayer* gesture_player() const { return player_; }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -1000,6 +1129,16 @@ private:
     // changed nothing.
     void forward_mic_events();
 
+    // Forward the gesture player's events from the last
+    // player call into events_, mapping kStarted /
+    // kStopped / kFinished onto the app's
+    // kGestureStarted / kGestureStopped /
+    // kGestureFinished, carrying the gesture and the time
+    // it happened at, in the player's own order. No-op
+    // when no player is wired or the call changed
+    // nothing.
+    void forward_gesture_events();
+
     // Refresh the cached status block from the wired
     // MirrorStatus at now_s (M12.7). No-op when no status
     // is wired; a block refusal keeps the last good block
@@ -1042,6 +1181,7 @@ private:
     KeyboardDispatch* dispatch_ = nullptr;
     MicState* mic_ = nullptr;
     ChatScopeSelector* scope_ = nullptr;
+    GesturePlayer* player_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;

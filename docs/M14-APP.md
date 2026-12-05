@@ -81,15 +81,20 @@ linkpoint-base.
   linkpoint-base. `include/linkpoint_oculus/xr_app.h` +
   `src/xr_app.cpp`, harness 7954 checks, 0 failures (109
   new) — see docs/M14-CHAT-SCOPE.md.
-- [ ] **M14.6 gesture play owned by the app**: `VrApp`
-  takes an optional trailing `GesturePlayer*` and owns
+- [x] **M14.6 gesture play owned by the app** (Dec 5, 2026):
+  `VrApp` takes an optional trailing `GesturePlayer*` and owns
   the M9.4 player — play / stop at the app clock,
   driven from the M10.1 picker panel, and `tick()`
   advances the player so a one-shot gesture finishes
   on a frame and the finish is forwarded as the app's
   own event; `note_gesture()` already forwards the
-  play to the M10.6 summary. Sending a gesture to the
-  grid still waits on the `lp_*` animation surface.
+  play to the M10.6 summary. A stop ends a gesture
+  still playing — the avatar leaves the world, so no
+  looping wave resumes in the next session. Sending a
+  gesture to the grid still waits on the `lp_*`
+  animation surface. `include/linkpoint_oculus/xr_app.h` +
+  `src/xr_app.cpp`, harness 8063 checks, 0 failures (109
+  new) — see docs/M14-GESTURE-PLAY.md.
 
 ## Not in M14
 

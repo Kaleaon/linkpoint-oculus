@@ -307,13 +307,19 @@ docs/M14-APP.md.
   7954 checks, 0 failures (109 new) — see
   docs/M14-CHAT-SCOPE.md. Sending with a scope still
   waits on the `lp_*` chat surface in linkpoint-base.
-- [ ] M14.6 gesture play owned by the app: `VrApp`
-  takes an optional trailing `GesturePlayer*` and owns
-  the M9.4 player — play / stop at the app clock,
+- [x] M14.6 gesture play owned by the app (Dec 5, 2026):
+  `VrApp` takes an optional trailing `GesturePlayer*` and
+  owns the M9.4 player — play / stop at the app clock,
   driven from the M10.1 picker panel, and `tick()`
   advances the player so a one-shot gesture finishes
-  on a frame. Sending a gesture to the grid still waits
-  on the `lp_*` animation surface.
+  on a frame and the finish is forwarded as the app's
+  own event; `note_gesture()` already forwards the play
+  to the M10.6 summary. A stop ends a gesture still
+  playing. Sending a gesture to the grid still waits
+  on the `lp_*` animation surface — `include/
+  linkpoint_oculus/xr_app.h` + `src/xr_app.cpp`, harness
+  8063 checks, 0 failures (109 new) — see
+  docs/M14-GESTURE-PLAY.md.
 
 ## Explicitly NOT in M1
 

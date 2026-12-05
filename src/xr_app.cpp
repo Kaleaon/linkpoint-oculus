@@ -73,6 +73,27 @@ void VrApp::forward_mic_events() {
     }
 }
 
+void VrApp::forward_gesture_events() {
+    if (player_ == nullptr) return;
+    for (const GestureEvent& e : player_->events()) {
+        VrAppEvent forwarded;
+        switch (e.kind) {
+            case GestureEventKind::kStarted:
+                forwarded.kind = VrAppEventKind::kGestureStarted;
+                break;
+            case GestureEventKind::kStopped:
+                forwarded.kind = VrAppEventKind::kGestureStopped;
+                break;
+            case GestureEventKind::kFinished:
+                forwarded.kind = VrAppEventKind::kGestureFinished;
+                break;
+        }
+        forwarded.gesture = e.gesture;
+        forwarded.at_s = e.at_s;
+        events_.push_back(forwarded);
+    }
+}
+
 bool VrApp::register_panels() {
     if (panels_ == nullptr) return true;
     // Register one plain panel: skip it when it is not
@@ -247,6 +268,19 @@ bool VrApp::stop_session(double now_s) {
     // would make the app invalid; clear always succeeds).
     if (dispatch_ != nullptr) (void)dispatch_->close();
     if (keyboard_ != nullptr) keyboard_->clear();
+    // M14.6: a gesture playing at logout ends with the
+    // session — the avatar leaves the world, so a looping
+    // wave must not resume waving in the next session
+    // when its tick resumes. Like the panel close above,
+    // this is not rolled back if the play-time stop then
+    // refuses: a stopped gesture is re-played by the app,
+    // not restored. The player's own kStopped carries the
+    // stop (the app emits no event for it), and a refusal
+    // is unreachable — the clock is validated and the
+    // player is only stopped while playing.
+    if (player_ != nullptr && player_->is_playing()) {
+        (void)player_->stop(now_s);
+    }
     if (!play_time_->stop_session(now_s)) {
         last_error_ = play_time_->last_error();
         return false;
@@ -328,6 +362,18 @@ bool VrApp::tick(double now_s, bool had_input) {
     // still forwarded below.
     if (notifier_ != nullptr) (void)notifier_->poll(now_s);
     forward_toast_events();
+    // M14.6: advance the wired gesture player once per
+    // frame, so a one-shot gesture finishes on a frame
+    // and the finish is forwarded as the app's own event.
+    // A refused player tick never fails a frame — the
+    // player keeps its place at the refused time and the
+    // finish surfaces when the app clock catches up
+    // (reachable only when the picker panel drove the
+    // player past the app clock by hand); the player's own
+    // tick is harmless when the panel also ticks it — a
+    // second tick at the same time is a no-op.
+    if (player_ != nullptr) (void)player_->tick(now_s);
+    forward_gesture_events();
     // M12.7: refresh the cached block once per
     // successful tick, after the idle tracker and the
     // resumer have advanced, so the block the mirror
@@ -757,6 +803,54 @@ bool VrApp::set_chat_whisper_target(const std::string& agent_id) {
     return true;
 }
 
+bool VrApp::play_gesture(GestureKind kind, double now_s) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (player_ == nullptr) {
+        last_error_ = "VrApp: no gesture player wired";
+        return false;
+    }
+    if (!valid_now(now_s)) return false;
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    if (!player_->start(kind, now_s)) {
+        last_error_ = player_->last_error();
+        return false;
+    }
+    last_now_s_ = now_s;
+    forward_gesture_events();
+    return true;
+}
+
+bool VrApp::stop_gesture(double now_s) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (player_ == nullptr) {
+        last_error_ = "VrApp: no gesture player wired";
+        return false;
+    }
+    if (!valid_now(now_s)) return false;
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    if (!player_->stop(now_s)) {
+        last_error_ = player_->last_error();
+        return false;
+    }
+    last_now_s_ = now_s;
+    forward_gesture_events();
+    return true;
+}
+
 std::string VrApp::summary_block(double now_s) const {
     if (summary_ == nullptr) return "";
     std::string block = summary_->block(now_s);
@@ -781,6 +875,9 @@ const char* VrApp::event_name(VrAppEventKind kind) {
         case VrAppEventKind::kChatScopeChanged: return "chat-scope-changed";
         case VrAppEventKind::kChatScopeTargetChanged:
             return "chat-scope-target-changed";
+        case VrAppEventKind::kGestureStarted: return "gesture-started";
+        case VrAppEventKind::kGestureStopped: return "gesture-stopped";
+        case VrAppEventKind::kGestureFinished: return "gesture-finished";
     }
     return "unknown";
 }
