@@ -254,6 +254,21 @@ bool VrApp::tick(double now_s, bool had_input) {
         return false;
     }
     if (!valid_now(now_s)) return false;
+    // M14.2: poll the wired onboarding gate once per
+    // tick that passes validation — before the session
+    // check, so the frame loop's ticks during onboarding
+    // drive the gate open the moment the flow hides, and
+    // once per successful tick while a session runs. A
+    // refused update never fails a frame: the gate stays
+    // as it was and its error stays on the gate, so a
+    // blocked gate (startup() never ran) never fails a
+    // tick or leaks its error into the app's last_error —
+    // the tick's own refusal, when there is one, is still
+    // the session check's "no session running" below.
+    // The gate's own events carry the open transition
+    // (kCompleted / kSkipped); the app emits no event for
+    // it.
+    if (gate_ != nullptr) (void)gate_->update();
     if (!play_time_->is_running()) {
         last_error_ = "VrApp: no session running";
         return false;

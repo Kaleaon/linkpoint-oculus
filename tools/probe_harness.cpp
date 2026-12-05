@@ -24422,6 +24422,266 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M14.2 VrApp owns the per-frame onboarding-gate update ---
+    // tick() polls the wired gate's update() once per tick
+    // that passes validation — before the session check,
+    // so the frame loop's ticks during onboarding drive
+    // the gate open the moment the flow hides, and once
+    // per successful tick while a session runs. A refused
+    // update never fails a frame: a blocked gate (startup
+    // never ran) leaves the tick's own "no session
+    // running" refusal in place and leaks no gate error
+    // into the app. The gate's own events carry the open
+    // transition; the app emits no event for it.
+    {
+        const std::filesystem::path appgate_tmp =
+            unique_harness_dir("lpoculus_appgate_harness");
+        std::filesystem::remove_all(appgate_tmp);
+        std::filesystem::create_directories(appgate_tmp);
+        auto state_file = [&](const char* name) {
+            return (appgate_tmp / name).string();
+        };
+        auto tos_file = [&](const char* name) {
+            return (appgate_tmp / name).string();
+        };
+        // The full walkthrough, as in the gate section:
+        // Welcome Continue, Terms Accept, Comfort
+        // Continue, Done Finish.
+        auto complete = [](OnboardingFlow& flow) {
+            return flow.handle_click(0.5, 0.9) &&
+                   flow.handle_click(0.5, 0.9) &&
+                   flow.handle_click(0.5, 0.3) &&
+                   flow.handle_click(0.5, 0.9);
+        };
+
+        // No gate wired: the session starts and ticks run
+        // as before, with nothing to poll.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.is_valid(), "appgate: no-gate app valid");
+            check(app.gate() == nullptr,
+                  "appgate: no-gate app keeps null");
+            check(app.start_session(100.0),
+                  "appgate: no-gate start runs");
+            check(app.tick(101.0, false),
+                  "appgate: no-gate tick runs");
+            check(app.events().empty(),
+                  "appgate: no-gate tick emits nothing");
+        }
+
+        // Onboarding needed: the app's ticks poll the gate
+        // while the flow shows (the gate stays closed, the
+        // tick still refuses for no session), and the first
+        // tick after the walkthrough finishes opens the
+        // gate — no hand update() from the caller, and the
+        // start runs on the next call.
+        {
+            TosAcceptance tos(tos_file("need_tos.txt"));
+            ComfortSettings comfort;
+            OnboardingFlow flow(&tos, &comfort, "agni",
+                                state_file("need_state.txt"));
+            OnboardingGate gate(&flow);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      &gate);
+            check(app.is_valid(), "appgate: needed app valid");
+            check(app.startup(), "appgate: needed startup runs");
+            check(gate.state() ==
+                      OnboardingGateState::kOnboarding,
+                  "appgate: needed gate is onboarding");
+            check(flow.visible(),
+                  "appgate: needed flow shows");
+            check(!app.tick(100.0, false),
+                  "appgate: tick while onboarding refuses");
+            check(app.last_error() ==
+                      "VrApp: no session running",
+                  "appgate: onboarding tick refuses for no "
+                  "session");
+            check(app.events().empty(),
+                  "appgate: onboarding tick emits nothing");
+            check(gate.state() ==
+                      OnboardingGateState::kOnboarding,
+                  "appgate: poll while the flow shows stays "
+                  "closed");
+            check(flow.visible(),
+                  "appgate: poll while the flow shows hides "
+                  "nothing");
+            check(gate.events().empty(),
+                  "appgate: poll clears the startup event "
+                  "with nothing to report");
+            check(!session.is_running(),
+                  "appgate: onboarding tick starts no session");
+            check(complete(flow),
+                  "appgate: needed walkthrough clicks run");
+            check(flow.completed(),
+                  "appgate: needed walkthrough completes");
+            check(!flow.visible(),
+                  "appgate: completed flow hides");
+            check(!gate.login_allowed(),
+                  "appgate: gate still closed before the "
+                  "opening tick");
+            check(!app.tick(101.0, false),
+                  "appgate: opening tick still refuses for "
+                  "no session");
+            check(app.last_error() ==
+                      "VrApp: no session running",
+                  "appgate: opening tick refuses for no "
+                  "session, not for the gate");
+            check(app.events().empty(),
+                  "appgate: opening tick emits no app event");
+            check(gate.login_allowed(),
+                  "appgate: opening tick opens the gate");
+            check(gate.events().size() == 1 &&
+                      gate.events()[0].kind ==
+                          OnboardingGateEventKind::kCompleted,
+                  "appgate: opening tick emits completed on "
+                  "the gate");
+            check(app.start_session(102.0),
+                  "appgate: start runs after the opening "
+                  "tick");
+            check(session.is_running(),
+                  "appgate: start after the opening tick runs "
+                  "the session");
+            check(app.tick(103.0, false),
+                  "appgate: tick with a running session runs");
+            check(gate.login_allowed(),
+                  "appgate: tick with a running session keeps "
+                  "the gate open");
+            check(gate.events().empty(),
+                  "appgate: next tick clears the completed "
+                  "event");
+            check(app.events().empty(),
+                  "appgate: tick with a running session emits "
+                  "nothing");
+        }
+
+        // Skip: the Welcome Skip hides the flow, and the
+        // app's next tick opens the gate with kSkipped —
+        // the session starts, and the skip is still for
+        // this session only (a fresh gate on the same
+        // state file needs onboarding again).
+        {
+            TosAcceptance tos(tos_file("skip_tos.txt"));
+            ComfortSettings comfort;
+            OnboardingFlow flow(&tos, &comfort, "agni",
+                                state_file("skip_state.txt"));
+            OnboardingGate gate(&flow);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      &gate);
+            check(app.startup(), "appgate: skip startup runs");
+            check(flow.handle_click(0.5, 0.1),
+                  "appgate: Welcome Skip runs");
+            check(!flow.visible(),
+                  "appgate: Skip hides the flow");
+            check(!gate.login_allowed(),
+                  "appgate: gate still closed before the skip "
+                  "tick");
+            check(!app.tick(100.0, false),
+                  "appgate: skip tick still refuses for no "
+                  "session");
+            check(gate.login_allowed(),
+                  "appgate: skip tick opens the gate");
+            check(gate.events().size() == 1 &&
+                      gate.events()[0].kind ==
+                          OnboardingGateEventKind::kSkipped,
+                  "appgate: skip tick emits skipped on the "
+                  "gate");
+            check(app.start_session(101.0),
+                  "appgate: start runs after the skip tick");
+        }
+
+        // A blocked gate (startup() never ran) never fails
+        // a frame and never leaks its error: the tick
+        // refuses for no session, with the session's
+        // error, and the gate stays blocked.
+        {
+            TosAcceptance tos(tos_file("blocked_tos.txt"));
+            ComfortSettings comfort;
+            OnboardingFlow flow(&tos, &comfort, "agni",
+                                state_file("blocked_state.txt"));
+            OnboardingGate gate(&flow);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      &gate);
+            check(app.is_valid(),
+                  "appgate: blocked-gate app valid");
+            check(gate.state() ==
+                      OnboardingGateState::kBlocked,
+                  "appgate: gate blocked before startup");
+            check(!app.tick(100.0, false),
+                  "appgate: tick with a blocked gate refuses");
+            check(app.last_error() ==
+                      "VrApp: no session running",
+                  "appgate: blocked-gate tick keeps the "
+                  "session error, not the gate's");
+            check(gate.state() ==
+                      OnboardingGateState::kBlocked,
+                  "appgate: refused update leaves the gate "
+                  "blocked");
+            check(!gate.login_allowed(),
+                  "appgate: refused update allows no login");
+            check(app.startup(),
+                  "appgate: blocked startup runs after the "
+                  "refused tick");
+        }
+
+        // A bad clock refuses before the gate is polled:
+        // the walkthrough is finished and the flow hidden,
+        // but a negative tick leaves the gate closed — and
+        // the next good tick still opens it.
+        {
+            TosAcceptance tos(tos_file("clock_tos.txt"));
+            ComfortSettings comfort;
+            OnboardingFlow flow(&tos, &comfort, "agni",
+                                state_file("clock_state.txt"));
+            OnboardingGate gate(&flow);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      &gate);
+            check(app.startup(), "appgate: clock startup runs");
+            check(complete(flow),
+                  "appgate: clock walkthrough clicks run");
+            check(!flow.visible(),
+                  "appgate: clock flow hides");
+            check(!app.tick(-5.0, false),
+                  "appgate: negative tick refuses");
+            check(app.last_error() == "VrApp: invalid time",
+                  "appgate: negative tick sets the clock "
+                  "error");
+            check(gate.state() ==
+                      OnboardingGateState::kOnboarding,
+                  "appgate: refused clock tick polls nothing");
+            check(!gate.login_allowed(),
+                  "appgate: refused clock tick opens nothing");
+            check(!app.tick(100.0, false),
+                  "appgate: good tick after a refused clock "
+                  "still refuses for no session");
+            check(gate.login_allowed(),
+                  "appgate: good tick after a refused clock "
+                  "opens the gate");
+            check(app.start_session(101.0),
+                  "appgate: start runs after the good tick");
+        }
+
+        std::filesystem::remove_all(appgate_tmp);
+    }
+
     // --- M13.6 VrApp owns the keyboard openings ---
     // Answering the chat panel's kTypeRequested /
     // kSearchRequested arms the M12.3 dispatch target and

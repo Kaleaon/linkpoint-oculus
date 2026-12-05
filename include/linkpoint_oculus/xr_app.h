@@ -52,6 +52,19 @@
 //     ignored the same way) — the notifier keeps its
 //     place at the refused message and retries it on the
 //     next frame.
+//     A tick also polls the wired M12.5 onboarding gate
+//     (M14.2 — one update() per tick that passes
+//     validation, before the session check, so the gate
+//     opens the moment the flow hides instead of waiting
+//     for the Win32 leg to ask after every flow click);
+//     a refused update never fails a frame, the way a
+//     refused notifier poll never does, and the gate's
+//     own events carry the open transition. The poll is
+//     the one exception to a refused tick leaving the
+//     subsystems untouched: a tick with no session running
+//     still polls the gate, because the frame loop ticks
+//     from launch, before any session exists, and that is
+//     how the gate opens during onboarding.
 //   * status_block(now) — the mirror window's block, read
 //     live from the wired MirrorStatus (M7.3 + the M11.6
 //     voice line); "" when no status is wired. A live
@@ -470,16 +483,31 @@ public:
     // chat log into the toast queue per frame), and the
     // toasts it posted are forwarded as the app's own
     // kToastPosted events, in order, after the idle
-    // events. Refuses on an invalid app, a bad /
-    // backwards clock, or no session running — the
-    // subsystems untouched, last_error set, no event. A
-    // resumer tick refusal (its own clock) is ignored —
-    // the retry schedule is the resumer's business and
-    // never fails a frame. A notifier poll refusal is
-    // ignored the same way — the notifier keeps its
-    // place at the refused message and retries it on the
-    // next frame, so a toast-post refusal never fails a
-    // frame either. On success forwards the idle
+    // events. The wired onboarding gate is polled once
+    // too (M14.2 — one update() per tick that passes
+    // validation, before the session check, so the frame
+    // loop's ticks drive the gate open the moment the
+    // flow hides, while onboarding runs and no session
+    // exists yet, as well as once per successful tick
+    // while a session runs). Refuses on an invalid app,
+    // a bad / backwards clock, or no session running —
+    // the subsystems untouched except the gate poll,
+    // last_error set, no event. A resumer tick refusal
+    // (its own clock) is ignored — the retry schedule is
+    // the resumer's business and never fails a frame. A
+    // notifier poll refusal is ignored the same way —
+    // the notifier keeps its place at the refused message
+    // and retries it on the next frame, so a toast-post
+    // refusal never fails a frame either. A gate update
+    // refusal is ignored the same way — the gate stays
+    // as it was and its error stays on the gate, so a
+    // blocked gate (startup() never ran) never fails a
+    // frame or leaks its error into the app's last_error.
+    // The gate's own events carry the open transition
+    // (kCompleted / kSkipped); the app emits no event
+    // for it, and the leg reads gate->events() after
+    // tick() on the opening frame, before the next tick's
+    // update clears them. On success forwards the idle
     // tracker's away / returned transitions as the app's
     // own kWentAway / kReturned events (a quiet frame
     // emits nothing), then refreshes the cached status

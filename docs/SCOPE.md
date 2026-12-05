@@ -259,15 +259,17 @@ docs/M14-APP.md.
   lifecycle on a subsystem that already exists. The
   mirror window printing the cleared latch is
   Windows-gated.
-- [ ] M14.2 onboarding gate update driven by the app:
+- [x] M14.2 onboarding gate update driven by the app:
   `tick()` calls the wired M12.5 gate's `update()` once
-  per successful frame while the gate is wired, so the
-  gate opens the moment the flow hides instead of
-  waiting for the Win32 leg to remember to ask after
-  every flow click; a refused update never fails a
-  frame, the way a refused notifier poll never does.
-  The Win32 leg calling `tick()` once per frame is
-  Windows-gated.
+  per tick that passes validation — before the session
+  check, so the frame loop's ticks during onboarding
+  drive the gate open the moment the flow hides, and
+  once per successful tick while a session runs; a
+  refused update never fails a frame, the way a refused
+  notifier poll never does. The Win32 leg calling
+  `tick()` once per frame is Windows-gated — see
+  docs/M14-GATE-UPDATE.md. Harness 7676 checks, 0
+  failures (56 new).
 - [ ] M14.3 chat search clear owned by the app:
   `VrApp::clear_chat_search()` clears the M10.5 filter
   on the chat panel and, when the keyboard is open for
