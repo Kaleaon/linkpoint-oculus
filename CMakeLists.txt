@@ -82,6 +82,7 @@ add_library(lpoculus_core STATIC
     src/xr_nametag.cpp
     src/xr_nametag_panel.cpp
     src/xr_nametag_store.cpp
+    src/xr_panel_manager.cpp
     src/xr_router.cpp
     src/xr_social.cpp
     src/xr_chat.cpp
@@ -359,7 +360,11 @@ endif()
 # feeding the M10.5 filter, the filtered rows replacing
 # the panel rows while the filter is live — no OpenXR
 # calls, no rendering, no grid traffic; sending chat
-# waits on the lp_* chat surface in linkpoint-base).
+# waits on the lp_* chat surface in linkpoint-base),
+# and the M11 panel manager (one open panel at a time —
+# opening a panel closes the one already open, Close
+# closes it, the app holds which panel is open as state —
+# no OpenXR calls, no rendering, no grid traffic).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

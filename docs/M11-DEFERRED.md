@@ -52,11 +52,14 @@ on linkpoint-base.
   the M4 log + M6 keyboard; sending chat waits on the
   `lp_*` chat surface. The Filament leg drawing the
   panel is Windows-gated.
-- [ ] **M11.5 panel manager**: one open panel at a time —
-  opening a panel closes the one already open, Close
-  closes it, and the app holds which panel (if any) is
-  open as state instead of each panel tracking it alone.
-  Pure shell state on the panels that already exist.
+- [x] **M11.5 panel manager** (Dec 4, 2026): one open panel
+  at a time — opening a panel closes the one already open,
+  Close closes it, and the app holds which panel (if any)
+  is open as state instead of each panel tracking it alone
+  — see docs/M11-PANEL-MANAGER.md. Pure shell state on the
+  panels that already exist. LogoutFlow (mode at open time)
+  and ObjectContextMenu (opens for an object) stay outside
+  the manager by design.
 - [ ] **M11.6 mirror status voice line**: the M7.3 block
   gains a voice line — mic state (M10.2) + chat scope
   (M9.6) + speaking count (M4 roster) — from data the

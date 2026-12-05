@@ -220,6 +220,7 @@
 #include "linkpoint_oculus/xr_nametag.h"
 #include "linkpoint_oculus/xr_nametag_panel.h"
 #include "linkpoint_oculus/xr_nametag_store.h"
+#include "linkpoint_oculus/xr_panel_manager.h"
 #include "linkpoint_oculus/xr_play_time_session.h"
 #include "linkpoint_oculus/xr_router.h"
 #include "linkpoint_oculus/xr_input.h"
@@ -18820,6 +18821,372 @@ int main(int argc, char** argv) {
                   "chatsearch: e2e filtered row 0 Ada");
             check(panel.row_label(1) == "Search: hello",
                   "chatsearch: e2e filtered Search label");
+        }
+    }
+
+    // --- M11.5 panel manager --------------------------------------------
+    {
+        // One open panel at a time: the manager owns which
+        // panel (if any) is open, opening a panel closes the
+        // one already open, and current() stays truthful
+        // when a panel hides itself through its own Close row.
+        check(std::string(PanelManager::panel_name(PanelId::kNone)) ==
+                  "none",
+              "panelmgr: none name");
+        check(std::string(PanelManager::panel_name(PanelId::kSettings)) ==
+                  "Settings",
+              "panelmgr: settings name");
+        check(std::string(PanelManager::panel_name(PanelId::kChat)) ==
+                  "Chat",
+              "panelmgr: chat name");
+        check(std::string(PanelManager::panel_name(PanelId::kOnboarding)) ==
+                  "Onboarding",
+              "panelmgr: onboarding name");
+        check(std::string(PanelManager::panel_name(
+                  static_cast<PanelId>(99))) == "unknown",
+              "panelmgr: unknown name");
+        check(std::string(PanelManager::event_name(
+                  PanelManagerEventKind::kOpened)) == "opened",
+              "panelmgr: opened name");
+        check(std::string(PanelManager::event_name(
+                  PanelManagerEventKind::kClosed)) == "closed",
+              "panelmgr: closed name");
+        check(std::string(PanelManager::event_name(
+                  static_cast<PanelManagerEventKind>(99))) == "unknown",
+              "panelmgr: unknown event name");
+
+        // An empty manager: nothing registered, nothing open,
+        // every open/close refused, state untouched.
+        {
+            PanelManager manager;
+            check(manager.registered_count() == 0,
+                  "panelmgr: empty count 0");
+            check(manager.current() == PanelId::kNone,
+                  "panelmgr: empty current none");
+            check(!manager.is_open(PanelId::kSettings),
+                  "panelmgr: empty settings not open");
+            check(!manager.registered(PanelId::kSettings),
+                  "panelmgr: empty settings unregistered");
+            check(!manager.open(PanelId::kSettings),
+                  "panelmgr: empty open refused");
+            check(manager.current() == PanelId::kNone,
+                  "panelmgr: refused open keeps none");
+            check(!manager.open(PanelId::kNone),
+                  "panelmgr: open none refused");
+            check(!manager.close(), "panelmgr: empty close refused");
+            check(!manager.close_panel(PanelId::kSettings),
+                  "panelmgr: empty close_panel refused");
+            check(manager.events().empty(),
+                  "panelmgr: refused calls leave no events");
+            check(!manager.last_error().empty(),
+                  "panelmgr: refusal sets last_error");
+        }
+
+        // Registration refusals: kNone, null panel, null
+        // callbacks, and a duplicate id.
+        {
+            PanelManager manager;
+            ComfortSettings settings;
+            SettingsPanel panel(&settings);
+            check(!manager.register_panel(PanelId::kNone, &panel),
+                  "panelmgr: register none refused");
+            check(!manager.register_panel(PanelId::kSettings,
+                                          static_cast<SettingsPanel*>(nullptr)),
+                  "panelmgr: register null panel refused");
+            check(!manager.register_slot(
+                      PanelId::kSettings, nullptr,
+                      []() {}, []() { return false; }),
+                  "panelmgr: register null show refused");
+            check(!manager.register_slot(
+                      PanelId::kSettings, []() {}, nullptr,
+                      []() { return false; }),
+                  "panelmgr: register null hide refused");
+            check(!manager.register_slot(
+                      PanelId::kSettings, []() {}, []() {}, nullptr),
+                  "panelmgr: register null visible refused");
+            check(manager.register_panel(PanelId::kSettings, &panel),
+                  "panelmgr: register settings runs");
+            check(manager.registered_count() == 1,
+                  "panelmgr: one registered");
+            check(manager.registered(PanelId::kSettings),
+                  "panelmgr: settings registered");
+            check(!manager.register_panel(PanelId::kSettings, &panel),
+                  "panelmgr: duplicate register refused");
+            check(manager.registered_count() == 1,
+                  "panelmgr: duplicate keeps count 1");
+        }
+
+        // Registration hides the panel: panels default to
+        // visible, and the manager establishes the invariant
+        // that nothing is open until the app opens it.
+        {
+            PanelManager manager;
+            ComfortSettings settings;
+            SettingsPanel settings_panel(&settings);
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel teleport_panel(&store, &rig);
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatPanel chat_panel(&log, &keyboard,
+                                 default_chat_panel(31));
+            check(settings_panel.visible(),
+                  "panelmgr: settings starts visible");
+            check(teleport_panel.visible(),
+                  "panelmgr: teleport starts visible");
+            check(chat_panel.visible(),
+                  "panelmgr: chat starts visible");
+            check(manager.register_panel(PanelId::kSettings,
+                                         &settings_panel),
+                  "panelmgr: register settings for hide runs");
+            check(!settings_panel.visible(),
+                  "panelmgr: register hides settings");
+            check(manager.register_panel(PanelId::kTeleport,
+                                         &teleport_panel),
+                  "panelmgr: register teleport runs");
+            check(!teleport_panel.visible(),
+                  "panelmgr: register hides teleport");
+            check(manager.register_panel_with_show_hide(
+                      PanelId::kChat, &chat_panel),
+                  "panelmgr: register chat show/hide runs");
+            check(!chat_panel.visible(),
+                  "panelmgr: register hides chat");
+            check(manager.current() == PanelId::kNone,
+                  "panelmgr: all registered still none open");
+            check(manager.registered_count() == 3,
+                  "panelmgr: three registered");
+        }
+
+        // open / close / current on real panels: one open at
+        // a time, displaced panel closed first, events in
+        // order, re-opening the open panel a no-op.
+        {
+            PanelManager manager;
+            ComfortSettings settings;
+            SettingsPanel settings_panel(&settings);
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel teleport_panel(&store, &rig);
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatPanel chat_panel(&log, &keyboard,
+                                 default_chat_panel(32));
+            check(manager.register_panel(PanelId::kSettings,
+                                         &settings_panel),
+                  "panelmgr: open/close register settings runs");
+            check(manager.register_panel(PanelId::kTeleport,
+                                         &teleport_panel),
+                  "panelmgr: open/close register teleport runs");
+            check(manager.register_panel_with_show_hide(
+                      PanelId::kChat, &chat_panel),
+                  "panelmgr: open/close register chat runs");
+
+            check(manager.open(PanelId::kSettings),
+                  "panelmgr: open settings runs");
+            check(settings_panel.visible(),
+                  "panelmgr: settings visible after open");
+            check(!teleport_panel.visible(),
+                  "panelmgr: teleport hidden while settings open");
+            check(!chat_panel.visible(),
+                  "panelmgr: chat hidden while settings open");
+            check(manager.current() == PanelId::kSettings,
+                  "panelmgr: current settings after open");
+            check(manager.is_open(PanelId::kSettings),
+                  "panelmgr: settings is open");
+            check(!manager.is_open(PanelId::kTeleport),
+                  "panelmgr: teleport is not open");
+            check(manager.events().size() == 1,
+                  "panelmgr: open emits one event");
+            check(manager.events()[0].kind ==
+                      PanelManagerEventKind::kOpened,
+                  "panelmgr: open event opened");
+            check(manager.events()[0].id == PanelId::kSettings,
+                  "panelmgr: open event settings");
+
+            // Re-opening the open panel: a no-op success,
+            // no events, the panel stays open.
+            check(manager.open(PanelId::kSettings),
+                  "panelmgr: reopen settings runs");
+            check(manager.events().empty(),
+                  "panelmgr: reopen emits no events");
+            check(settings_panel.visible(),
+                  "panelmgr: settings stays visible on reopen");
+
+            // Opening another panel closes the first: the
+            // displaced kClosed comes before the kOpened.
+            check(manager.open(PanelId::kTeleport),
+                  "panelmgr: open teleport runs");
+            check(!settings_panel.visible(),
+                  "panelmgr: settings hidden after teleport open");
+            check(teleport_panel.visible(),
+                  "panelmgr: teleport visible after open");
+            check(manager.current() == PanelId::kTeleport,
+                  "panelmgr: current teleport after open");
+            check(manager.events().size() == 2,
+                  "panelmgr: displace emits two events");
+            check(manager.events()[0].kind ==
+                      PanelManagerEventKind::kClosed &&
+                      manager.events()[0].id == PanelId::kSettings,
+                  "panelmgr: displace first closes settings");
+            check(manager.events()[1].kind ==
+                      PanelManagerEventKind::kOpened &&
+                      manager.events()[1].id == PanelId::kTeleport,
+                  "panelmgr: displace then opens teleport");
+
+            // Opening an unregistered panel is refused and
+            // leaves the open panel alone.
+            check(!manager.open(PanelId::kHelp),
+                  "panelmgr: open unregistered refused");
+            check(manager.current() == PanelId::kTeleport,
+                  "panelmgr: refused open keeps teleport");
+            check(teleport_panel.visible(),
+                  "panelmgr: teleport stays visible on refusal");
+            check(manager.events().empty(),
+                  "panelmgr: refused open leaves no events");
+
+            // close_panel for a panel that is not open is
+            // refused; for the open one it closes it.
+            check(!manager.close_panel(PanelId::kSettings),
+                  "panelmgr: close_panel wrong panel refused");
+            check(manager.current() == PanelId::kTeleport,
+                  "panelmgr: refused close_panel keeps teleport");
+            check(manager.close_panel(PanelId::kTeleport),
+                  "panelmgr: close_panel teleport runs");
+            check(!teleport_panel.visible(),
+                  "panelmgr: teleport hidden after close_panel");
+            check(manager.current() == PanelId::kNone,
+                  "panelmgr: none open after close_panel");
+            check(manager.events().size() == 1,
+                  "panelmgr: close_panel emits one event");
+            check(manager.events()[0].kind ==
+                      PanelManagerEventKind::kClosed &&
+                      manager.events()[0].id == PanelId::kTeleport,
+                  "panelmgr: close_panel event closes teleport");
+
+            // close() with nothing open is refused.
+            check(!manager.close(),
+                  "panelmgr: close with none open refused");
+            check(manager.events().empty(),
+                  "panelmgr: refused close leaves no events");
+        }
+
+        // A panel that hides itself: the Close row sets its
+        // own flag directly, and current() notices — the
+        // manager never claims a closed panel is open, and
+        // close() afterwards is a refused no-op, not a lie.
+        {
+            PanelManager manager;
+            ComfortSettings settings;
+            SettingsPanel settings_panel(&settings);
+            check(manager.register_panel(PanelId::kSettings,
+                                         &settings_panel),
+                  "panelmgr: selfclose register runs");
+            check(manager.open(PanelId::kSettings),
+                  "panelmgr: selfclose open runs");
+            check(manager.current() == PanelId::kSettings,
+                  "panelmgr: selfclose current settings");
+            // The panel's own Close row: hide it directly,
+            // the way handle_click on the Close row does.
+            settings_panel.set_visible(false);
+            check(manager.current() == PanelId::kNone,
+                  "panelmgr: self-hidden panel drops current");
+            check(!manager.is_open(PanelId::kSettings),
+                  "panelmgr: self-hidden panel not open");
+            check(!manager.close(),
+                  "panelmgr: close after self-hide refused");
+            // And the panel opens again cleanly afterwards.
+            check(manager.open(PanelId::kSettings),
+                  "panelmgr: reopen after self-hide runs");
+            check(settings_panel.visible(),
+                  "panelmgr: reopened panel visible");
+            check(manager.current() == PanelId::kSettings,
+                  "panelmgr: current settings after reopen");
+            check(manager.close(), "panelmgr: close after reopen runs");
+            check(manager.current() == PanelId::kNone,
+                  "panelmgr: none open after close");
+        }
+
+        // ChatPanel through the show/hide form: opening it
+        // marks the log read, the way show() promises — the
+        // plain set_visible form would have skipped that.
+        {
+            PanelManager manager;
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatPanel chat_panel(&log, &keyboard,
+                                 default_chat_panel(33));
+            ChatMessage message;
+            message.agent_id =
+                "00000000-0000-0000-0000-000000000001";
+            message.display_name = "Ada";
+            message.text = "hello world";
+            message.from_self = false;
+            check(log.post(message, 100.0),
+                  "panelmgr: chat post runs");
+            check(chat_panel.unread_badge() == "1 unread",
+                  "panelmgr: one unread before open");
+            check(manager.register_panel_with_show_hide(
+                      PanelId::kChat, &chat_panel),
+                  "panelmgr: chat register show/hide runs");
+            check(manager.open(PanelId::kChat),
+                  "panelmgr: open chat runs");
+            check(chat_panel.visible(),
+                  "panelmgr: chat visible after open");
+            check(chat_panel.unread_badge().empty(),
+                  "panelmgr: opening chat marks log read");
+            check(manager.events().size() == 1,
+                  "panelmgr: open chat emits one event");
+            check(manager.events()[0].kind ==
+                      PanelManagerEventKind::kOpened,
+                  "panelmgr: open chat event opened");
+            check(manager.close(), "panelmgr: close chat runs");
+            check(!chat_panel.visible(),
+                  "panelmgr: chat hidden after close");
+        }
+
+        // A raw slot: a panel with no set_visible at all,
+        // driven by the app's own callbacks — the route the
+        // logout flow and the context menu would take.
+        {
+            struct FakePanel {
+                bool visible = true;
+                void show() { visible = true; }
+                void hide() { visible = false; }
+            };
+            PanelManager manager;
+            FakePanel fake;
+            ComfortSettings settings;
+            SettingsPanel settings_panel(&settings);
+            check(manager.register_slot(
+                      PanelId::kFriends, [&fake]() { fake.show(); },
+                      [&fake]() { fake.hide(); },
+                      [&fake]() { return fake.visible; }),
+                  "panelmgr: register fake slot runs");
+            check(!fake.visible,
+                  "panelmgr: register slot hides fake");
+            check(manager.register_panel(PanelId::kSettings,
+                                         &settings_panel),
+                  "panelmgr: slot register settings runs");
+            check(manager.open(PanelId::kFriends),
+                  "panelmgr: open fake runs");
+            check(fake.visible, "panelmgr: fake visible after open");
+            check(manager.current() == PanelId::kFriends,
+                  "panelmgr: current fake after open");
+            check(manager.open(PanelId::kSettings),
+                  "panelmgr: open settings displaces fake");
+            check(!fake.visible,
+                  "panelmgr: fake hidden after displace");
+            check(settings_panel.visible(),
+                  "panelmgr: settings visible after displace");
+            check(manager.events().size() == 2,
+                  "panelmgr: slot displace emits two events");
+            check(manager.events()[0].kind ==
+                      PanelManagerEventKind::kClosed &&
+                      manager.events()[0].id == PanelId::kFriends,
+                  "panelmgr: slot displace closes friends");
+            check(manager.close(), "panelmgr: close slot manager runs");
+            check(manager.current() == PanelId::kNone,
+                  "panelmgr: none open after slot close");
         }
     }
 
