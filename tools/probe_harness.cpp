@@ -189,6 +189,7 @@
 #include "linkpoint_oculus/tos_acceptance.h"
 #include "linkpoint_oculus/xr_appearance.h"
 #include "linkpoint_oculus/xr_app.h"
+#include "linkpoint_oculus/xr_frame_input.h"
 #include "linkpoint_oculus/xr_boundary.h"
 #include "linkpoint_oculus/xr_comfort.h"
 #include "linkpoint_oculus/xr_settings.h"
@@ -20183,6 +20184,810 @@ int main(int argc, char** argv) {
         }
 
         std::filesystem::remove_all(app_tmp);
+    }
+
+    // --- M12.2 per-frame input routing -------------------------
+    // One tick joining the input seam, the router, the
+    // pointer, the picker, and the rig: each frame the
+    // controller state becomes one router decision per hand
+    // and the decision is executed by the subsystem that
+    // already owns it — the rig only teleports on a router
+    // kTeleport, never on the seam's raw fire.
+    {
+        // One controller state: position + trigger / squeeze
+        // / buttons, identity orientation unless a quat is
+        // given (a valid, tracked pose).
+        auto hand_state = [](double px, double py, double pz,
+                             double trigger, double squeeze,
+                             uint32_t buttons,
+                             const double* quat = nullptr) {
+            ControllerState s;
+            s.pose.position[0] = px;
+            s.pose.position[1] = py;
+            s.pose.position[2] = pz;
+            if (quat != nullptr) {
+                s.pose.orientation[0] = quat[0];
+                s.pose.orientation[1] = quat[1];
+                s.pose.orientation[2] = quat[2];
+                s.pose.orientation[3] = quat[3];
+            }
+            s.pose.position_valid = true;
+            s.pose.orientation_valid = true;
+            s.trigger = trigger;
+            s.squeeze = squeeze;
+            s.buttons_down = buttons;
+            return s;
+        };
+
+        // Drive one finished frame (both hands) into the
+        // session.
+        auto drive = [](InputSession& s, const ControllerState& l,
+                        const ControllerState& r) {
+            return s.begin_frame() &&
+                   s.update_controller(kLeftHand, l) &&
+                   s.update_controller(kRightHand, r) && s.end_frame();
+        };
+
+        // Drive one finished frame and route it at time t
+        // with dt 0.1 s.
+        auto frame = [&](InputSession& s, FrameInput& in,
+                         const ControllerState& l,
+                         const ControllerState& r, double t) {
+            return drive(s, l, r) && in.route_frame(t, 0.1);
+        };
+
+        // A panel at x, centred at 1.6 m up, facing +X; an
+        // object at x, same height, bounding radius r.
+        auto panel_at = [](int id, double x) {
+            UiPanel panel;
+            panel.id = id;
+            panel.center[0] = x;
+            panel.center[1] = 0.0;
+            panel.center[2] = 1.6;
+            panel.width_m = 0.9;
+            panel.height_m = 0.4;
+            return panel;
+        };
+        auto object_at = [](const std::string& id, double x,
+                            double radius) {
+            PickableObject object;
+            object.id = id;
+            object.center[0] = x;
+            object.center[1] = 0.0;
+            object.center[2] = 1.6;
+            object.radius_m = radius;
+            return object;
+        };
+
+        // The idle right-hand state, level at 1.6 m looking
+        // along +X; and the same pose pitched 45 degrees
+        // down (quat for +45 about +Y).
+        const ControllerState idle_right =
+            hand_state(0, 0, 1.6, 0, 0, 0);
+        const ControllerState idle_left =
+            hand_state(0, 0, 1.6, 0, 0, 0);
+        const double down_quat[4] = {0.0, 0.3826834323650898, 0.0,
+                                     0.9238795325112867};
+        const ControllerState idle_down =
+            hand_state(0, 0, 1.6, 0, 0, 0, down_quat);
+        const double feet0[3] = {0.0, 0.0, 0.0};
+
+        // Names.
+        check(std::string(FrameInput::event_name(
+                  FrameInputEventKind::kTeleport)) == "teleport",
+              "frameinput: event name teleport");
+        check(std::string(FrameInput::event_name(
+                  FrameInputEventKind::kObjectMenu)) == "object-menu",
+              "frameinput: event name object-menu");
+        check(std::string(FrameInput::event_name(
+                  FrameInputEventKind::kUiClick)) == "ui-click",
+              "frameinput: event name ui-click");
+        check(std::string(FrameInput::event_name(
+                  FrameInputEventKind::kSkipped)) == "skipped",
+              "frameinput: event name skipped");
+        check(std::string(FrameInput::event_name(
+                  static_cast<FrameInputEventKind>(99))) == "unknown",
+              "frameinput: unknown event name");
+
+        // An invalid input (null session or null rig)
+        // refuses every mutating call and moves nothing.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            FrameInput no_session(nullptr, &rig);
+            check(!no_session.is_valid(),
+                  "frameinput: null session invalid");
+            check(!no_session.route_frame(100.0, 0.1),
+                  "frameinput: invalid route refused");
+            check(!no_session.last_error().empty(),
+                  "frameinput: invalid route sets an error");
+            check(no_session.session() == nullptr,
+                  "frameinput: invalid session accessor null");
+            check(no_session.rig() == &rig,
+                  "frameinput: invalid rig accessor kept");
+            check(rig.frames_applied() == 0,
+                  "frameinput: invalid route moves nothing");
+            FrameInput no_rig(&session, nullptr);
+            check(!no_rig.is_valid(), "frameinput: null rig invalid");
+            check(!no_rig.route_frame(100.0, 0.1),
+                  "frameinput: null-rig route refused");
+            check(no_rig.session() == &session,
+                  "frameinput: null-rig session accessor kept");
+            check(no_rig.rig() == nullptr,
+                  "frameinput: null-rig rig accessor null");
+        }
+
+        // No finished frame, a mid-frame call, and routing
+        // the same frame twice are all refused — the second
+        // route would move the rig twice.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            FrameInput input(&session, &rig);
+            check(input.is_valid(), "frameinput: bare input valid");
+            check(input.session() == &session,
+                  "frameinput: session accessor kept");
+            check(input.rig() == &rig, "frameinput: rig accessor kept");
+            check(input.context_menu() == nullptr,
+                  "frameinput: unwired menu null");
+            check(input.router(kRightHand) == nullptr,
+                  "frameinput: unwired router null");
+            check(input.router(7) == nullptr,
+                  "frameinput: bad hand router null");
+            check(!input.route_frame(100.0, 0.1),
+                  "frameinput: no finished frame refused");
+            check(input.last_routed_frame() == 0,
+                  "frameinput: nothing routed yet");
+            check(session.begin_frame(),
+                  "frameinput: begin runs");
+            check(session.update_controller(kLeftHand, idle_left),
+                  "frameinput: left updates");
+            check(!input.route_frame(100.0, 0.1),
+                  "frameinput: mid-frame refused");
+            check(session.abort_frame(), "frameinput: abort runs");
+            check(drive(session, idle_left, idle_right),
+                  "frameinput: first frame drives");
+            check(input.route_frame(100.0, 0.1),
+                  "frameinput: first route runs");
+            check(input.last_routed_frame() == 1,
+                  "frameinput: frame 1 routed");
+            check(input.last_seen_s() == 100.0,
+                  "frameinput: last seen is the route time");
+            check(input.events().empty(),
+                  "frameinput: idle frame emits nothing");
+            check(rig.frames_applied() == 1,
+                  "frameinput: idle frame applies once");
+            check(!input.route_frame(100.1, 0.1),
+                  "frameinput: same frame twice refused");
+            check(rig.frames_applied() == 1,
+                  "frameinput: refused re-route moves nothing");
+        }
+
+        // Clock and dt refusals leave the frame unrouted,
+        // so a good retry still works.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            FrameInput input(&session, &rig);
+            const double nan =
+                std::numeric_limits<double>::quiet_NaN();
+            check(drive(session, idle_left, idle_right),
+                  "frameinput: clock frame 1 drives");
+            check(input.route_frame(100.0, 0.1),
+                  "frameinput: clock frame 1 routes");
+            check(drive(session, idle_left, idle_right),
+                  "frameinput: clock frame 2 drives");
+            check(!input.route_frame(nan, 0.1),
+                  "frameinput: NaN time refused");
+            check(!input.route_frame(-1.0, 0.1),
+                  "frameinput: negative time refused");
+            check(!input.route_frame(100.0, 0.0),
+                  "frameinput: zero dt refused");
+            check(!input.route_frame(100.0, -0.1),
+                  "frameinput: negative dt refused");
+            check(!input.route_frame(100.0, nan),
+                  "frameinput: NaN dt refused");
+            check(input.last_routed_frame() == 1,
+                  "frameinput: refused calls route nothing");
+            check(rig.frames_applied() == 1,
+                  "frameinput: refused calls move nothing");
+            check(input.route_frame(100.0, 0.1),
+                  "frameinput: good retry runs");
+            check(drive(session, idle_left, idle_right),
+                  "frameinput: clock frame 3 drives");
+            check(!input.route_frame(99.0, 0.1),
+                  "frameinput: backwards time refused");
+            check(input.route_frame(101.0, 0.1),
+                  "frameinput: forward retry runs");
+            check(input.last_routed_frame() == 3,
+                  "frameinput: frame 3 routed after retry");
+        }
+
+        // Teleport over empty space: the router decides it,
+        // the rig moves to the aim ray's ground target.
+        // The down ray (45 degrees) from 1.6 m meets the
+        // ground at (1.6, 0, 0).
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter router;
+            FrameInputHand right;
+            right.router = &router;
+            FrameInput input(&session, &rig, FrameInputHand(), right);
+            check(input.router(kRightHand) == &router,
+                  "frameinput: right router accessor kept");
+            // The aim ray really points down-forward first.
+            double origin[3] = {0.0, 0.0, 0.0};
+            double direction[3] = {0.0, 0.0, 0.0};
+            check(aim_ray(idle_down.pose, origin, direction),
+                  "frameinput: down ray reads");
+            check(near3(origin, 0.0, 0.0, 1.6),
+                  "frameinput: down ray origin is the pose");
+            check(near(direction[0], 0.7071067811865476) &&
+                      near(direction[1], 0.0) &&
+                      near(direction[2], -0.7071067811865476),
+                  "frameinput: down ray points down-forward");
+            const ControllerState squeeze_down =
+                hand_state(0, 0, 1.6, 0, 1.0, 0, down_quat);
+            const ControllerState trigger_down =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger, down_quat);
+            check(frame(session, input, idle_left, idle_down, 100.0),
+                  "frameinput: teleport establish runs");
+            check(input.events().empty(),
+                  "frameinput: establish emits nothing");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "frameinput: establish moves nothing");
+            check(frame(session, input, idle_left, squeeze_down, 101.0),
+                  "frameinput: teleport squeeze runs");
+            check(input.events().empty(),
+                  "frameinput: squeeze alone decides nothing");
+            check(router.armed(),
+                  "frameinput: squeeze arms the router");
+            check(drive(session, idle_left, trigger_down),
+                  "frameinput: teleport trigger drives");
+            check(session.locomotion().teleport_fired,
+                  "frameinput: seam fires teleport on squeeze+trigger");
+            check(input.route_frame(102.0, 0.1),
+                  "frameinput: teleport trigger routes");
+            check(input.events().size() == 1 &&
+                      input.events()[0].kind ==
+                          FrameInputEventKind::kTeleport &&
+                      input.events()[0].hand == kRightHand &&
+                      near3(input.events()[0].target, 1.6, 0.0, 0.0),
+                  "frameinput: teleport event carries the target");
+            check(near3(rig.feet(), 1.6, 0.0, 0.0),
+                  "frameinput: rig teleported to the ground target");
+            check(rig.frames_applied() == 3,
+                  "frameinput: three frames applied");
+        }
+
+        // Object menu redirect: squeeze + trigger over an
+        // object opens the menu for it — and the rig does
+        // NOT move, even though the seam's raw fire is true.
+        // That is the mask: the router is the single decider.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter router;
+            ObjectPicker picker;
+            check(picker.add_object(object_at("obj-1", 2.0, 0.5)),
+                  "frameinput: object adds");
+            ObjectContextMenu menu(default_context_menu_panel(7));
+            check(menu.is_valid(), "frameinput: menu valid");
+            FrameInputHand right;
+            right.router = &router;
+            right.picker = &picker;
+            FrameInput input(&session, &rig, FrameInputHand(), right,
+                             &menu);
+            check(input.context_menu() == &menu,
+                  "frameinput: menu accessor kept");
+            check(input.picker(kRightHand) == &picker,
+                  "frameinput: right picker accessor kept");
+            const ControllerState squeeze =
+                hand_state(0, 0, 1.6, 0, 1.0, 0);
+            const ControllerState trigger =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger);
+            check(frame(session, input, idle_left, idle_right, 100.0),
+                  "frameinput: menu establish runs");
+            check(frame(session, input, idle_left, squeeze, 101.0),
+                  "frameinput: menu squeeze runs");
+            check(input.events().empty(),
+                  "frameinput: menu squeeze decides nothing");
+            check(drive(session, idle_left, trigger),
+                  "frameinput: menu trigger drives");
+            check(session.locomotion().teleport_fired,
+                  "frameinput: seam would teleport over the object");
+            check(input.route_frame(102.0, 0.1),
+                  "frameinput: menu trigger routes");
+            check(input.events().size() == 1 &&
+                      input.events()[0].kind ==
+                          FrameInputEventKind::kObjectMenu &&
+                      input.events()[0].hand == kRightHand &&
+                      input.events()[0].object_id == "obj-1",
+                  "frameinput: menu event carries the object");
+            check(menu.is_open() && menu.object_id() == "obj-1",
+                  "frameinput: menu opened for the object");
+            check(menu.events().size() == 1 &&
+                      menu.events()[0].kind ==
+                          ContextMenuEventKind::kOpened,
+                  "frameinput: menu opened once");
+            bool saw_context = false;
+            for (const PickEvent& e : picker.events())
+                if (e.kind == PickEventKind::kContext) saw_context = true;
+            check(!saw_context,
+                  "frameinput: picker has no context before release");
+            const ControllerState release =
+                hand_state(0, 0, 1.6, 0, 1.0, 0);
+            check(frame(session, input, idle_left, release, 103.0),
+                  "frameinput: menu release runs");
+            check(input.events().empty(),
+                  "frameinput: menu release decides nothing new");
+            for (const PickEvent& e : picker.events())
+                if (e.kind == PickEventKind::kContext) saw_context = true;
+            check(saw_context,
+                  "frameinput: picker records the context on release");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "frameinput: menu redirect moves nothing");
+        }
+
+        // UI click: squeeze + trigger over a panel names
+        // the click; the pointer owns it and completes it
+        // on the release frame, where the app emits nothing
+        // new. The rig does not move.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter router;
+            UiPointer pointer;
+            check(pointer.add_panel(panel_at(1, 1.5)),
+                  "frameinput: panel adds");
+            FrameInputHand right;
+            right.router = &router;
+            right.pointer = &pointer;
+            FrameInput input(&session, &rig, FrameInputHand(), right);
+            check(input.pointer(kRightHand) == &pointer,
+                  "frameinput: right pointer accessor kept");
+            const ControllerState squeeze =
+                hand_state(0, 0, 1.6, 0, 1.0, 0);
+            const ControllerState trigger =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger);
+            const ControllerState release =
+                hand_state(0, 0, 1.6, 0, 1.0, 0);
+            check(frame(session, input, idle_left, idle_right, 100.0),
+                  "frameinput: click establish runs");
+            check(frame(session, input, idle_left, squeeze, 101.0),
+                  "frameinput: click squeeze runs");
+            check(drive(session, idle_left, trigger),
+                  "frameinput: click trigger drives");
+            check(input.route_frame(102.0, 0.1),
+                  "frameinput: click trigger routes");
+            check(input.events().size() == 1 &&
+                      input.events()[0].kind ==
+                          FrameInputEventKind::kUiClick &&
+                      input.events()[0].hand == kRightHand &&
+                      input.events()[0].panel_id == 1 &&
+                      near(input.events()[0].u, 0.5) &&
+                      near(input.events()[0].v, 0.5),
+                  "frameinput: click event names the panel + uv");
+            bool saw_press = false;
+            for (const UiEvent& e : pointer.events())
+                if (e.kind == UiEventKind::kPress && e.panel_id == 1)
+                    saw_press = true;
+            check(saw_press,
+                  "frameinput: pointer recorded the press");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "frameinput: click moves nothing");
+            check(frame(session, input, idle_left, release, 103.0),
+                  "frameinput: click release runs");
+            check(input.events().empty(),
+                  "frameinput: release emits nothing new");
+            bool saw_click = false;
+            for (const UiEvent& e : pointer.events())
+                if (e.kind == UiEventKind::kClick && e.panel_id == 1)
+                    saw_click = true;
+            check(saw_click,
+                  "frameinput: pointer click completes on release");
+        }
+
+        // Nearest hover wins, and a tie goes to the panel
+        // (it occludes the object behind it).
+        {
+            // Object nearer (1.5 m) than the panel (3.0 m).
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter router;
+            UiPointer pointer;
+            ObjectPicker picker;
+            check(pointer.add_panel(panel_at(1, 3.0)),
+                  "frameinput: far panel adds");
+            check(picker.add_object(object_at("obj-1", 2.0, 0.5)),
+                  "frameinput: near object adds");
+            ObjectContextMenu menu(default_context_menu_panel(7));
+            FrameInputHand right;
+            right.router = &router;
+            right.pointer = &pointer;
+            right.picker = &picker;
+            FrameInput input(&session, &rig, FrameInputHand(), right,
+                             &menu);
+            const ControllerState squeeze =
+                hand_state(0, 0, 1.6, 0, 1.0, 0);
+            const ControllerState trigger =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger);
+            check(frame(session, input, idle_left, idle_right, 100.0),
+                  "frameinput: nearer-object establish runs");
+            check(frame(session, input, idle_left, squeeze, 101.0),
+                  "frameinput: nearer-object squeeze runs");
+            check(frame(session, input, idle_left, trigger, 102.0),
+                  "frameinput: nearer-object trigger runs");
+            check(input.events().size() == 1 &&
+                      input.events()[0].kind ==
+                          FrameInputEventKind::kObjectMenu &&
+                      input.events()[0].object_id == "obj-1",
+                  "frameinput: nearer object wins the menu");
+            check(menu.is_open(),
+                  "frameinput: nearer-object menu opened");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "frameinput: nearer-object move nothing");
+        }
+        {
+            // Panel nearer (1.5 m) than the object (2.5 m).
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter router;
+            UiPointer pointer;
+            ObjectPicker picker;
+            check(pointer.add_panel(panel_at(1, 1.5)),
+                  "frameinput: near panel adds");
+            check(picker.add_object(object_at("obj-1", 3.0, 0.5)),
+                  "frameinput: far object adds");
+            FrameInputHand right;
+            right.router = &router;
+            right.pointer = &pointer;
+            right.picker = &picker;
+            FrameInput input(&session, &rig, FrameInputHand(), right);
+            const ControllerState squeeze =
+                hand_state(0, 0, 1.6, 0, 1.0, 0);
+            const ControllerState trigger =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger);
+            check(frame(session, input, idle_left, idle_right, 100.0),
+                  "frameinput: nearer-panel establish runs");
+            check(frame(session, input, idle_left, squeeze, 101.0),
+                  "frameinput: nearer-panel squeeze runs");
+            check(frame(session, input, idle_left, trigger, 102.0),
+                  "frameinput: nearer-panel trigger runs");
+            check(input.events().size() == 1 &&
+                      input.events()[0].kind ==
+                          FrameInputEventKind::kUiClick &&
+                      input.events()[0].panel_id == 1,
+                  "frameinput: nearer panel wins the click");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "frameinput: nearer-panel move nothing");
+        }
+        {
+            // Tie at 1.5 m: the panel wins.
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter router;
+            UiPointer pointer;
+            ObjectPicker picker;
+            check(pointer.add_panel(panel_at(1, 1.5)),
+                  "frameinput: tie panel adds");
+            check(picker.add_object(object_at("obj-1", 2.0, 0.5)),
+                  "frameinput: tie object adds");
+            FrameInputHand right;
+            right.router = &router;
+            right.pointer = &pointer;
+            right.picker = &picker;
+            FrameInput input(&session, &rig, FrameInputHand(), right);
+            const ControllerState squeeze =
+                hand_state(0, 0, 1.6, 0, 1.0, 0);
+            const ControllerState trigger =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger);
+            check(frame(session, input, idle_left, idle_right, 100.0),
+                  "frameinput: tie establish runs");
+            check(frame(session, input, idle_left, squeeze, 101.0),
+                  "frameinput: tie squeeze runs");
+            check(frame(session, input, idle_left, trigger, 102.0),
+                  "frameinput: tie trigger runs");
+            check(input.events().size() == 1 &&
+                      input.events()[0].kind ==
+                          FrameInputEventKind::kUiClick &&
+                      input.events()[0].panel_id == 1,
+                  "frameinput: tie goes to the panel");
+        }
+
+        // Untracked hand: no ray, no gesture — and a squeeze
+        // still held when tracking returns does not re-arm;
+        // the wearer re-squeezes for a fresh gesture.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter router;
+            FrameInputHand right;
+            right.router = &router;
+            FrameInput input(&session, &rig, FrameInputHand(), right);
+            ControllerState blind =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger, down_quat);
+            blind.pose.position_valid = false;
+            blind.pose.orientation_valid = false;
+            const ControllerState squeeze_down =
+                hand_state(0, 0, 1.6, 0, 1.0, 0, down_quat);
+            const ControllerState trigger_down =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger, down_quat);
+            check(frame(session, input, idle_left, idle_down, 100.0),
+                  "frameinput: blind establish runs");
+            check(drive(session, idle_left, blind),
+                  "frameinput: blind frame drives");
+            check(input.route_frame(101.0, 0.1),
+                  "frameinput: blind frame routes");
+            check(input.events().empty(),
+                  "frameinput: blind frame decides nothing");
+            check(!router.armed(),
+                  "frameinput: blind frame disarms the router");
+            check(frame(session, input, idle_left, trigger_down, 102.0),
+                  "frameinput: held gesture after tracking runs");
+            check(input.events().empty(),
+                  "frameinput: held squeeze does not re-arm");
+            check(frame(session, input, idle_left, idle_down, 103.0),
+                  "frameinput: blind release runs");
+            check(frame(session, input, idle_left, squeeze_down, 104.0),
+                  "frameinput: fresh squeeze runs");
+            check(frame(session, input, idle_left, trigger_down, 105.0),
+                  "frameinput: fresh trigger runs");
+            check(input.events().size() == 1 &&
+                      input.events()[0].kind ==
+                          FrameInputEventKind::kTeleport &&
+                      near3(input.events()[0].target, 1.6, 0.0, 0.0),
+                  "frameinput: fresh gesture teleports");
+            check(near3(rig.feet(), 1.6, 0.0, 0.0),
+                  "frameinput: fresh gesture moves the rig");
+        }
+
+        // Plain trigger, no squeeze: the router stays out
+        // of it — the pointer click and the picker click
+        // are their own paths, and this tick emits nothing.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter router;
+            UiPointer pointer;
+            check(pointer.add_panel(panel_at(1, 1.5)),
+                  "frameinput: plain panel adds");
+            FrameInputHand right;
+            right.router = &router;
+            right.pointer = &pointer;
+            FrameInput input(&session, &rig, FrameInputHand(), right);
+            const ControllerState press =
+                hand_state(0, 0, 1.6, 0, 0, kButtonTrigger);
+            check(frame(session, input, idle_left, idle_right, 100.0),
+                  "frameinput: plain establish runs");
+            check(frame(session, input, idle_left, press, 101.0),
+                  "frameinput: plain press runs");
+            check(input.events().empty(),
+                  "frameinput: plain press routes nothing");
+            check(frame(session, input, idle_left, idle_right, 102.0),
+                  "frameinput: plain release runs");
+            check(input.events().empty(),
+                  "frameinput: plain release routes nothing");
+            bool saw_click = false;
+            for (const UiEvent& e : pointer.events())
+                if (e.kind == UiEventKind::kClick && e.panel_id == 1)
+                    saw_click = true;
+            check(saw_click,
+                  "frameinput: plain click is the pointer's own");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "frameinput: plain click moves nothing");
+        }
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter router;
+            ObjectPicker picker;
+            check(picker.add_object(object_at("obj-1", 2.0, 0.5)),
+                  "frameinput: plain object adds");
+            FrameInputHand right;
+            right.router = &router;
+            right.picker = &picker;
+            FrameInput input(&session, &rig, FrameInputHand(), right);
+            const ControllerState press =
+                hand_state(0, 0, 1.6, 0, 0, kButtonTrigger);
+            check(frame(session, input, idle_left, idle_right, 100.0),
+                  "frameinput: plain object establish runs");
+            check(frame(session, input, idle_left, press, 101.0),
+                  "frameinput: plain object press runs");
+            check(input.events().empty(),
+                  "frameinput: plain object press routes nothing");
+            check(frame(session, input, idle_left, idle_right, 102.0),
+                  "frameinput: plain object release runs");
+            check(input.events().empty(),
+                  "frameinput: plain object release routes nothing");
+            bool saw_click = false;
+            for (const PickEvent& e : picker.events())
+                if (e.kind == PickEventKind::kClick) saw_click = true;
+            check(saw_click,
+                  "frameinput: plain object click is the picker's own");
+            check(picker.selected_id() == "obj-1",
+                  "frameinput: plain click selects the object");
+        }
+
+        // Move + snap still apply every frame, with the
+        // move rotated by the yaw before the snap.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            FrameInput input(&session, &rig);
+            ControllerState move_l =
+                hand_state(0, 0, 1.6, 0, 0, 0);
+            move_l.thumbstick_y = 1.0;
+            ControllerState snap_r =
+                hand_state(0, 0, 1.6, 0, 0, 0);
+            snap_r.thumbstick_x = 1.0;
+            check(frame(session, input, move_l, snap_r, 100.0),
+                  "frameinput: move frame runs");
+            check(near3(rig.feet(), 0.3, 0.0, 0.0),
+                  "frameinput: move goes forward 0.3 m");
+            check(near(rig.yaw_degrees(), 45.0),
+                  "frameinput: snap turns 45 degrees");
+            check(frame(session, input, move_l, snap_r, 101.0),
+                  "frameinput: held move frame runs");
+            const double c45 =
+                std::cos(45.0 * 3.14159265358979323846 / 180.0);
+            check(near3(rig.feet(), 0.3 + 0.3 * c45, 0.3 * c45, 0.0),
+                  "frameinput: held move follows the new yaw");
+            check(near(rig.yaw_degrees(), 45.0),
+                  "frameinput: held stick never repeats the turn");
+        }
+
+        // Two teleports in one frame: the left hand moves
+        // the rig, the right hand's decision is skipped.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter left_router;
+            SqueezeTriggerRouter right_router;
+            FrameInputHand left;
+            left.router = &left_router;
+            FrameInputHand right;
+            right.router = &right_router;
+            FrameInput input(&session, &rig, left, right);
+            const ControllerState squeeze_l =
+                hand_state(0, 0, 1.6, 0, 1.0, 0, down_quat);
+            const ControllerState squeeze_r =
+                hand_state(0, 2.0, 1.6, 0, 1.0, 0, down_quat);
+            const ControllerState trigger_l =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger, down_quat);
+            const ControllerState trigger_r =
+                hand_state(0, 2.0, 1.6, 0, 1.0, kButtonTrigger, down_quat);
+            check(frame(session, input, idle_down, idle_down, 100.0),
+                  "frameinput: two-teleport establish runs");
+            check(frame(session, input, squeeze_l, squeeze_r, 101.0),
+                  "frameinput: two-teleport squeeze runs");
+            check(frame(session, input, trigger_l, trigger_r, 102.0),
+                  "frameinput: two-teleport trigger runs");
+            check(input.events().size() == 2 &&
+                      input.events()[0].kind ==
+                          FrameInputEventKind::kTeleport &&
+                      input.events()[0].hand == kLeftHand &&
+                      near3(input.events()[0].target, 1.6, 0.0, 0.0) &&
+                      input.events()[1].kind ==
+                          FrameInputEventKind::kSkipped &&
+                      input.events()[1].hand == kRightHand &&
+                      input.events()[1].decision ==
+                          RouteDecision::kTeleport,
+                  "frameinput: second teleport skipped");
+            check(near3(rig.feet(), 1.6, 0.0, 0.0),
+                  "frameinput: left hand's teleport wins");
+        }
+
+        // A teleport with no ground target (level ray) is
+        // skipped; the move / snap on that frame still apply.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter router;
+            FrameInputHand right;
+            right.router = &router;
+            FrameInput input(&session, &rig, FrameInputHand(), right);
+            const ControllerState squeeze =
+                hand_state(0, 0, 1.6, 0, 1.0, 0);
+            const ControllerState trigger =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger);
+            check(frame(session, input, idle_left, idle_right, 100.0),
+                  "frameinput: no-target establish runs");
+            check(frame(session, input, idle_left, squeeze, 101.0),
+                  "frameinput: no-target squeeze runs");
+            check(frame(session, input, idle_left, trigger, 102.0),
+                  "frameinput: no-target trigger runs");
+            check(input.events().size() == 1 &&
+                      input.events()[0].kind ==
+                          FrameInputEventKind::kSkipped &&
+                      input.events()[0].hand == kRightHand &&
+                      input.events()[0].decision ==
+                          RouteDecision::kTeleport,
+                  "frameinput: level-ray teleport skipped");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "frameinput: skipped teleport moves nothing");
+        }
+
+        // A menu decision with no menu wired is skipped,
+        // not executed into the void.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter router;
+            ObjectPicker picker;
+            check(picker.add_object(object_at("obj-1", 2.0, 0.5)),
+                  "frameinput: unwired-menu object adds");
+            FrameInputHand right;
+            right.router = &router;
+            right.picker = &picker;
+            FrameInput input(&session, &rig, FrameInputHand(), right);
+            const ControllerState squeeze =
+                hand_state(0, 0, 1.6, 0, 1.0, 0);
+            const ControllerState trigger =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger);
+            check(frame(session, input, idle_left, idle_right, 100.0),
+                  "frameinput: unwired-menu establish runs");
+            check(frame(session, input, idle_left, squeeze, 101.0),
+                  "frameinput: unwired-menu squeeze runs");
+            check(frame(session, input, idle_left, trigger, 102.0),
+                  "frameinput: unwired-menu trigger runs");
+            check(input.events().size() == 1 &&
+                      input.events()[0].kind ==
+                          FrameInputEventKind::kSkipped &&
+                      input.events()[0].decision ==
+                          RouteDecision::kObjectMenu,
+                  "frameinput: unwired menu decision skipped");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "frameinput: unwired menu moves nothing");
+        }
+
+        // A hand with no router wired can never teleport:
+        // without a target the app cannot know what the
+        // gesture meant, so the seam's fire is dropped.
+        {
+            InputSession session;
+            AvatarRig rig;
+            check(rig.reset(feet0, 0.0), "frameinput: rig resets");
+            SqueezeTriggerRouter right_router;
+            FrameInputHand right;
+            right.router = &right_router;
+            FrameInput input(&session, &rig, FrameInputHand(), right);
+            const ControllerState squeeze_l =
+                hand_state(0, 0, 1.6, 0, 1.0, 0, down_quat);
+            const ControllerState trigger_l =
+                hand_state(0, 0, 1.6, 0, 1.0, kButtonTrigger, down_quat);
+            check(frame(session, input, idle_down, idle_down, 100.0),
+                  "frameinput: unwired-hand establish runs");
+            check(frame(session, input, squeeze_l, idle_down, 101.0),
+                  "frameinput: unwired-hand squeeze runs");
+            check(drive(session, trigger_l, idle_down),
+                  "frameinput: unwired-hand trigger drives");
+            check(session.locomotion().teleport_fired,
+                  "frameinput: seam fires on the unwired hand");
+            check(input.route_frame(102.0, 0.1),
+                  "frameinput: unwired-hand trigger routes");
+            check(input.events().empty(),
+                  "frameinput: unwired hand decides nothing");
+            check(near3(rig.feet(), 0.0, 0.0, 0.0),
+                  "frameinput: unwired hand never teleports blind");
+        }
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

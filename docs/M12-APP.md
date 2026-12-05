@@ -33,15 +33,17 @@ on linkpoint-base.
   shell lifecycle on subsystems that already exist.
   The Win32 leg calling tick() once per frame and the
   frame-loop leg are Windows-gated.
-- [ ] **M12.2 per-frame input routing**: one tick joining
-  the M3 input seam, the M11.1 router, the M3 laser-pointer
-  UI, and the M3 rig — each frame the controller state
-  becomes a router decision (object menu / UI click /
-  teleport) and the decision is executed by the subsystem
-  that already owns it, so the app never re-decides the
-  gesture in two places. Pure shell routing on state the
-  seams already produce; the Filament leg feeding the real
-  aim ray is Windows-gated.
+- [x] **M12.2 per-frame input routing** (Dec 4, 2026):
+  `FrameInput` — one tick joining the M3 input seam,
+  the M11.1 router, the M3 laser-pointer UI, the M5.1
+  picker, and the M3 rig: each frame the controller
+  state becomes one router decision per hand (object
+  menu / UI click / teleport), executed by the subsystem
+  that already owns it, the seam's raw teleport fire
+  masked to the router's decision, one teleport per
+  frame — see docs/M12-INPUT-ROUTING.md. Pure shell
+  routing on state the seams already produce; the
+  Filament leg feeding the real aim ray is Windows-gated.
 - [ ] **M12.3 keyboard submit dispatch**: the app knows
   whether the M6 keyboard is answering a chat draft (the
   M9.1 Type row) or a search query (the M11.4 Search row)
