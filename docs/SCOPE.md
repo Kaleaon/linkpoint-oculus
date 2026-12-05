@@ -400,6 +400,43 @@ docs/M15-APP.md.
   new) — see docs/M15-DIAGNOSTICS-AUTO-SEND.md. **The
   M15 queue is now complete.**
 
+## In scope for M16 (the app owns the leftovers the earlier queues named)
+
+M15 is complete. M16 is the queue of the layer after
+that: the leftovers the earlier queues explicitly
+deferred — the persistence one preference still lacks,
+the panel whose clicks and the app's calls cannot be
+wired at once, the custom phrases the fixed table never
+held, and the three per-frame prunes the frame loop
+still drives by hand. Full queue in docs/M16-APP.md.
+
+- [x] M16.1 mic state persistence owned by the app
+  (Dec 5, 2026): `VrApp` takes an optional trailing
+  `MicStateStore*` and owns the M10.2 follow-up —
+  `mic_state.txt` on the M6.2 store pattern, `startup()`
+  applying the persisted muted + mode to the wired mic,
+  the app's mic set calls writing through on success;
+  the talk hold is never persisted and a stop never
+  touches the store — harness 8619 checks, 0 failures
+  (77 new) — see docs/M16-MIC-PERSISTENCE.md.
+  No audio capture; the transport stays a base/core
+  question (M5.6).
+- [ ] M16.2 name-tag panel wired to the store (the
+  M15.2 follow-up: the panel binds to the store so a
+  panel click persists exactly like an app call).
+- [ ] M16.3 custom canned phrases (the M10.3
+  follow-up: the wearer's own phrases, persisted on
+  the M6.2 pattern, merged with the fixed eight).
+- [ ] M16.4 toast queue expiry owned by the app
+  (`tick()` ticks the wired notifier's queue once per
+  frame).
+- [ ] M16.5 chat log retention prune owned by the app
+  (`tick()` prunes the wired notifier's log once per
+  frame).
+- [ ] M16.6 roster staleness prune owned by the app
+  (`tick()` prunes the wired roster once per frame;
+  the fill rule is the item's own landing decision).
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

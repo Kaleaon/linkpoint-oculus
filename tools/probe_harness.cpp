@@ -217,6 +217,7 @@
 #include "linkpoint_oculus/xr_chat_scope.h"
 #include "linkpoint_oculus/xr_voice_levels.h"
 #include "linkpoint_oculus/xr_mic.h"
+#include "linkpoint_oculus/xr_mic_store.h"
 #include "linkpoint_oculus/xr_canned_phrases.h"
 #include "linkpoint_oculus/xr_help_panel.h"
 #include "linkpoint_oculus/xr_chat_filter.h"
@@ -29084,6 +29085,362 @@ int main(int argc, char** argv) {
                   "appdiag: app-on lets capture queue");
         }
         std::filesystem::remove(prefs_file);
+    }
+
+    // --- M16.1 mic state persistence owned by the app -----------------------
+    // The app owns the M10.2 mic persistence: the
+    // MicStateStore holds the persisted muted + mode
+    // (mic_state.txt on the M6.2 pattern), startup()
+    // applies them to the wired mic, and the app's
+    // set_mic_muted / toggle_mic_muted / set_mic_mode
+    // calls write through to the store on success. The
+    // talk hold is never persisted — it is a live button,
+    // not a choice — and a stop never touches the store.
+    // The calls need no session running and move no
+    // clock, the way the mic calls never did.
+    {
+        const std::filesystem::path mic_tmp =
+            unique_harness_dir("lpoculus_mic_harness");
+        std::filesystem::remove_all(mic_tmp);
+        std::filesystem::create_directories(mic_tmp);
+        const std::string mic_file =
+            (mic_tmp / "appmic_state.txt").string();
+        auto read_file = [](const std::string& path) {
+            std::ifstream in(path);
+            std::string content;
+            std::string line;
+            while (std::getline(in, line)) content += line + "\n";
+            return content;
+        };
+        auto write_file = [](const std::string& path,
+                             const std::string& content) {
+            std::ofstream out(path, std::ios::trunc);
+            out << content;
+        };
+        auto make_app = [](PlayTimeSession* session, IdleTracker* idle,
+                           MicState* mic, MicStateStore* store) {
+            return VrApp(session, idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                         nullptr, nullptr, nullptr, nullptr, mic,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr, nullptr, store);
+        };
+
+        // The store itself: a missing file starts open
+        // and unmuted, the setters persist write-through
+        // in the fixed line order, and a fresh store over
+        // the same file reads the choice back.
+        {
+            std::filesystem::remove(mic_file);
+            MicStateStore store(mic_file);
+            check(!store.muted() && store.mode() == MicMode::kOpen,
+                  "appmic: missing file starts open + unmuted");
+            check(store.file_path() == mic_file,
+                  "appmic: store keeps its path");
+            check(store.set_muted(true),
+                  "appmic: store set muted runs");
+            check(read_file(mic_file) == "muted=1\nmode=open\n",
+                  "appmic: muted persisted in order");
+            check(store.set_mode(MicMode::kPushToTalk),
+                  "appmic: store set mode runs");
+            check(read_file(mic_file) ==
+                      "muted=1\nmode=push-to-talk\n",
+                  "appmic: mode persisted in order");
+            {
+                MicStateStore reloaded(mic_file);
+                check(reloaded.muted() &&
+                          reloaded.mode() == MicMode::kPushToTalk,
+                      "appmic: muted + mode survive reload");
+            }
+            check(store.set_muted(false),
+                  "appmic: store set unmuted runs");
+            check(store.set_mode(MicMode::kOpen),
+                  "appmic: store set open runs");
+            check(read_file(mic_file) == "muted=0\nmode=open\n",
+                  "appmic: back to defaults persisted");
+            check(MicStateStore::default_mic_state_path().find(
+                      "mic_state.txt") != std::string::npos,
+                  "appmic: default path named");
+        }
+
+        // Malformed lines and bad values are ignored; a
+        // later valid line wins, a later invalid line does
+        // not clobber the earlier valid one; an invalid
+        // mode is refused and leaves the file alone.
+        {
+            write_file(mic_file,
+                       "muted=yes\n"
+                       "mode=loud\n"
+                       "muted=1\n"
+                       "mode=push-to-talk\n"
+                       "mode=open\n"
+                       "bogus=1\n"
+                       "muted\n"
+                       "muted=0 \n"
+                       "=1\n");
+            MicStateStore store(mic_file);
+            check(store.muted(),
+                  "appmic: bad muted ignored, valid muted kept");
+            check(store.mode() == MicMode::kOpen,
+                  "appmic: later valid mode wins");
+            const std::string before = read_file(mic_file);
+            check(!store.set_mode(static_cast<MicMode>(7)),
+                  "appmic: invalid mode refused");
+            check(store.mode() == MicMode::kOpen,
+                  "appmic: refused mode leaves mode alone");
+            check(read_file(mic_file) == before,
+                  "appmic: refused mode leaves file alone");
+        }
+
+        // In-memory only: no path, no file, sets still
+        // run and save() reports nothing to write.
+        {
+            MicStateStore store;
+            check(!store.muted() && store.mode() == MicMode::kOpen,
+                  "appmic: in-memory store starts on defaults");
+            check(store.set_muted(true) &&
+                      store.set_mode(MicMode::kPushToTalk),
+                  "appmic: in-memory sets run");
+            check(store.muted() &&
+                      store.mode() == MicMode::kPushToTalk,
+                  "appmic: in-memory sets stick");
+            check(!store.save(), "appmic: in-memory save refuses");
+            check(!std::filesystem::exists(mic_tmp / "nowhere.txt"),
+                  "appmic: in-memory store writes no file");
+        }
+
+        // The wired case: the app's mic sets write
+        // through to the store and the file, the mic's
+        // events still forward, and the sets move no
+        // clock and need no session.
+        {
+            std::filesystem::remove(mic_file);
+            MicStateStore store(mic_file);
+            MicState mic;
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &mic, &store);
+            check(app.is_valid(), "appmic: wired app valid");
+            check(app.mic_state_store() == &store,
+                  "appmic: store kept");
+            check(!mic.is_muted() && mic.mode() == MicMode::kOpen,
+                  "appmic: mic starts open + unmuted");
+            check(app.set_mic_muted(true),
+                  "appmic: no-session mute runs");
+            check(mic.is_muted(), "appmic: mic reads muted");
+            check(store.muted(), "appmic: store reads muted");
+            check(read_file(mic_file) == "muted=1\nmode=open\n",
+                  "appmic: mute persisted on disk");
+            check(app.events().size() == 2 &&
+                      app.events()[0].kind == VrAppEventKind::kMicMuted &&
+                      app.events()[1].kind ==
+                          VrAppEventKind::kMicTalkStopped,
+                  "appmic: mute forwards action + live change");
+            check(near(app.last_seen_s(), -1.0),
+                  "appmic: mute moves no clock");
+            check(app.toggle_mic_muted(),
+                  "appmic: toggle runs");
+            check(!mic.is_muted() && !store.muted(),
+                  "appmic: toggle unmutes mic + store");
+            check(read_file(mic_file) == "muted=0\nmode=open\n",
+                  "appmic: toggle persisted on disk");
+            check(app.set_mic_mode(MicMode::kPushToTalk),
+                  "appmic: mode set runs");
+            check(mic.mode() == MicMode::kPushToTalk,
+                  "appmic: mic reads push-to-talk");
+            check(store.mode() == MicMode::kPushToTalk,
+                  "appmic: store reads push-to-talk");
+            check(read_file(mic_file) ==
+                      "muted=0\nmode=push-to-talk\n",
+                  "appmic: mode persisted on disk");
+            {
+                MicStateStore reloaded(mic_file);
+                check(!reloaded.muted() &&
+                          reloaded.mode() == MicMode::kPushToTalk,
+                      "appmic: mode survives reload");
+            }
+            check(app.start_session(0.0),
+                  "appmic: start runs after sets");
+            check(app.set_mic_muted(true),
+                  "appmic: in-session mute runs");
+            check(app.stop_session(1.0), "appmic: stop runs");
+            check(read_file(mic_file) ==
+                      "muted=1\nmode=push-to-talk\n",
+                  "appmic: stop leaves the store alone");
+            check(app.set_mic_mode(MicMode::kOpen),
+                  "appmic: post-stop mode set runs");
+            check(read_file(mic_file) ==
+                      "muted=1\nmode=open\n",
+                  "appmic: post-stop mode persisted");
+        }
+
+        // startup() applies the persisted state to the
+        // wired mic, both ways: a file holding muted +
+        // push-to-talk mutes an open mic, and a file
+        // holding open + unmuted unmutes a muted mic.
+        {
+            {
+                MicStateStore writer(mic_file);
+                writer.set_muted(true);
+                writer.set_mode(MicMode::kPushToTalk);
+            }
+            MicStateStore store(mic_file);
+            MicState mic;
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &mic, &store);
+            check(!mic.is_muted() && mic.mode() == MicMode::kOpen,
+                  "appmic: startup mic starts open + unmuted");
+            check(app.startup(), "appmic: startup runs");
+            check(mic.is_muted() &&
+                      mic.mode() == MicMode::kPushToTalk,
+                  "appmic: startup applies persisted mute + mode");
+            check(app.events().empty(),
+                  "appmic: startup application emits no app event");
+        }
+        {
+            {
+                MicStateStore writer(mic_file);
+                writer.set_muted(false);
+                writer.set_mode(MicMode::kOpen);
+            }
+            MicStateStore store(mic_file);
+            MicState mic;
+            check(mic.set_muted(true) &&
+                      mic.set_mode(MicMode::kPushToTalk),
+                  "appmic: reverse mic driven by hand");
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &mic, &store);
+            check(app.startup(), "appmic: reverse startup runs");
+            check(!mic.is_muted() && mic.mode() == MicMode::kOpen,
+                  "appmic: startup applies persisted open + unmuted");
+        }
+
+        // The hold is never persisted: pressing talk in
+        // push-to-talk mode leaves the file exactly as
+        // the last mute / mode set left it.
+        {
+            std::filesystem::remove(mic_file);
+            MicStateStore store(mic_file);
+            MicState mic;
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &mic, &store);
+            check(app.set_mic_mode(MicMode::kPushToTalk),
+                  "appmic: hold mode set runs");
+            check(app.set_mic_talk_held(true),
+                  "appmic: hold feed runs");
+            check(mic.is_live(), "appmic: held mic is live");
+            check(read_file(mic_file) ==
+                      "muted=0\nmode=push-to-talk\n",
+                  "appmic: hold leaves the file alone");
+            {
+                MicStateStore reloaded(mic_file);
+                check(!reloaded.muted() &&
+                          reloaded.mode() == MicMode::kPushToTalk,
+                      "appmic: reload holds no hold");
+            }
+        }
+
+        // The relaunch end to end: one app mutes and
+        // switches mode, a second app on a fresh mic over
+        // the same file comes back muted and push-to-talk
+        // after startup().
+        {
+            std::filesystem::remove(mic_file);
+            {
+                MicStateStore store(mic_file);
+                MicState mic;
+                PlayTimeStore play_store;
+                PlayTimeSession session(&play_store);
+                IdleTracker idle(IdleConfig{30.0});
+                VrApp app = make_app(&session, &idle, &mic, &store);
+                check(app.set_mic_muted(true) &&
+                          app.set_mic_mode(MicMode::kPushToTalk),
+                      "appmic: relaunch first app sets run");
+            }
+            MicStateStore store(mic_file);
+            MicState mic;
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &mic, &store);
+            check(!mic.is_muted() && mic.mode() == MicMode::kOpen,
+                  "appmic: relaunch mic starts fresh");
+            check(app.startup(), "appmic: relaunch startup runs");
+            check(mic.is_muted() &&
+                      mic.mode() == MicMode::kPushToTalk,
+                  "appmic: relaunch comes back muted + ptt");
+        }
+
+        // Mic-only: the sets run and the mic changes, and
+        // no file appears — persistence needs the store.
+        // Store-only: the sets refuse, the store is
+        // untouched, and startup() applies nothing.
+        // Invalid app: the sets refuse.
+        {
+            std::filesystem::remove(mic_file);
+            MicState mic;
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &mic, nullptr);
+            check(app.is_valid(), "appmic: mic-only app valid");
+            check(app.mic_state_store() == nullptr,
+                  "appmic: mic-only store null");
+            check(app.set_mic_muted(true),
+                  "appmic: mic-only mute runs");
+            check(mic.is_muted(), "appmic: mic-only mic muted");
+            check(!std::filesystem::exists(mic_file),
+                  "appmic: mic-only set writes no file");
+            check(app.startup(), "appmic: mic-only startup runs");
+            check(mic.is_muted(),
+                  "appmic: mic-only startup leaves mic alone");
+        }
+        {
+            {
+                MicStateStore writer(mic_file);
+                writer.set_muted(true);
+                writer.set_mode(MicMode::kPushToTalk);
+            }
+            MicStateStore store(mic_file);
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, nullptr, &store);
+            check(app.is_valid(), "appmic: store-only app valid");
+            check(!app.set_mic_muted(false),
+                  "appmic: store-only mute refuses");
+            check(!app.set_mic_mode(MicMode::kOpen),
+                  "appmic: store-only mode refuses");
+            check(!app.last_error().empty(),
+                  "appmic: store-only refusal sets an error");
+            check(store.muted() &&
+                      store.mode() == MicMode::kPushToTalk,
+                  "appmic: store-only refusal leaves store");
+            check(app.startup(), "appmic: store-only startup runs");
+            check(store.muted() &&
+                      store.mode() == MicMode::kPushToTalk,
+                  "appmic: store-only startup applies nothing");
+        }
+        {
+            MicStateStore store(mic_file);
+            MicState mic;
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(nullptr, &idle, &mic, &store);
+            check(!app.is_valid(), "appmic: invalid app detected");
+            check(!app.set_mic_muted(true),
+                  "appmic: invalid app mute refuses");
+            check(!app.set_mic_mode(MicMode::kOpen),
+                  "appmic: invalid app mode refuses");
+        }
+        std::filesystem::remove(mic_file);
+        std::filesystem::remove_all(mic_tmp);
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

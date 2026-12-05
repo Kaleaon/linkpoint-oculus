@@ -246,6 +246,19 @@ bool VrApp::startup() {
     if (diag_prefs_ != nullptr && diag_reporter_ != nullptr) {
         diag_reporter_->set_enabled(diag_prefs_->auto_send());
     }
+    // M16.1: apply the persisted mic state to the wired
+    // mic — the same shape as the diagnostics
+    // application above. The mode goes first, then the
+    // mute: a mode switch clears the hold, and the hold
+    // is false at startup anyway, so the order only
+    // matters for the mic's own event order. With either
+    // half unwired there is nothing to apply. Silent —
+    // the mic's own events carry the change, no app
+    // event is forwarded here.
+    if (mic_store_ != nullptr && mic_ != nullptr) {
+        mic_->set_mode(mic_store_->mode());
+        mic_->set_muted(mic_store_->muted());
+    }
     return true;
 }
 
@@ -788,6 +801,12 @@ bool VrApp::set_mic_muted(bool muted) {
         last_error_ = mic_->last_error();
         return false;
     }
+    // M16.1: write the new mute through to the store, so
+    // the choice survives a relaunch. A no-op set (the
+    // mute already held) still saves — the write is
+    // idempotent, the same value. With no store wired
+    // there is nothing to persist.
+    if (mic_store_ != nullptr) mic_store_->set_muted(muted);
     forward_mic_events();
     return true;
 }
@@ -820,6 +839,11 @@ bool VrApp::set_mic_mode(MicMode mode) {
         last_error_ = mic_->last_error();
         return false;
     }
+    // M16.1: write the new mode through to the store, so
+    // the choice survives a relaunch — the same shape as
+    // the mute above. With no store wired there is
+    // nothing to persist.
+    if (mic_store_ != nullptr) mic_store_->set_mode(mode);
     forward_mic_events();
     return true;
 }
@@ -838,6 +862,9 @@ bool VrApp::set_mic_talk_held(bool held) {
         last_error_ = mic_->last_error();
         return false;
     }
+    // M16.1: the hold is never persisted — it is a live
+    // button, not a choice — so no store call here, the
+    // way there is one in set_mic_muted / set_mic_mode.
     forward_mic_events();
     return true;
 }

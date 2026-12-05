@@ -39,9 +39,11 @@
 //     mode the wearer chose survive the drop. There is no
 //     reset() and nothing in the resumer calls one — mute
 //     and mode are the wearer's choices, not session state.
-//     The state is not persisted to disk in M10.2: an app
-//     restart comes back open and unmuted (a persistence
-//     follow-up could reuse the M6.2 store pattern).
+//     The state is persisted to disk by the MicStateStore
+//     (M16.1, on the M6.2 store pattern) — an app restart
+//     comes back on the wearer's last mute + mode, applied
+//     by the app at startup; the talk hold is never
+//     persisted, it is a live button.
 //   * no clock — the hold is edge-driven: the app reads the
 //     Touch button state each frame and feeds it with
 //     set_talk_held(), and repeated calls with the same

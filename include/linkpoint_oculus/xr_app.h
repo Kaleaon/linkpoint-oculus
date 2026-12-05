@@ -390,6 +390,22 @@
 //     corrected by the first feed of the next session —
 //     the hold is only ever set by the live button feed,
 //     never invented by the app.
+//   * set_mic_muted() / toggle_mic_muted() /
+//     set_mic_mode() persist through the wired store
+//     (M16.1): the app owns the M10.2 mic persistence —
+//     a successful mute / mode set writes the new choice
+//     through to the wired MicStateStore, and startup()
+//     applies the persisted muted + mode to the wired
+//     mic, so the wearer's choices survive a relaunch the
+//     way the comfort settings do. The talk hold is
+//     never persisted — it is a live button, not a
+//     choice — and a stop never touches the store: the
+//     mute and the mode survive logout the way they
+//     survive a drop. With no store wired the calls run
+//     exactly as before and nothing persists; with a
+//     store wired but no mic, the calls still refuse
+//     (the mic is the live half, the store only the
+//     persisted half) and startup() applies nothing.
 //   * register_panels() at session start (M13.3) —
 //     start_session registers every wired panel from
 //     VrAppPanels with the panel manager (chat through
@@ -424,8 +440,9 @@
 // notifier, the keyboard, the keyboard dispatch, the mic,
 // the chat scope selector, the gesture player, the
 // typing indicator, the name-tag options store, the
-// canned phrases panel, the mute panel, and the voice
-// level meter are
+// canned phrases panel, the mute panel, the voice
+// level meter, the diagnostics prefs, the diagnostics
+// reporter, and the mic state store are
 // optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
@@ -526,6 +543,7 @@
 #include "linkpoint_oculus/xr_keyboard.h"
 #include "linkpoint_oculus/xr_keyboard_dispatch.h"
 #include "linkpoint_oculus/xr_mic.h"
+#include "linkpoint_oculus/xr_mic_store.h"
 #include "linkpoint_oculus/xr_mirror_status.h"
 #include "linkpoint_oculus/xr_mute_panel.h"
 #include "linkpoint_oculus/xr_nametag_panel.h"
@@ -742,8 +760,8 @@ struct VrAppPanels {
 // mic, the chat scope selector, the gesture player,
 // the typing indicator, the name-tag options store,
 // the canned phrases panel, the mute panel, the voice
-// level meter, the diagnostics prefs, and the
-// diagnostics reporter
+// level meter, the diagnostics prefs, the diagnostics
+// reporter, and the mic state store
 // are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
@@ -771,6 +789,9 @@ struct VrAppPanels {
 // name-tag store is always valid — it keeps no invalid
 // state and its setters gate every value — so a wired store
 // never makes an invalid app, the way a wired mic never does.
+// A wired mic state store is always valid too — it keeps no
+// invalid state and its mode setter gates the value — so a
+// wired store never makes an invalid app either.
 // A wired canned phrases panel must be valid too — a panel
 // on an invalid UiPanel or with no usable destination makes
 // an invalid app, the way a wired notifier or dispatch
@@ -816,7 +837,20 @@ struct VrAppPanels {
 // (see docs/M15-DIAGNOSTICS-AUTO-SEND.md). Neither half
 // is in VrAppPanels: neither is a panel, and there is no
 // fill rule — the caller hands both as trailing
-// arguments, the way the meter is handed (M15.5).
+// arguments, the way the meter is handed (M15.5). A wired
+// mic state store is always valid too — it keeps no
+// invalid state and its mode setter gates the value — so
+// a wired store never makes an invalid app, the way a
+// wired prefs never does. The store is the mic's
+// persisted half: the queue text named only the store,
+// because the live half (the MicState) is already wired
+// from M14.4 — the app call moves both in one call, and
+// startup() applies the persisted muted + mode to the
+// mic (see docs/M16-MIC-PERSISTENCE.md). The store is
+// not in VrAppPanels either: it is not a panel, and
+// there is no fill rule — the caller hands it as the
+// trailing argument, the way the prefs is handed
+// (M15.6).
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -840,7 +874,8 @@ public:
           MutePanel* mute = nullptr,
           VoiceLevelMeter* meter = nullptr,
           DiagnosticsPrefs* diag_prefs = nullptr,
-          DiagnosticsReporter* diag_reporter = nullptr)
+          DiagnosticsReporter* diag_reporter = nullptr,
+          MicStateStore* mic_store = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -868,6 +903,7 @@ public:
           meter_(meter),
           diag_prefs_(diag_prefs),
           diag_reporter_(diag_reporter),
+          mic_store_(mic_store),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -912,7 +948,14 @@ public:
     // the app's clock floor, and it emits no app event
     // (the gate's own events carry the transition — the
     // kStarted / kCompleted / kSkipped the startup or a
-    // later update produced).
+    // later update produced). On the success path
+    // startup() also applies the persisted mic state
+    // (M16.1): when a MicStateStore and a MicState are
+    // both wired, the stored muted + mode are applied to
+    // the mic, so a relaunch comes back on the wearer's
+    // last choices instead of open and unmuted — silently,
+    // the way the diagnostics application is silent (the
+    // mic's own events carry the change, no app event).
     bool startup();
 
     // Start the in-world session at now_s: notes activity
@@ -1844,6 +1887,12 @@ public:
     DiagnosticsReporter* diagnostics_reporter() const {
         return diag_reporter_;
     }
+    // The wired mic state store (M16.1) — the trailing
+    // argument when one was given; null when none is
+    // wired. The Win32 leg reads the persisted mute +
+    // mode through the app, not through this pointer. A
+    // read-only call.
+    MicStateStore* mic_state_store() const { return mic_store_; }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -2017,6 +2066,7 @@ private:
     VoiceLevelMeter* meter_ = nullptr;
     DiagnosticsPrefs* diag_prefs_ = nullptr;
     DiagnosticsReporter* diag_reporter_ = nullptr;
+    MicStateStore* mic_store_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;
