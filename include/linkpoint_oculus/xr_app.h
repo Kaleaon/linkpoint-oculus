@@ -128,6 +128,17 @@
 //     kSubmitted event carries the text, and the app
 //     hands it to the dispatch — the Win32 leg calls
 //     submit_text() from that event.
+//   * clear_chat_search() — the app owns the M10.5
+//     filter's clear path (M14.3): one call clears the
+//     filter on the chat panel and, when the keyboard is
+//     open for a search (M13.6), closes the opening too,
+//     so the in-VR clear gesture and the mirror window
+//     never clear the filter by hand and a search draft
+//     never survives its own clear; a clear while the
+//     keyboard is open for a chat draft leaves the
+//     keyboard alone. The in-VR clear gesture itself is
+//     still not designed — this is the app-callable path
+//     the gesture will call.
 //   * register_panels() at session start (M13.3) —
 //     start_session registers every wired panel from
 //     VrAppPanels with the panel manager (chat through
@@ -635,6 +646,30 @@ public:
     // and it emits no app event (the dispatch's own
     // kTargetClosed carries the disarm).
     bool close_keyboard();
+
+    // Clear the chat search (M14.3): clear the M10.5 filter
+    // on the wired chat panel and, when the keyboard is open
+    // for a search, close the M13.6 opening too, so the
+    // in-VR clear path is one app call and a search draft
+    // never survives its own clear. A clear while the
+    // keyboard is open for a chat draft leaves the keyboard
+    // alone (the draft is still being typed). The panel does
+    // not need to be open or registered with the panel
+    // manager — the mirror window clears a hidden panel the
+    // same way. Refuses on an invalid app, with no chat
+    // panel wired, with no session running, or when the
+    // panel's clear refuses (no filter attached, or an
+    // invalid filter) — the keyboard opening untouched,
+    // last_error from the panel. A close refusal after a
+    // good clear is unreachable for a valid app (close
+    // refuses only an invalid app or neither a keyboard
+    // nor a dispatch wired, and a search target implies a
+    // dispatch is wired); the branch is defensive. Not a
+    // clock call: it never moves the app's clock floor,
+    // and it emits no app event (the panel's own
+    // kSearchCleared and the dispatch's kTargetClosed
+    // carry the clear).
+    bool clear_chat_search();
 
     // The session summary block at now_s, read live from
     // the wired summary — the five lines in order (see

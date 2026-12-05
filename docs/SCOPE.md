@@ -270,13 +270,18 @@ docs/M14-APP.md.
   `tick()` once per frame is Windows-gated — see
   docs/M14-GATE-UPDATE.md. Harness 7676 checks, 0
   failures (56 new).
-- [ ] M14.3 chat search clear owned by the app:
-  `VrApp::clear_chat_search()` clears the M10.5 filter
-  on the chat panel and, when the keyboard is open for
-  a search, closes the M13.6 opening too, so the in-VR
-  clear path is one app call; the in-VR clear gesture
-  itself is still not designed — this is the
-  app-callable path the gesture will call.
+- [x] M14.3 chat search clear owned by the app
+  (Dec 5, 2026): `VrApp::clear_chat_search()` clears
+  the M10.5 filter on the chat panel and, when the
+  keyboard is open for a search, closes the M13.6
+  opening too, so the in-VR clear path is one app call;
+  a clear while the keyboard is open for a chat draft
+  leaves the keyboard alone — the in-VR clear gesture
+  itself is still not designed, this is the
+  app-callable path the gesture will call —
+  `include/linkpoint_oculus/xr_app.h` +
+  `src/xr_app.cpp`, harness 7750 checks, 0 failures
+  (74 new) — see docs/M14-SEARCH-CLEAR.md.
 - [ ] M14.4 mic state owned by the app: `VrApp` takes
   an optional trailing `MicState*` and owns the M10.2
   mic — mute toggle, talk-button hold, and mode switch

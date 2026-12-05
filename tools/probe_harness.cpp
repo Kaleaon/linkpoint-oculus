@@ -25194,6 +25194,355 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M14.3 VrApp owns the chat search clear ---
+    // clear_chat_search() clears the M10.5 filter on the
+    // wired chat panel and, when the keyboard is open for
+    // a search, closes the M13.6 opening too, so the
+    // in-VR clear path is one app call and a search draft
+    // never survives its own clear; a clear while the
+    // keyboard is open for a chat draft leaves the
+    // keyboard alone, and a refused clear leaves the
+    // keyboard untouched too.
+    {
+        auto search_event = ChatPanelEvent{
+            ChatPanelEventKind::kSearchRequested};
+        auto type_event = ChatPanelEvent{
+            ChatPanelEventKind::kTypeRequested};
+        auto post = [](ChatLog& log, const std::string& agent,
+                       const std::string& name,
+                       const std::string& text, double t) {
+            ChatMessage message;
+            message.agent_id = agent;
+            message.display_name = name;
+            message.text = text;
+            return log.post(message, t);
+        };
+
+        // The search-open case: a live filter, the
+        // keyboard open for a search with a half-typed
+        // query draft — one clear empties the filter,
+        // closes the opening, and clears the draft.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            ChatPanel panel(&log, &keyboard, &filter);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired,
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.is_valid(), "appclr: wired app valid");
+            check(app.wired_panels().chat == &panel,
+                  "appclr: chat panel kept");
+            check(post(log, "a", "Alice", "hello there", 90.0),
+                  "appclr: log posts Alice");
+            check(post(log, "b", "Bob", "bob is here", 91.0),
+                  "appclr: log posts Bob");
+            check(app.start_session(100.0),
+                  "appclr: search-clear start runs");
+            check(panel.apply_search_query("bob"),
+                  "appclr: filter query sets");
+            check(panel.is_filtering(),
+                  "appclr: panel filtering before clear");
+            check(panel.search_query() == "bob",
+                  "appclr: query reads bob before clear");
+            check(app.open_keyboard_for_search(search_event),
+                  "appclr: search open runs");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kSearch,
+                  "appclr: search target armed");
+            check(keyboard.insert_text("bo"),
+                  "appclr: search draft types");
+            check(app.clear_chat_search(),
+                  "appclr: clear runs");
+            check(!panel.is_filtering(),
+                  "appclr: clear stops filtering");
+            check(panel.search_query().empty(),
+                  "appclr: query empty after clear");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          ChatPanelEventKind::kSearchCleared,
+                  "appclr: clear emits search-cleared");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appclr: clear disarms the target");
+            check(!app.keyboard_is_open(),
+                  "appclr: keyboard closed after clear");
+            check(keyboard.empty(),
+                  "appclr: clear clears the search draft");
+            check(dispatch.events().size() == 1 &&
+                      dispatch.events()[0].kind ==
+                          KeyboardDispatchEventKind::kTargetClosed,
+                  "appclr: clear emits target-closed");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStarted,
+                  "appclr: clear emits no app event");
+            check(app.last_seen_s() == 100.0,
+                  "appclr: clear moves no clock");
+            check(log.count() == 2,
+                  "appclr: clear posts nothing");
+        }
+
+        // The chat-draft case: the keyboard open for a
+        // chat draft is left alone — the draft is still
+        // being typed, and the filter has nothing to do
+        // with it.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            ChatPanel panel(&log, &keyboard, &filter);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired,
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.start_session(100.0),
+                  "appclr: chat-draft start runs");
+            check(panel.apply_search_query("bob"),
+                  "appclr: chat-draft query sets");
+            check(app.open_keyboard_for_chat(type_event),
+                  "appclr: chat-draft open runs");
+            check(keyboard.insert_text("hello"),
+                  "appclr: chat draft types");
+            check(app.clear_chat_search(),
+                  "appclr: chat-draft clear runs");
+            check(!panel.is_filtering(),
+                  "appclr: chat-draft clear stops filtering");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kChat,
+                  "appclr: chat-draft clear keeps chat");
+            check(app.keyboard_is_open(),
+                  "appclr: keyboard still open after "
+                  "chat-draft clear");
+            check(keyboard.text() == "hello",
+                  "appclr: chat-draft clear keeps the draft");
+            check(dispatch.events().size() == 1 &&
+                      dispatch.events()[0].kind ==
+                          KeyboardDispatchEventKind::kTargetOpened,
+                  "appclr: chat-draft clear disarms nothing");
+        }
+
+        // The keyboard-closed case: the filter clears
+        // with no opening to close, and the keyboard
+        // stays closed.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            ChatPanel panel(&log, &keyboard, &filter);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired,
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.start_session(100.0),
+                  "appclr: closed-keyboard start runs");
+            check(panel.apply_search_query("bob"),
+                  "appclr: closed-keyboard query sets");
+            check(app.clear_chat_search(),
+                  "appclr: closed-keyboard clear runs");
+            check(!panel.is_filtering(),
+                  "appclr: closed-keyboard clear stops "
+                  "filtering");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appclr: closed-keyboard target stays none");
+            check(!app.keyboard_is_open(),
+                  "appclr: keyboard stays closed");
+            check(dispatch.events().empty(),
+                  "appclr: closed-keyboard clear emits "
+                  "nothing on the dispatch");
+        }
+
+        // A clear with no query live is a no-op success:
+        // the filter was already clear, and the keyboard
+        // (closed) stays closed.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            ChatPanel panel(&log, &keyboard, &filter);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired,
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.start_session(100.0),
+                  "appclr: no-query start runs");
+            check(!panel.is_filtering(),
+                  "appclr: no query live before clear");
+            check(app.clear_chat_search(),
+                  "appclr: no-query clear runs");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          ChatPanelEventKind::kSearchCleared,
+                  "appclr: no-query clear still emits "
+                  "search-cleared");
+        }
+
+        // A hidden panel clears the same way: the mirror
+        // window clears a panel the wearer is not
+        // looking at.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            ChatPanel panel(&log, &keyboard, &filter);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired,
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.start_session(100.0),
+                  "appclr: hidden-panel start runs");
+            check(panel.apply_search_query("bob"),
+                  "appclr: hidden-panel query sets");
+            check(panel.hide(), "appclr: panel hides");
+            check(!panel.visible(),
+                  "appclr: panel hidden before clear");
+            check(app.clear_chat_search(),
+                  "appclr: hidden-panel clear runs");
+            check(!panel.is_filtering(),
+                  "appclr: hidden-panel clear stops filtering");
+            check(!panel.visible(),
+                  "appclr: clear leaves the panel hidden");
+        }
+
+        // Refusals: no chat panel wired, no session
+        // running, an invalid app, and a panel with no
+        // filter — each leaves the keyboard opening and
+        // the filter exactly as they were.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.is_valid(),
+                  "appclr: no-panel app valid");
+            check(app.start_session(100.0),
+                  "appclr: no-panel start runs");
+            check(!app.clear_chat_search(),
+                  "appclr: no-panel clear refuses");
+            check(!app.last_error().empty(),
+                  "appclr: no-panel clear sets an error");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appclr: no-panel refusal arms nothing");
+        }
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            ChatPanel panel(&log, &keyboard, &filter);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired,
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(panel.apply_search_query("bob"),
+                  "appclr: no-session query sets");
+            check(!app.clear_chat_search(),
+                  "appclr: clear before start refuses");
+            check(panel.is_filtering(),
+                  "appclr: refused clear keeps the filter");
+            check(panel.search_query() == "bob",
+                  "appclr: refused clear keeps the query");
+            check(app.start_session(100.0),
+                  "appclr: no-session start runs");
+            check(app.stop_session(200.0),
+                  "appclr: no-session stop runs");
+            check(!app.clear_chat_search(),
+                  "appclr: clear after stop refuses");
+            check(panel.is_filtering(),
+                  "appclr: refused clear after stop keeps "
+                  "the filter");
+        }
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch bad(nullptr, nullptr);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &keyboard, &bad);
+            check(!app.is_valid(),
+                  "appclr: invalid app invalid");
+            check(!app.clear_chat_search(),
+                  "appclr: invalid app clear refuses");
+            check(app.events().empty(),
+                  "appclr: invalid clear emits nothing");
+        }
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            ChatPanel panel(&log, &keyboard);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired,
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.is_valid(),
+                  "appclr: no-filter app valid");
+            check(app.start_session(100.0),
+                  "appclr: no-filter start runs");
+            check(app.open_keyboard_for_chat(type_event),
+                  "appclr: no-filter chat open runs");
+            check(keyboard.insert_text("keep"),
+                  "appclr: no-filter draft types");
+            check(!app.clear_chat_search(),
+                  "appclr: no-filter clear refuses");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kChat,
+                  "appclr: refused clear keeps the chat "
+                  "target");
+            check(keyboard.text() == "keep",
+                  "appclr: refused clear keeps the draft");
+            check(!app.last_error().empty(),
+                  "appclr: no-filter clear sets an error");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

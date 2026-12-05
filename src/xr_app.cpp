@@ -541,6 +541,40 @@ bool VrApp::close_keyboard() {
     return true;
 }
 
+bool VrApp::clear_chat_search() {
+    if (!valid_) {
+        last_error_ =
+            "VrApp: invalid app (null play-time or idle, or mis-wired "
+            "summary)";
+        return false;
+    }
+    if (wired_panels_.chat == nullptr) {
+        last_error_ = "VrApp: no chat panel wired";
+        return false;
+    }
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    // Clear the filter first: a refused clear leaves the
+    // keyboard opening alone, so a failed clear never
+    // dismisses a keyboard the wearer is still typing in.
+    if (!wired_panels_.chat->clear_search()) {
+        last_error_ = wired_panels_.chat->last_error();
+        return false;
+    }
+    // When the keyboard is open for a search, the clear
+    // closes the opening too — the query is gone, so the
+    // draft behind it is done. A chat draft is left
+    // alone: it is still being typed, and the filter has
+    // nothing to do with it.
+    if (keyboard_target() == KeyboardSubmitTarget::kSearch &&
+        !close_keyboard()) {
+        return false;
+    }
+    return true;
+}
+
 std::string VrApp::summary_block(double now_s) const {
     if (summary_ == nullptr) return "";
     std::string block = summary_->block(now_s);

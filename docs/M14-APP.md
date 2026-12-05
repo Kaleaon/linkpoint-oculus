@@ -38,16 +38,19 @@ linkpoint-base.
   frame, the way a refused notifier poll never does.
   The Win32 leg calling `tick()` once per frame is
   Windows-gated — see docs/M14-GATE-UPDATE.md.
-- [ ] **M14.3 chat search clear owned by the app**:
-  `VrApp::clear_chat_search()` clears the M10.5
-  filter on the chat panel and, when the keyboard is
-  open for a search, closes the M13.6 opening too,
-  so the in-VR clear path is one app call and the
-  panel rows stop clearing the filter by hand; a
-  clear while the keyboard is open for a chat draft
+- [x] **M14.3 chat search clear owned by the app**
+  (Dec 5, 2026): `VrApp::clear_chat_search()` clears
+  the M10.5 filter on the chat panel and, when the
+  keyboard is open for a search, closes the M13.6
+  opening too, so the in-VR clear path is one app call
+  and the panel rows stop clearing the filter by hand;
+  a clear while the keyboard is open for a chat draft
   leaves the keyboard alone. The in-VR clear gesture
   itself is still not designed — this is the
-  app-callable path the gesture will call.
+  app-callable path the gesture will call —
+  `include/linkpoint_oculus/xr_app.h` +
+  `src/xr_app.cpp`, harness 7750 checks, 0 failures
+  (74 new) — see docs/M14-SEARCH-CLEAR.md.
 - [ ] **M14.4 mic state owned by the app**: `VrApp`
   takes an optional trailing `MicState*` and owns the
   M10.2 mic — mute toggle, talk-button hold, and mode
