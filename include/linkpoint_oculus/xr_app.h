@@ -95,6 +95,20 @@
 //     queue's tick emits no events, so there is nothing
 //     to forward: an expiry is silent, the toast simply
 //     stops being visible.
+//     A tick also prunes the wired M12.4 notifier's chat
+//     log (M16.5 — one prune() per successful tick, after
+//     the session check, so the M4 retention window
+//     (300 s) actually runs instead of a quiet log keeping
+//     stale lines past it); a refused prune never fails a
+//     frame, the way a refused notifier poll never does —
+//     the log keeps its lines and the prune surfaces when
+//     the app clock catches up. The prune emits no events,
+//     so there is nothing to forward: a pruned line simply
+//     stops being history, and the read watermark slides
+//     with it, so the unread count stays honest. The poll
+//     ran first, so a line pruned on this frame was already
+//     drained — the missed-messages latch only fires for a
+//     line the notifier never saw, the way a cap drop does.
 //   * status_block(now) — the mirror window's block, read
 //     live from the wired MirrorStatus (M7.3 + the M11.6
 //     voice line); "" when no status is wired. A live

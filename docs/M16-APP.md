@@ -79,17 +79,16 @@ waits on linkpoint-base.
   lifecycle on a subsystem that already exists. See
   docs/M16-TOAST-EXPIRY.md. Harness 8840 checks, 0
   failures (36 new).
-- [ ] **M16.5 chat log retention prune owned by the
-  app**: `tick()` prunes the wired M12.4 notifier's
-  chat log once per frame, so the M4 retention window
-  (300 s) actually runs — today the cap drops the
-  oldest line on post, but nobody calls `prune()`, so
-  a quiet log keeps stale lines past the window and
-  the notifier's missed-messages latch only ever fires
-  on the cap. The log is the notifier's (`log()`), the
-  way the toast queue is, so the app needs no new
-  pointer. A refused prune never fails a frame. Pure
-  shell lifecycle on a subsystem that already exists.
+- [x] **M16.5 chat log retention prune owned by the
+  app** (Dec 5, 2026): `tick()` prunes the wired
+  M12.4 notifier's chat log once per frame, so the M4
+  retention window (300 s) actually runs — the poll
+  ran first, so a line pruned on this frame was already
+  drained, and the missed-messages latch now fires on
+  a retention drop the way it already did on the cap.
+  A refused prune never fails a frame. See
+  docs/M16-CHAT-LOG-PRUNE.md. Harness 8880 checks, 0
+  failures (40 new).
 - [ ] **M16.6 roster staleness prune owned by the
   app**: `tick()` prunes the wired M4 roster once per
   frame (`prune_stale`), so a stale avatar leaves the

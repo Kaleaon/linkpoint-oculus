@@ -495,6 +495,27 @@ bool VrApp::tick(double now_s, bool had_input) {
     // toasts() is non-null here; the check is defensive.
     if (notifier_ != nullptr && notifier_->toasts() != nullptr)
         (void)notifier_->toasts()->tick(now_s);
+    // M16.5: prune the notifier's chat log once per
+    // frame, so the M4 retention window (300 s) actually
+    // runs — today the cap drops the oldest line on post,
+    // but nobody calls prune(), so a quiet log keeps stale
+    // lines past the window. A refused prune never fails a
+    // frame — the log keeps its lines and the prune surfaces
+    // when the app clock catches up (reachable only when
+    // something posted a message ahead of the app clock by
+    // hand); the prune is harmless when the frame loop also
+    // prunes it — a second prune at the same time drops
+    // nothing. The prune emits no events, so there is
+    // nothing to forward: a pruned line simply stops being
+    // history, and the read watermark slides with it, so
+    // the unread count stays honest. The notifier is only
+    // valid with a log wired, so log() is non-null here;
+    // the check is defensive. The poll ran first, so a line
+    // pruned on this frame was already drained — the
+    // missed-messages latch only fires for a line the
+    // notifier never saw, the way a cap drop does.
+    if (notifier_ != nullptr && notifier_->log() != nullptr)
+        (void)notifier_->log()->prune(now_s);
     // M14.6: advance the wired gesture player once per
     // frame, so a one-shot gesture finishes on a frame
     // and the finish is forwarded as the app's own event.

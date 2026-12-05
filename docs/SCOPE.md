@@ -440,9 +440,14 @@ still drives by hand. Full queue in docs/M16-APP.md.
   frame; a refused queue tick never fails a frame —
   harness 8840 checks, 0 failures (36 new) — see
   docs/M16-TOAST-EXPIRY.md).
-- [ ] M16.5 chat log retention prune owned by the app
-  (`tick()` prunes the wired notifier's log once per
-  frame).
+- [x] M16.5 chat log retention prune owned by the app
+  (Dec 5, 2026 — `tick()` prunes the wired notifier's
+  log once per frame, so the M4 300 s window actually
+  runs; the poll ran first, so a pruned line was already
+  drained, and the missed-messages latch now fires on a
+  retention drop the way it did on the cap — harness
+  8880 checks, 0 failures (40 new) — see
+  docs/M16-CHAT-LOG-PRUNE.md).
 - [ ] M16.6 roster staleness prune owned by the app
   (`tick()` prunes the wired roster once per frame;
   the fill rule is the item's own landing decision).

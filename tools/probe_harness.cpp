@@ -30267,6 +30267,196 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M16.5 chat log retention prune owned by the app ---------------
+    // tick() prunes the wired notifier's chat log once per
+    // frame, so the M4 retention window (300 s) actually
+    // runs — today the cap drops the oldest line on post,
+    // but nobody calls prune(), so a quiet log keeps stale
+    // lines past the window. A refused prune never fails a
+    // frame, the way a refused notifier poll never does —
+    // the log keeps its lines and the prune surfaces when
+    // the app clock catches up.
+    {
+        auto post = [](ChatLog& log, const std::string& agent,
+                       const std::string& name, const std::string& text,
+                       double t, bool self = false) {
+            ChatMessage message;
+            message.agent_id = agent;
+            message.display_name = name;
+            message.text = text;
+            message.from_self = self;
+            return log.post(message, t);
+        };
+
+        // A line lives until its age passes the 300 s
+        // window — exactly at the window it stays, just
+        // past it the frame drops it — and the prune emits
+        // no app event. The read watermark slides with the
+        // drop, so the unread count stays honest.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "applogprune: boundary start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "applogprune: boundary log posts");
+            check(app.tick(102.0, false),
+                  "applogprune: boundary first tick runs");
+            check(log.count() == 1,
+                  "applogprune: line held after first tick");
+            check(app.tick(400.9, false),
+                  "applogprune: tick inside the window runs");
+            check(log.count() == 1,
+                  "applogprune: line lives inside the window");
+            check(app.tick(401.0, false),
+                  "applogprune: tick at the window runs");
+            check(log.count() == 1,
+                  "applogprune: line lives exactly at the window");
+            check(app.tick(401.1, false),
+                  "applogprune: tick past the window runs");
+            check(log.count() == 0,
+                  "applogprune: line gone past the window");
+            check(app.events().empty(),
+                  "applogprune: prune emits no event");
+            check(log.unread_count() == 0,
+                  "applogprune: unread stays honest after prune");
+        }
+
+        // The poll ran first, so a line pruned on this
+        // frame was already drained: the toast for it was
+        // posted on the first tick, and the prune drops
+        // the history without re-toasting or latching.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "applogprune: drained start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "applogprune: drained log posts");
+            check(app.tick(102.0, false),
+                  "applogprune: drained first tick runs");
+            check(toasts.count() == 1 &&
+                      toasts.visible()[0].text == "Alice: one",
+                  "applogprune: drained line toasted first");
+            // had_input so the idle tracker notes activity
+            // instead of going away on this long-gap tick —
+            // the prune must be the only thing the tick did.
+            check(app.tick(402.0, true),
+                  "applogprune: drained prune tick runs");
+            check(log.count() == 0,
+                  "applogprune: drained line pruned");
+            check(!notifier.missed_messages(),
+                  "applogprune: drained prune latches nothing");
+            check(app.events().empty(),
+                  "applogprune: drained prune emits no event");
+        }
+
+        // A refused prune never fails a frame: a message
+        // posted ahead of the app clock by hand makes the
+        // log refuse the prune, the frame still runs, the
+        // line stays, and the prune surfaces once the app
+        // clock catches up past the window.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "applogprune: refused start runs");
+            check(post(log, "a", "Alice", "future", 500.0),
+                  "applogprune: future log posts");
+            check(app.tick(103.0, false),
+                  "applogprune: tick behind the log clock runs");
+            check(log.count() == 1,
+                  "applogprune: refused prune keeps the line");
+            check(app.events().size() == 1,
+                  "applogprune: refused prune keeps the toast "
+                  "event");
+            check(app.tick(801.0, false),
+                  "applogprune: tick past the window runs");
+            check(log.count() == 0,
+                  "applogprune: prune surfaces when the clock "
+                  "catches up");
+        }
+
+        // A line the notifier never saw, dropped by a prune
+        // between polls, latches missed_messages the way a
+        // cap drop does — the prune is no longer a silent
+        // loss now that something actually calls it.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "applogprune: latch start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "applogprune: latch first log posts");
+            check(app.tick(102.0, false),
+                  "applogprune: latch first tick runs");
+            check(post(log, "b", "Bob", "two", 103.0),
+                  "applogprune: latch second log posts");
+            check(post(log, "c", "Carol", "three", 200.0),
+                  "applogprune: latch third log posts");
+            check(log.prune(404.0) == 2,
+                  "applogprune: outside prune drops the two stale "
+                  "lines");
+            check(log.count() == 1,
+                  "applogprune: outside prune keeps the fresh line");
+            check(app.tick(404.0, false),
+                  "applogprune: latch tick runs");
+            check(notifier.missed_messages(),
+                  "applogprune: unseen prune latches missed");
+            check(toasts.count() == 1 &&
+                      toasts.visible()[0].text == "Carol: three",
+                  "applogprune: latch tick still toasts the "
+                  "survivor");
+        }
+
+        // A tick with no notifier wired prunes nothing and
+        // fails nothing — the app without a chat log has no
+        // retention to run.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.start_session(100.0),
+                  "applogprune: unwired start runs");
+            // had_input so the idle tracker notes activity
+            // instead of going away on this long-gap tick —
+            // the tick must emit nothing of its own.
+            check(app.tick(500.0, true),
+                  "applogprune: unwired tick runs");
+            check(app.events().empty(),
+                  "applogprune: unwired tick emits nothing");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,
