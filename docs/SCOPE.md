@@ -374,9 +374,15 @@ docs/M15-APP.md.
   new) — see docs/M15-CANNED-PHRASES.md. Sending a
   phrase to the grid still waits on the `lp_*` chat
   surface.
-- [ ] M15.4 mute panel owned by the app (M9.3 panel —
+- [x] M15.4 mute panel owned by the app (M9.3 panel —
   unmute one / unmute-all as app calls, no session
-  required).
+  required, no clock moved; direct panel actions, not
+  row clicks, so they reach past-cap avatars and work
+  while the panel is hidden — `include/linkpoint_oculus/
+  xr_app.h` + `src/xr_app.cpp`, harness 8412 checks, 0
+  failures (60 new) — see docs/M15-MUTE-PANEL.md.
+  Grid-side block / mute still waits on the `lp_*`
+  presence surface.
 - [ ] M15.5 voice level meter owned by the app (M9.7
   meter — the wearer's mic level fed as an app call,
   live levels read as one app call).

@@ -67,17 +67,25 @@ linkpoint-base.
   docs/M15-CANNED-PHRASES.md. Sending a phrase to the
   grid still waits on the `lp_*` chat surface in
   linkpoint-base.
-- [ ] **M15.4 mute panel owned by the app**:
-  `VrApp` owns the M9.3 mute panel — unmute one avatar
-  and unmute-all as app calls, so the mirror window's
-  mute list and any Touch shortcut never drive the panel
-  by hand; the panel's rows still unmute directly on a
-  click, the way the gesture picker's rows still start
-  the player. The unmute calls do not require a session
-  running — the mute set is local state that survives a
-  drop and a reconnect — but they refuse with no panel
-  wired. Grid-side block / mute still waits on the
-  `lp_*` presence surface in linkpoint-base.
+- [x] **M15.4 mute panel owned by the app**
+  (Dec 5, 2026): `VrApp` takes an optional trailing
+  `MutePanel*` (filled from `VrAppPanels.mute` when no
+  trailing panel is given) and owns the M9.3 panel —
+  unmute one avatar by id and unmute-all as app calls, so
+  the mirror window's mute list and any Touch shortcut
+  never drive the panel by hand; the panel's rows still
+  unmute directly on a click, the way the gesture
+  picker's rows still start the player. The unmutes are
+  direct actions on the panel, not row clicks — they work
+  whether or not the panel is visible, and they cover
+  avatars past the display cap, who have no row to click
+  (the click path shares the same core). The calls need
+  no session running — the mute set is local state that
+  survives a drop and a reconnect — and move no clock,
+  and a stop never touches them. Harness 8412 checks, 0
+  failures (60 new) — see docs/M15-MUTE-PANEL.md. Grid-side
+  block / mute still waits on the `lp_*` presence surface
+  in linkpoint-base.
 - [ ] **M15.5 voice level meter owned by the app**:
   `VrApp` takes an optional trailing `VoiceLevelMeter*`
   and owns the M9.7 meter — the wearer's own mic level

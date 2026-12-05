@@ -280,6 +280,28 @@
 //     draft is cleared by the keyboard disarm. Sending a
 //     phrase to the grid still waits on the lp_* chat
 //     surface.
+//   * unmute_avatar() / unmute_all() — the app owns the
+//     M9.3 mute panel (M15.4): unmute one avatar by id,
+//     or unmute the whole set, as app calls, so the mirror
+//     window's mute list and any Touch shortcut never drive
+//     the panel by hand; the panel's rows still unmute
+//     directly on a click, the way the gesture picker's
+//     rows still start the player. The panel's own events
+//     are forwarded as the app's (kMutePanelUnmuted /
+//     kMutePanelUnmutedAll, carrying the id + row name for
+//     one unmute, the count for unmute-all). The calls do
+//     NOT require a session running — the mute set is local
+//     state that survives a drop and a reconnect, the way
+//     the mic's mute does — and they are not clock calls:
+//     the panel keeps no time, so they take no now_s and
+//     never move the app's clock floor. A stop never touches
+//     the panel: the mute set survives logout, and the next
+//     session starts with the same mutes. The unmutes are
+//     direct actions on the panel, not row clicks: they work
+//     whether or not the panel is visible, and they cover
+//     avatars past the display cap, who have no row to
+//     click. Grid-side block / mute still waits on the lp_*
+//     presence surface.
 //   * clear_chat_search() — the app owns the M10.5
 //     filter's clear path (M14.3): one call clears the
 //     filter on the chat panel and, when the keyboard is
@@ -346,8 +368,8 @@
 // details panel, the onboarding gate, the chat-toast
 // notifier, the keyboard, the keyboard dispatch, the mic,
 // the chat scope selector, the gesture player, the
-// typing indicator, the name-tag options store, and the
-// canned phrases panel are
+// typing indicator, the name-tag options store, the
+// canned phrases panel, and the mute panel are
 // optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
@@ -364,6 +386,9 @@
 // caller drives it by hand, still works, no canned phrases
 // panel means the phrase calls refuse and the session runs
 // without the app driving the quick replies — the panel
+// itself, if the caller drives it by hand, still works, no
+// mute panel means the unmute calls refuse and the session
+// runs without the app driving the mute list — the panel
 // itself, if the caller drives it by hand, still works).
 // The panels in VrAppPanels are optional the same way:
 // a null entry is never registered. When the details panel
@@ -517,6 +542,11 @@ namespace lpoculus {
 // scope change the selector never reports (M14.5). A
 // switch to the target already held is a no-op success
 // with no event.
+// kMutePanelUnmuted / kMutePanelUnmutedAll are the M9.3
+// panel's own events forwarded as the app's (M15.4): the
+// avatar id and the name shown on the row, in the
+// agent_id / name fields, for one unmute; the count of
+// avatars unmuted, in the count field, for unmute-all.
 enum class VrAppEventKind : int {
     kSessionStarted = 0,
     kSessionStopped = 1,
@@ -543,6 +573,8 @@ enum class VrAppEventKind : int {
     kCannedPhraseSent = 22,
     kCannedPhraseClosed = 23,
     kCannedPhraseTargetChanged = 24,
+    kMutePanelUnmuted = 25,
+    kMutePanelUnmutedAll = 26,
 };
 
 struct VrAppEvent {
@@ -592,6 +624,9 @@ struct VrAppEvent {
     // kCannedPhraseTargetChanged; kDraft for every other
     // kind.
     PhraseTarget target = PhraseTarget::kDraft;
+    // The count of avatars unmuted, for
+    // kMutePanelUnmutedAll; 0 for every other kind.
+    std::size_t count = 0;
 };
 
 // --- App hooks --------------------------------------------------------
@@ -647,7 +682,7 @@ struct VrAppPanels {
 // notifier, the keyboard, the keyboard dispatch, the
 // mic, the chat scope selector, the gesture player,
 // the typing indicator, the name-tag options store,
-// and the canned phrases panel
+// the canned phrases panel, and the mute panel
 // are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
@@ -687,7 +722,18 @@ struct VrAppPanels {
 // (M15.3); a trailing panel, when one is given, wins. A
 // panels struct with no canned phrases panel fills nothing
 // — the app simply has no panel wired, and the phrase calls
-// refuse.
+// refuse. A wired mute panel must be valid too — a panel on
+// a null roster, a bad config, or an invalid UiPanel makes
+// an invalid app, the way a wired canned phrases panel does.
+// The panel fills from VrAppPanels the same way the canned
+// phrases panel does (M15.3): when it is wired only through
+// the panels struct (the trailing panel argument left null),
+// it is the panel the app drives — the caller names it once,
+// in the struct, and gets both the panel registration (M13.3)
+// and the mute ownership (M15.4); a trailing panel, when one
+// is given, wins. A panels struct with no mute panel fills
+// nothing — the app simply has no panel wired, and the unmute
+// calls refuse.
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -707,7 +753,8 @@ public:
           GesturePlayer* player = nullptr,
           TypingIndicator* typing = nullptr,
           NameTagOptionsStore* nametag_store = nullptr,
-          CannedPhrasesPanel* phrases = nullptr)
+          CannedPhrasesPanel* phrases = nullptr,
+          MutePanel* mute = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -731,6 +778,7 @@ public:
           typing_(typing),
           nametag_store_(nametag_store),
           phrases_(phrases != nullptr ? phrases : wired.canned_phrases),
+          mute_(mute != nullptr ? mute : wired.mute),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -743,7 +791,8 @@ public:
                  (scope_ == nullptr || scope_->is_valid()) &&
                  (typing == nullptr ||
                   valid_typing_config(typing->config())) &&
-                 (phrases_ == nullptr || phrases_->is_valid())) {}
+                 (phrases_ == nullptr || phrases_->is_valid()) &&
+                 (mute_ == nullptr || mute_->is_valid())) {}
 
     // True when the app was built on a live play-time
     // session and idle tracker. False apps refuse every
@@ -1406,6 +1455,52 @@ public:
         return phrases_ != nullptr ? phrases_->summary_line() : "";
     }
 
+    // Unmute one avatar by id (M15.4): the app owns the
+    // M9.3 mute panel — the mute list the mirror window
+    // shows and any Touch shortcut unmute through here,
+    // instead of driving the panel by hand. The panel's
+    // own event is forwarded as the app's
+    // kMutePanelUnmuted, carrying the id and the name
+    // shown on the row (the display name when listed, the
+    // id when they left). The unmute is a direct action
+    // on the panel, not a row click: it works whether or
+    // not the panel is visible, and it covers an avatar
+    // past the display cap, who has no row to click. The
+    // panel's rows still unmute directly on a click, the
+    // way the gesture picker's rows still start the
+    // player. Refuses on an invalid app, with no mute
+    // panel wired, or when the panel refuses (an empty id,
+    // or an avatar who is not muted) — the roster
+    // untouched, last_error from the panel. Does NOT
+    // require a session running: the mute set is local
+    // state that survives a drop and a reconnect, the way
+    // the mic's mute does. Not a clock call: it never
+    // moves the app's clock floor.
+    bool unmute_avatar(const std::string& agent_id);
+    // Unmute the whole mute set (M15.4): one app call for
+    // the mirror window's Unmute-all row and any Touch
+    // shortcut, instead of driving the panel by hand. The
+    // panel's own event is forwarded as the app's
+    // kMutePanelUnmutedAll, carrying the count of avatars
+    // unmuted (the whole set, including avatars past the
+    // display cap). Refuses on an invalid app, with no
+    // mute panel wired, or when the panel refuses (an
+    // empty mute set) — the roster untouched, last_error
+    // from the panel. Does NOT require a session running,
+    // and is not a clock call, like unmute_avatar. A stop
+    // never touches the panel: the mute set survives
+    // logout, and the next session starts with the same
+    // mutes.
+    bool unmute_all();
+
+    // One line for the mirror window (M15.4): the panel's
+    // own summary line ("Muted: Ada, Bo (2)" / "Muted:
+    // none"), or "" when no panel is wired. A read-only
+    // call.
+    std::string mute_summary_line() const {
+        return mute_ != nullptr ? mute_->summary_line() : "";
+    }
+
     // The scope the next message goes to (M14.5), read
     // live from the wired selector — kNearby when no
     // selector is wired. A read-only call: it never
@@ -1526,6 +1621,13 @@ public:
     // leg reads the summary line through the app, not
     // through this pointer. A read-only call.
     CannedPhrasesPanel* canned_phrases() const { return phrases_; }
+    // The wired mute panel (M15.4) — the trailing
+    // argument when one was given, otherwise the panel
+    // from VrAppPanels (the panel the session registers);
+    // null when neither is wired. The Win32 leg reads the
+    // summary line through the app, not through this
+    // pointer. A read-only call.
+    MutePanel* mute_panel() const { return mute_; }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -1640,6 +1742,15 @@ private:
     // nothing.
     void forward_canned_phrase_events();
 
+    // Forward the mute panel's events from the last panel
+    // call into events_, mapping kUnmuted / kUnmutedAll
+    // onto the app's kMutePanelUnmuted /
+    // kMutePanelUnmutedAll, carrying the avatar id and
+    // the row name for one unmute and the count for
+    // unmute-all, in the panel's own order. No-op when
+    // no panel is wired or the call changed nothing.
+    void forward_mute_panel_events();
+
     // Refresh the cached status block from the wired
     // MirrorStatus at now_s (M12.7). No-op when no status
     // is wired; a block refusal keeps the last good block
@@ -1686,6 +1797,7 @@ private:
     TypingIndicator* typing_ = nullptr;
     NameTagOptionsStore* nametag_store_ = nullptr;
     CannedPhrasesPanel* phrases_ = nullptr;
+    MutePanel* mute_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;

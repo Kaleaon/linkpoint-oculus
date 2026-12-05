@@ -260,55 +260,13 @@ bool MutePanel::handle_click(double u, double v) {
                 last_error_ = "muted row no longer exists";
                 return false;
             }
-            const std::string id = ids[index];
-            std::string name;
-            if (!row_name(id, &name)) {
-                // Unmuted elsewhere between the draw and the
-                // click: refuse rather than invent an unmute.
-                last_error_ = "avatar is not muted";
-                return false;
-            }
-            if (!roster_->unmute(id)) {
-                last_error_ = roster_->last_error();
-                return false;
-            }
-            MutePanelEvent event;
-            event.kind = MutePanelEventKind::kUnmuted;
-            event.agent_id = id;
-            event.name = name;
-            events_.push_back(event);
-            return true;
+            // Unmuted elsewhere between the draw and the
+            // click: unmute_one refuses rather than
+            // inventing an unmute.
+            return unmute_one(ids[index]);
         }
         case MutePanelRowKind::kUnmuteAll: {
-            // Unmute the whole set, including avatars past
-            // the display cap. The count is the avatars
-            // actually unmuted — a roster unmute can only
-            // fail for an id that stopped being muted, which
-            // cannot happen for ids read from the set a
-            // moment ago, but the count stays honest either
-            // way.
-            std::vector<std::string> ids;
-            if (!roster_->muted_ids(&ids)) {
-                last_error_ = roster_->last_error();
-                return false;
-            }
-            if (ids.empty()) {
-                last_error_ = "nothing muted";
-                return false;
-            }
-            std::size_t unmuted = 0;
-            for (const std::string& id : ids) {
-                if (roster_->unmute(id)) ++unmuted;
-            }
-            if (unmuted == 0) {
-                last_error_ = "nothing muted";
-                return false;
-            }
-            MutePanelEvent event;
-            event.kind = MutePanelEventKind::kUnmutedAll;
-            event.count = unmuted;
-            events_.push_back(event);
-            return true;
+            return unmute_everything();
         }
         case MutePanelRowKind::kClose: {
             visible_ = false;
@@ -333,6 +291,85 @@ bool MutePanel::handle_ui_event(const UiEvent& event) {
     if (event.kind != UiEventKind::kClick) return false;
     if (event.panel_id != panel_.id) return false;
     return handle_click(event.u, event.v);
+}
+
+bool MutePanel::unmute_one(const std::string& agent_id) {
+    std::string name;
+    if (!row_name(agent_id, &name)) {
+        last_error_ = "avatar is not muted";
+        return false;
+    }
+    if (!roster_->unmute(agent_id)) {
+        last_error_ = roster_->last_error();
+        return false;
+    }
+    MutePanelEvent event;
+    event.kind = MutePanelEventKind::kUnmuted;
+    event.agent_id = agent_id;
+    event.name = name;
+    events_.push_back(event);
+    return true;
+}
+
+bool MutePanel::unmute_everything() {
+    // Unmute the whole set, including avatars past the
+    // display cap. The count is the avatars actually
+    // unmuted — a roster unmute can only fail for an id
+    // that stopped being muted, which cannot happen for
+    // ids read from the set a moment ago, but the count
+    // stays honest either way.
+    std::vector<std::string> ids;
+    if (!roster_->muted_ids(&ids)) {
+        last_error_ = roster_->last_error();
+        return false;
+    }
+    if (ids.empty()) {
+        last_error_ = "nothing muted";
+        return false;
+    }
+    std::size_t unmuted = 0;
+    for (const std::string& id : ids) {
+        if (roster_->unmute(id)) ++unmuted;
+    }
+    if (unmuted == 0) {
+        last_error_ = "nothing muted";
+        return false;
+    }
+    MutePanelEvent event;
+    event.kind = MutePanelEventKind::kUnmutedAll;
+    event.count = unmuted;
+    events_.push_back(event);
+    return true;
+}
+
+bool MutePanel::unmute_avatar(const std::string& agent_id) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "invalid panel";
+        return false;
+    }
+    if (agent_id.empty()) {
+        last_error_ = "avatar is not muted";
+        return false;
+    }
+    // A direct action, not a click: visibility gates
+    // clicks, not the mute state, so a hidden panel still
+    // unmutes — and an avatar past the display cap, who
+    // has no row to click, unmutes the same way.
+    return unmute_one(agent_id);
+}
+
+bool MutePanel::unmute_all() {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "invalid panel";
+        return false;
+    }
+    // A direct action, not a click: the same unmute as the
+    // Unmute-all row, without the row — the whole set,
+    // including avatars past the display cap, whether or
+    // not the panel is visible.
+    return unmute_everything();
 }
 
 std::string MutePanel::summary_line() const {

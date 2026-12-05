@@ -31,7 +31,12 @@
 //     at once (one kUnmutedAll event carrying the count);
 //     clicking Close hides the panel (kClosed). A click on a
 //     row whose avatar is no longer muted is refused rather
-//     than inventing an unmute.
+//     than inventing an unmute. The same unmutes are also
+//     available as direct actions (unmute_avatar /
+//     unmute_all, M15.4): they work whether or not the
+//     panel is visible — visibility gates clicks, not the
+//     mute state — and they cover avatars past the display
+//     cap, who have no row to click.
 //   * The panel lists at most max_rows muted avatars
 //     (default 32, the same display cap as the friends
 //     panel): the cap is a display limit, not a roster
@@ -190,6 +195,30 @@ public:
     // when a click ran.
     bool handle_ui_event(const UiEvent& event);
 
+    // Unmute one avatar by id, as a direct action (M15.4)
+    // — the app call the mirror window's mute list and any
+    // Touch shortcut drive, instead of clicking a row. It
+    // works whether or not the panel is visible (visibility
+    // gates clicks, not the mute state) and it covers an
+    // avatar past the display cap, who has no row to click.
+    // Emits kUnmuted carrying the id and the name shown on
+    // the row (the display name when listed, the id when
+    // they left). Refuses an invalid panel, an empty id, or
+    // an avatar who is not muted — a refusal leaves the
+    // roster alone and sets last_error. Returns true when
+    // the avatar was unmuted.
+    bool unmute_avatar(const std::string& agent_id);
+    // Unmute the whole mute set, as a direct action (M15.4)
+    // — the same unmute as the Unmute-all row, without the
+    // row: it covers the whole set, including avatars past
+    // the display cap, and it works whether or not the
+    // panel is visible. Emits one kUnmutedAll carrying the
+    // count of avatars unmuted. Refuses an invalid panel or
+    // an empty mute set — a refusal leaves the roster alone
+    // and sets last_error. Returns true when at least one
+    // avatar was unmuted.
+    bool unmute_all();
+
     void set_visible(bool visible) { visible_ = visible; }
     bool visible() const { return visible_; }
 
@@ -224,6 +253,20 @@ private:
     // they left. False when the id is not muted (leaves
     // `out` alone).
     bool row_name(const std::string& agent_id, std::string* out) const;
+    // The shared unmute-one core behind a muted-avatar
+    // row click and unmute_avatar(): the id is unmuted and
+    // one kUnmuted (id + row name) is emitted. Assumes
+    // events_ was cleared by the caller. False when the id
+    // is not muted or the roster refuses the unmute
+    // (leaves the roster alone, sets last_error).
+    bool unmute_one(const std::string& agent_id);
+    // The shared unmute-everything core behind the
+    // Unmute-all row click and unmute_all(): the whole set
+    // is unmuted and one kUnmutedAll (the count actually
+    // unmuted) is emitted. Assumes events_ was cleared by
+    // the caller. False on an empty mute set (leaves the
+    // roster alone, sets last_error).
+    bool unmute_everything();
 
     SocialRoster* roster_ = nullptr;
     UiPanel panel_{};

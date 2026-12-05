@@ -28118,6 +28118,376 @@ int main(int argc, char** argv) {
               "appphrases: target-changed event named");
     }
 
+    // --- M15.4 mute panel owned by the app ---------------------------
+    // The app owns the M9.3 mute panel: unmute_avatar() unmutes
+    // one avatar by id and unmute_all() unmutes the whole set,
+    // as app calls, so the mirror window's mute list and any
+    // Touch shortcut never drive the panel by hand, and the
+    // panel's rows still unmute directly on a click. The
+    // panel's own events are forwarded as the app's
+    // (kMutePanelUnmuted carrying the id + row name,
+    // kMutePanelUnmutedAll carrying the count). The calls
+    // need no session running — the mute set is local state
+    // that survives a drop and a reconnect — and they move
+    // no clock. The unmutes are direct actions on the panel,
+    // not row clicks: they work whether or not the panel is
+    // visible, and they cover avatars past the display cap.
+    {
+        auto mute_events_are = [](const VrApp& app,
+                                  std::vector<VrAppEvent> want) {
+            if (app.events().size() != want.size()) return false;
+            for (size_t i = 0; i < want.size(); ++i) {
+                const VrAppEvent& got = app.events()[i];
+                const VrAppEvent& exp = want[i];
+                if (got.kind != exp.kind ||
+                    got.agent_id != exp.agent_id ||
+                    got.name != exp.name || got.count != exp.count) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        auto avatar_unmuted = [](const std::string& id,
+                                 const std::string& name) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kMutePanelUnmuted;
+            e.agent_id = id;
+            e.name = name;
+            return e;
+        };
+        auto all_unmuted = [](std::size_t count) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kMutePanelUnmutedAll;
+            e.count = count;
+            return e;
+        };
+        auto make_presence = [](const char* id, const char* name,
+                                double x, double y, double z,
+                                double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        const std::string kAda =
+            "00000000-0000-0000-0000-000000000001";
+        const std::string kBo =
+            "00000000-0000-0000-0000-000000000002";
+        const std::string kCy =
+            "00000000-0000-0000-0000-000000000003";
+        // A roster with Ada + Bo listed and muted, and a
+        // panel + app over it. The panel is the last
+        // (20th) trailing argument.
+        auto muted_roster = [&]() {
+            SocialRoster roster;
+            roster.update_presence(
+                make_presence(kAda.c_str(), "Ada", 2.0, 0.0, 0.0, 0.0),
+                100.0);
+            roster.update_presence(
+                make_presence(kBo.c_str(), "Bo", 5.0, 0.0, 0.0, 0.0),
+                100.0);
+            roster.mute(kAda);
+            roster.mute(kBo);
+            return roster;
+        };
+
+        // The wired case: a fresh app keeps the panel, reads
+        // the panel's summary line, and unmutes one avatar
+        // with no session running — the mute set is local
+        // state, not session state — moving no clock.
+        {
+            SocialRoster roster = muted_roster();
+            MutePanel panel(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &panel);
+            check(app.is_valid(), "appmute: wired app valid");
+            check(app.mute_panel() == &panel,
+                  "appmute: panel kept");
+            check(app.mute_summary_line() == "Muted: Ada, Bo (2)",
+                  "appmute: fresh summary line");
+            check(app.unmute_avatar(kAda),
+                  "appmute: no-session unmute runs");
+            check(!roster.is_muted(kAda),
+                  "appmute: Ada unmuted in the roster");
+            check(roster.is_muted(kBo),
+                  "appmute: Bo still muted");
+            check(mute_events_are(
+                      app, {avatar_unmuted(kAda, "Ada")}),
+                  "appmute: unmute emits id + name");
+            check(app.mute_summary_line() == "Muted: Bo (1)",
+                  "appmute: summary follows the unmute");
+            check(app.last_seen_s() == -1.0,
+                  "appmute: unmute moves no clock");
+        }
+
+        // The fill-from-panels case: a panel wired only
+        // through VrAppPanels is the panel the app drives,
+        // and a trailing panel wins over it.
+        {
+            SocialRoster roster = muted_roster();
+            MutePanel panel(&roster);
+            MutePanel other(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrAppPanels wired;
+            wired.mute = &panel;
+            VrApp filled(&session, &idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), nullptr, nullptr, wired);
+            check(filled.is_valid(),
+                  "appmute: panels-filled app valid");
+            check(filled.mute_panel() == &panel,
+                  "appmute: panels fill the panel");
+            VrApp trailing(&session, &idle, nullptr, nullptr, nullptr,
+                           VrAppHooks(), nullptr, nullptr, wired,
+                           nullptr, nullptr, nullptr, nullptr, nullptr,
+                           nullptr, nullptr, nullptr, nullptr, nullptr,
+                           &other);
+            check(trailing.mute_panel() == &other,
+                  "appmute: trailing panel wins");
+        }
+
+        // The in-session case: unmuting during a session
+        // works the same way, and a muted avatar who left
+        // unmutes by id with the id as the name.
+        {
+            SocialRoster roster = muted_roster();
+            roster.update_presence(
+                make_presence(kCy.c_str(), "Cy", 8.0, 0.0, 0.0, 0.0),
+                100.0);
+            roster.mute(kCy);
+            check(roster.remove_presence(kCy),
+                  "appmute: Cy leaves");
+            MutePanel panel(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &panel);
+            check(app.start_session(100.0),
+                  "appmute: in-session start runs");
+            check(app.unmute_avatar(kCy),
+                  "appmute: left avatar unmute runs");
+            check(!roster.is_muted(kCy),
+                  "appmute: left avatar unmuted");
+            check(mute_events_are(
+                      app, {avatar_unmuted(kCy, kCy)}),
+                  "appmute: left unmute carries the id");
+            check(app.unmute_avatar(kBo),
+                  "appmute: in-session unmute runs");
+            check(mute_events_are(
+                      app, {avatar_unmuted(kBo, "Bo")}),
+                  "appmute: in-session unmute emits");
+        }
+
+        // The unmute-all case: one call unmutes the whole
+        // set with one event carrying the count, and the
+        // summary reads none after.
+        {
+            SocialRoster roster = muted_roster();
+            MutePanel panel(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &panel);
+            check(app.unmute_all(), "appmute: unmute-all runs");
+            check(roster.muted_count() == 0,
+                  "appmute: unmute-all empties the set");
+            check(mute_events_are(app, {all_unmuted(2)}),
+                  "appmute: unmute-all emits the count");
+            check(app.mute_summary_line() == "Muted: none",
+                  "appmute: summary reads none after all");
+            check(app.last_seen_s() == -1.0,
+                  "appmute: unmute-all moves no clock");
+        }
+
+        // The past-cap case: with a one-row panel and three
+        // muted avatars, the two past the cap have no row to
+        // click — the app calls still unmute them, and
+        // unmute-all still counts the whole set.
+        {
+            SocialRoster roster = muted_roster();
+            roster.update_presence(
+                make_presence(kCy.c_str(), "Cy", 8.0, 0.0, 0.0, 0.0),
+                100.0);
+            roster.mute(kCy);
+            MutePanelConfig one_row;
+            one_row.max_rows = 1;
+            MutePanel panel(&roster, one_row);
+            check(panel.row_count() == 3,
+                  "appmute: one-row panel shows 3 rows");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &panel);
+            check(app.unmute_avatar(kCy),
+                  "appmute: past-cap unmute runs");
+            check(!roster.is_muted(kCy),
+                  "appmute: past-cap avatar unmuted");
+            check(app.unmute_all(), "appmute: past-cap all runs");
+            check(roster.muted_count() == 0,
+                  "appmute: past-cap all empties the set");
+            check(mute_events_are(app, {all_unmuted(2)}),
+                  "appmute: past-cap all counts two");
+        }
+
+        // The refusals: no panel, an avatar who is not
+        // muted, an empty id, and unmute-all on an empty
+        // set — each leaves the roster alone, emits
+        // nothing, and sets an error.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp unwired(&session, &idle);
+            check(!unwired.unmute_avatar(kAda),
+                  "appmute: unwired unmute refuses");
+            check(!unwired.unmute_all(),
+                  "appmute: unwired unmute-all refuses");
+            check(unwired.mute_summary_line().empty(),
+                  "appmute: unwired summary empty");
+            check(unwired.events().empty(),
+                  "appmute: unwired calls emit nothing");
+
+            SocialRoster roster = muted_roster();
+            MutePanel panel(&roster);
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &panel);
+            check(!app.unmute_avatar(kCy),
+                  "appmute: unmuted avatar refuses");
+            check(!app.unmute_avatar(""),
+                  "appmute: empty id refuses");
+            check(app.events().empty(),
+                  "appmute: refusals emit nothing");
+            check(roster.muted_count() == 2,
+                  "appmute: refusals leave the set");
+            check(!app.last_error().empty(),
+                  "appmute: refusal sets an error");
+            check(app.unmute_avatar(kAda),
+                  "appmute: refusal-case unmute runs");
+            check(app.unmute_avatar(kBo),
+                  "appmute: refusal-case second unmute runs");
+            check(!app.unmute_all(),
+                  "appmute: empty-set unmute-all refuses");
+            check(app.events().empty(),
+                  "appmute: empty-set refusal emits nothing");
+            check(roster.muted_count() == 0,
+                  "appmute: empty set stays empty");
+        }
+
+        // The hidden-panel case: the unmutes are direct
+        // actions, not row clicks, so a hidden panel still
+        // unmutes — the mirror window's list works while
+        // the panel is not shown in the headset.
+        {
+            SocialRoster roster = muted_roster();
+            MutePanel panel(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &panel);
+            panel.set_visible(false);
+            check(app.unmute_avatar(kAda),
+                  "appmute: hidden panel unmute runs");
+            check(!roster.is_muted(kAda),
+                  "appmute: hidden unmute lands");
+            check(app.unmute_all(),
+                  "appmute: hidden panel unmute-all runs");
+            check(roster.muted_count() == 0,
+                  "appmute: hidden unmute-all lands");
+            panel.set_visible(true);
+        }
+
+        // The stop case: the mute set survives logout the
+        // way the mic's mute does, the unmutes still run
+        // with no session, and the next session starts
+        // with the same mutes.
+        {
+            SocialRoster roster = muted_roster();
+            MutePanel panel(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &panel);
+            check(app.start_session(100.0),
+                  "appmute: stop-case start runs");
+            check(app.stop_session(101.0),
+                  "appmute: stop-case stop runs");
+            check(roster.muted_count() == 2,
+                  "appmute: mutes survive the stop");
+            check(app.unmute_avatar(kAda),
+                  "appmute: unmute after stop runs");
+            check(app.start_session(102.0),
+                  "appmute: stop-case restart runs");
+            check(app.unmute_all(),
+                  "appmute: restart unmute-all runs");
+            check(roster.muted_count() == 0,
+                  "appmute: restart unmute-all lands");
+        }
+
+        // An invalid panel makes an invalid app, and the
+        // invalid app refuses both calls.
+        {
+            MutePanel bad(nullptr);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &bad);
+            check(!app.is_valid(),
+                  "appmute: invalid panel makes invalid app");
+            check(!app.unmute_avatar(kAda),
+                  "appmute: invalid app unmute refuses");
+            check(!app.unmute_all(),
+                  "appmute: invalid app unmute-all refuses");
+        }
+
+        // The event names.
+        check(std::string(VrApp::event_name(
+                  VrAppEventKind::kMutePanelUnmuted)) ==
+                  "mute-panel-unmuted",
+              "appmute: unmuted event named");
+        check(std::string(VrApp::event_name(
+                  VrAppEventKind::kMutePanelUnmutedAll)) ==
+                  "mute-panel-unmuted-all",
+              "appmute: unmuted-all event named");
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

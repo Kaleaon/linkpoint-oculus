@@ -154,6 +154,31 @@ void VrApp::forward_canned_phrase_events() {
     }
 }
 
+void VrApp::forward_mute_panel_events() {
+    if (mute_ == nullptr) return;
+    for (const MutePanelEvent& e : mute_->events()) {
+        VrAppEvent forwarded;
+        switch (e.kind) {
+            case MutePanelEventKind::kUnmuted:
+                forwarded.kind = VrAppEventKind::kMutePanelUnmuted;
+                break;
+            case MutePanelEventKind::kUnmutedAll:
+                forwarded.kind = VrAppEventKind::kMutePanelUnmutedAll;
+                break;
+            case MutePanelEventKind::kClosed:
+                // A close is a click, not an app call — the
+                // app never forwards one (unreachable: the
+                // app calls only unmute_avatar / unmute_all,
+                // which emit no close).
+                continue;
+        }
+        forwarded.agent_id = e.agent_id;
+        forwarded.name = e.name;
+        forwarded.count = e.count;
+        events_.push_back(forwarded);
+    }
+}
+
 bool VrApp::register_panels() {
     if (panels_ == nullptr) return true;
     // Register one plain panel: skip it when it is not
@@ -1167,6 +1192,50 @@ bool VrApp::set_canned_phrase_target(PhraseTarget target) {
     return true;
 }
 
+bool VrApp::unmute_avatar(const std::string& agent_id) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (mute_ == nullptr) {
+        last_error_ = "VrApp: no mute panel wired";
+        return false;
+    }
+    // No session required: the mute set is local state
+    // that survives a drop and a reconnect, so the
+    // mirror window unmutes before login and after
+    // logout alike — and no clock: the panel keeps no
+    // time, so this never moves the app's clock floor.
+    if (!mute_->unmute_avatar(agent_id)) {
+        last_error_ = mute_->last_error();
+        return false;
+    }
+    forward_mute_panel_events();
+    return true;
+}
+
+bool VrApp::unmute_all() {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (mute_ == nullptr) {
+        last_error_ = "VrApp: no mute panel wired";
+        return false;
+    }
+    // No session required and no clock, like
+    // unmute_avatar — the mute set is process state, not
+    // session state, and a stop never touches it.
+    if (!mute_->unmute_all()) {
+        last_error_ = mute_->last_error();
+        return false;
+    }
+    forward_mute_panel_events();
+    return true;
+}
+
 bool VrApp::nametag_tag_state_for(const SocialRoster& roster,
                                   const std::string& agent_id,
                                   const double head_position[3],
@@ -1225,6 +1294,10 @@ const char* VrApp::event_name(VrAppEventKind kind) {
             return "canned-phrase-closed";
         case VrAppEventKind::kCannedPhraseTargetChanged:
             return "canned-phrase-target-changed";
+        case VrAppEventKind::kMutePanelUnmuted:
+            return "mute-panel-unmuted";
+        case VrAppEventKind::kMutePanelUnmutedAll:
+            return "mute-panel-unmuted-all";
     }
     return "unknown";
 }
