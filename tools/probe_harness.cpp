@@ -207,6 +207,7 @@
 #include "linkpoint_oculus/xr_session_clock.h"
 #include "linkpoint_oculus/xr_teleport_history.h"
 #include "linkpoint_oculus/xr_toast.h"
+#include "linkpoint_oculus/xr_chat_toast.h"
 #include "linkpoint_oculus/xr_media.h"
 #include "linkpoint_oculus/xr_mute_panel.h"
 #include "linkpoint_oculus/xr_gesture.h"
@@ -21376,6 +21377,467 @@ int main(int argc, char** argv) {
                       KeyboardDispatchEventKind::kTargetClosed)) ==
                       "target_closed",
                   "kbdispatch: event name target_closed");
+        }
+    }
+
+    // --- M12.4 new chat message -> toast -----------------------------
+    // An incoming chat message (not the wearer's own echo) posts
+    // an M8.1 toast so the wearer sees it without a panel open.
+    // The notifier drains what is new since the last poll, in
+    // arrival order, the text truncated like a panel row; a
+    // cap drop between polls neither re-toasts an old message
+    // nor swallows a new one at the same stamp.
+    {
+        auto post = [](ChatLog& log, const std::string& agent,
+                       const std::string& name, const std::string& text,
+                       double t, bool self = false) {
+            ChatMessage message;
+            message.agent_id = agent;
+            message.display_name = name;
+            message.text = text;
+            message.from_self = self;
+            return log.post(message, t);
+        };
+
+        // Construction: valid with both a log and a queue,
+        // invalid with either missing; every call refuses on
+        // an invalid notifier.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier both(&log, &toasts);
+            check(both.is_valid(), "chattoast: log+queue valid");
+            check(both.log() == &log, "chattoast: log kept");
+            check(both.toasts() == &toasts, "chattoast: queue kept");
+            check(both.seen_count() == 0, "chattoast: starts unseen");
+            check(!both.missed_messages(), "chattoast: starts unmissed");
+            ChatToastNotifier no_queue(&log, nullptr);
+            check(!no_queue.is_valid(), "chattoast: no queue invalid");
+            ChatToastNotifier no_log(nullptr, &toasts);
+            check(!no_log.is_valid(), "chattoast: no log invalid");
+            ChatToastNotifier neither(nullptr, nullptr);
+            check(!neither.is_valid(), "chattoast: neither invalid");
+            check(!neither.poll(100.0), "chattoast: invalid poll refuses");
+            check(!neither.resync(), "chattoast: invalid resync refuses");
+            check(neither.events().empty(),
+                  "chattoast: invalid calls emit nothing");
+            check(!neither.last_error().empty(),
+                  "chattoast: invalid calls set an error");
+            check(!no_queue.poll(100.0),
+                  "chattoast: log-only poll refuses");
+            check(!no_log.poll(100.0),
+                  "chattoast: queue-only poll refuses");
+        }
+
+        // Empty poll: nothing new, nothing posted, still true.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            check(notifier.poll(0.0), "chattoast: empty poll runs");
+            check(notifier.events().empty(),
+                  "chattoast: empty poll emits nothing");
+            check(toasts.count() == 0, "chattoast: empty poll posts nothing");
+            check(notifier.seen_count() == 0,
+                  "chattoast: empty poll sees nothing");
+        }
+
+        // Bad clocks refuse and leave the seen state alone.
+        {
+            ChatLog log;
+            check(post(log, "a", "Alice", "hi", 100.0),
+                  "chattoast: clock log posts");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            const double inf = std::numeric_limits<double>::infinity();
+            check(!notifier.poll(nan), "chattoast: NaN poll refuses");
+            check(!notifier.poll(-1.0), "chattoast: negative poll refuses");
+            check(!notifier.poll(inf), "chattoast: infinite poll refuses");
+            check(notifier.seen_count() == 0,
+                  "chattoast: refused poll sees nothing");
+            check(toasts.count() == 0,
+                  "chattoast: refused poll posts nothing");
+            check(!notifier.last_error().empty(),
+                  "chattoast: refused poll sets an error");
+            check(notifier.poll(100.0), "chattoast: good poll runs after");
+            check(toasts.count() == 1,
+                  "chattoast: good poll posts after a refusal");
+        }
+
+        // One incoming message: one kInfo toast, "Name: text",
+        // default lifetime, stamped at the poll time.
+        {
+            ChatLog log;
+            check(post(log, "a", "Alice", "hello there", 100.0),
+                  "chattoast: one-message log posts");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            check(notifier.poll(100.0), "chattoast: one-message poll runs");
+            check(notifier.events().size() == 1 &&
+                      notifier.events()[0].kind ==
+                          ChatToastEventKind::kToastPosted &&
+                      notifier.events()[0].text == "Alice: hello there",
+                  "chattoast: one-message event carries the label");
+            check(toasts.count() == 1, "chattoast: one-message posts once");
+            check(toasts.visible()[0].kind == ToastKind::kInfo,
+                  "chattoast: toast kind is info");
+            check(toasts.visible()[0].text == "Alice: hello there",
+                  "chattoast: toast text is the label");
+            check(near(toasts.visible()[0].posted_at_s, 100.0),
+                  "chattoast: toast stamped at the poll time");
+            check(near(toasts.visible()[0].lifetime_s,
+                       kDefaultToastLifetimeS),
+                  "chattoast: toast lives the default lifetime");
+            check(notifier.seen_count() == 1,
+                  "chattoast: one message seen");
+            check(!notifier.missed_messages(),
+                  "chattoast: one message misses nothing");
+        }
+
+        // The wearer's own echo never toasts, but it is marked
+        // seen — a later poll does not toast it either.
+        {
+            ChatLog log;
+            check(post(log, "me", "Me", "my own line", 100.0, true),
+                  "chattoast: self log posts");
+            check(post(log, "a", "Alice", "and hers", 101.0),
+                  "chattoast: self log posts the reply");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            check(notifier.poll(101.0), "chattoast: self poll runs");
+            check(notifier.events().size() == 1 &&
+                      notifier.events()[0].text == "Alice: and hers",
+                  "chattoast: self poll toasts only the reply");
+            check(toasts.count() == 1,
+                  "chattoast: self message posts no toast");
+            check(notifier.seen_count() == 2,
+                  "chattoast: self message still counts as seen");
+            check(notifier.poll(102.0), "chattoast: second self poll runs");
+            check(notifier.events().empty(),
+                  "chattoast: second poll posts nothing new");
+            check(toasts.count() == 1,
+                  "chattoast: second poll adds no toast");
+        }
+
+        // Several messages in one poll toast in arrival order,
+        // and a second poll posts nothing new.
+        {
+            ChatLog log;
+            check(post(log, "a", "Alice", "first", 100.0),
+                  "chattoast: order log posts first");
+            check(post(log, "b", "Bob", "second", 101.0),
+                  "chattoast: order log posts second");
+            check(post(log, "c", "Carol", "third", 102.0),
+                  "chattoast: order log posts third");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            check(notifier.poll(102.0), "chattoast: order poll runs");
+            check(notifier.events().size() == 3 &&
+                      notifier.events()[0].text == "Alice: first" &&
+                      notifier.events()[1].text == "Bob: second" &&
+                      notifier.events()[2].text == "Carol: third",
+                  "chattoast: order poll toasts in arrival order");
+            check(toasts.count() == 3,
+                  "chattoast: order poll posts three");
+            check(toasts.visible()[0].text == "Alice: first" &&
+                      toasts.visible()[2].text == "Carol: third",
+                  "chattoast: queue keeps arrival order");
+            check(notifier.poll(103.0), "chattoast: order second poll runs");
+            check(notifier.events().empty(),
+                  "chattoast: order second poll emits nothing");
+            check(toasts.count() == 3,
+                  "chattoast: order second poll adds nothing");
+            check(notifier.seen_count() == 3,
+                  "chattoast: order poll sees three");
+        }
+
+        // Truncation follows the panel-row rule exactly: 80
+        // characters stay whole, 81 cuts to 77 + "...".
+        {
+            const std::string at_80 =
+                ChatToastNotifier::toast_text(ChatMessage{"a", "Alice",
+                                                         std::string(73, 'x')});
+            check(at_80.size() == 80 && at_80 == "Alice: " + std::string(73, 'x'),
+                  "chattoast: exactly-80 label stays whole");
+            const std::string at_81 =
+                ChatToastNotifier::toast_text(ChatMessage{"a", "Alice",
+                                                         std::string(74, 'x')});
+            check(at_81.size() == 80 &&
+                      at_81 == "Alice: " + std::string(70, 'x') + "...",
+                  "chattoast: 81-char label cuts to 77 plus dots");
+            check(at_81.size() == kChatPanelLabelMaxChars,
+                  "chattoast: truncation matches the panel constant");
+            const std::string long_text =
+                ChatToastNotifier::toast_text(ChatMessage{"a", "Alice",
+                                                         std::string(200, 'y')});
+            check(long_text.size() == 80 &&
+                      long_text.substr(77) == "...",
+                  "chattoast: long text truncates to the cap");
+            // And through a real poll, not just the static.
+            ChatLog log;
+            check(post(log, "a", "Alice", std::string(200, 'z'), 100.0),
+                  "chattoast: truncation log posts");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            check(notifier.poll(100.0), "chattoast: truncation poll runs");
+            check(toasts.visible()[0].text.size() == 80 &&
+                      toasts.visible()[0].text.substr(77) == "...",
+                  "chattoast: polled toast truncates to the cap");
+        }
+
+        // Two identical incoming messages refresh the one live
+        // toast instead of stacking a second copy (the queue's
+        // own dedup), while the notifier still reports both.
+        {
+            ChatLog log;
+            check(post(log, "a", "Alice", "hi", 100.0),
+                  "chattoast: dedup log posts first");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            check(notifier.poll(100.0), "chattoast: dedup first poll runs");
+            check(post(log, "a", "Alice", "hi", 101.0),
+                  "chattoast: dedup log posts second");
+            check(notifier.poll(101.0), "chattoast: dedup second poll runs");
+            check(notifier.events().size() == 1 &&
+                      notifier.events()[0].text == "Alice: hi",
+                  "chattoast: dedup second poll still reports the toast");
+            check(toasts.count() == 1,
+                  "chattoast: identical toasts refresh, not stack");
+            check(near(toasts.visible()[0].posted_at_s, 101.0),
+                  "chattoast: refreshed toast moves to the new time");
+            check(notifier.seen_count() == 2,
+                  "chattoast: dedup sees both messages");
+        }
+
+        // Five distinct messages in one poll hit the queue's
+        // four-toast cap: the oldest toast drops.
+        {
+            ChatLog log;
+            check(post(log, "a", "A", "one", 100.0),
+                  "chattoast: cap log posts one");
+            check(post(log, "b", "B", "two", 101.0),
+                  "chattoast: cap log posts two");
+            check(post(log, "c", "C", "three", 102.0),
+                  "chattoast: cap log posts three");
+            check(post(log, "d", "D", "four", 103.0),
+                  "chattoast: cap log posts four");
+            check(post(log, "e", "E", "five", 104.0),
+                  "chattoast: cap log posts five");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            check(notifier.poll(104.0), "chattoast: cap poll runs");
+            check(notifier.events().size() == 5,
+                  "chattoast: cap poll reports five toasts");
+            check(toasts.count() == kMaxVisibleToasts,
+                  "chattoast: queue caps at four live toasts");
+            check(toasts.visible()[0].text == "B: two" &&
+                      toasts.visible()[3].text == "E: five",
+                  "chattoast: cap drops the oldest toast");
+        }
+
+        // Cap drop with distinct stamps: messages that left
+        // the log between polls are reported as missed, and
+        // the ones that stayed still toast exactly once.
+        {
+            ChatConfig tiny_cfg;
+            tiny_cfg.max_messages = 2;
+            ChatLog tiny(tiny_cfg);
+            check(post(tiny, "a", "Alice", "one", 100.0),
+                  "chattoast: missed log posts one");
+            check(post(tiny, "b", "Bob", "two", 101.0),
+                  "chattoast: missed log posts two");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&tiny, &toasts);
+            check(notifier.poll(101.0), "chattoast: missed first poll runs");
+            check(toasts.count() == 2, "chattoast: missed first poll posts");
+            check(post(tiny, "c", "Carol", "three", 102.0),
+                  "chattoast: missed log posts three");
+            check(post(tiny, "d", "Dave", "four", 103.0),
+                  "chattoast: missed log posts four");
+            check(tiny.count() == 2 && tiny.messages()[0].text == "three",
+                  "chattoast: missed log dropped the unseen pair");
+            check(notifier.poll(103.0), "chattoast: missed second poll runs");
+            check(notifier.missed_messages(),
+                  "chattoast: dropped-unseen messages are reported");
+            check(notifier.events().size() == 2 &&
+                      notifier.events()[0].text == "Carol: three" &&
+                      notifier.events()[1].text == "Dave: four",
+                  "chattoast: missed poll toasts the survivors once");
+            check(toasts.count() == 4,
+                  "chattoast: missed poll adds two toasts");
+            check(notifier.seen_count() == 4,
+                  "chattoast: missed poll sees four");
+        }
+
+        // Same stamp + cap drop: a new message at the exact
+        // stamp of the last one seen still toasts, and the
+        // survivor at that stamp is not re-toasted. This is
+        // the case an index-based watermark gets wrong.
+        {
+            ChatConfig tiny_cfg;
+            tiny_cfg.max_messages = 2;
+            ChatLog tiny(tiny_cfg);
+            check(post(tiny, "a", "Alice", "one", 100.0),
+                  "chattoast: stamp log posts one");
+            check(post(tiny, "b", "Bob", "two", 100.0),
+                  "chattoast: stamp log posts two at the same stamp");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&tiny, &toasts);
+            check(notifier.poll(100.0), "chattoast: stamp first poll runs");
+            check(toasts.count() == 2, "chattoast: stamp first poll posts");
+            check(post(tiny, "c", "Carol", "three", 100.0),
+                  "chattoast: stamp log posts three at the same stamp");
+            check(tiny.count() == 2 && tiny.messages()[0].text == "two",
+                  "chattoast: stamp log dropped only the oldest");
+            check(notifier.poll(100.0), "chattoast: stamp second poll runs");
+            check(!notifier.missed_messages(),
+                  "chattoast: same-stamp drop is not a miss");
+            check(notifier.events().size() == 1 &&
+                      notifier.events()[0].text == "Carol: three",
+                  "chattoast: stamp poll toasts only the new message");
+            check(toasts.count() == 3,
+                  "chattoast: stamp poll adds exactly one toast");
+            check(post(tiny, "d", "Dave", "four", 100.0),
+                  "chattoast: stamp log posts four at the same stamp");
+            check(notifier.poll(100.0), "chattoast: stamp third poll runs");
+            check(notifier.events().size() == 1 &&
+                      notifier.events()[0].text == "Dave: four",
+                  "chattoast: stamp poll toasts the fourth once");
+            check(notifier.seen_count() == 4,
+                  "chattoast: stamp poll sees four");
+            check(notifier.poll(100.0), "chattoast: stamp fourth poll runs");
+            check(notifier.events().empty(),
+                  "chattoast: stamp fourth poll posts nothing new");
+        }
+
+        // An identical message at the same stamp after the
+        // poll is still new: the suffix match skips the two
+        // already seen and toasts the repeat.
+        {
+            ChatLog log;
+            check(post(log, "a", "Alice", "hi", 100.0),
+                  "chattoast: repeat log posts first");
+            check(post(log, "b", "Bob", "yo", 100.0),
+                  "chattoast: repeat log posts second");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            check(notifier.poll(100.0), "chattoast: repeat first poll runs");
+            check(post(log, "a", "Alice", "hi", 100.0),
+                  "chattoast: repeat log posts the identical line again");
+            check(notifier.poll(100.0), "chattoast: repeat second poll runs");
+            check(notifier.events().size() == 1 &&
+                      notifier.events()[0].text == "Alice: hi",
+                  "chattoast: repeat poll toasts the new identical line");
+            check(notifier.seen_count() == 3,
+                  "chattoast: repeat poll sees three");
+        }
+
+        // A toast-post refusal stops the drain at the refused
+        // message: it stays unseen, the next poll retries it,
+        // and the toasts posted before it stay posted.
+        {
+            ChatLog log;
+            check(post(log, "a", "Alice", "first", 200.0),
+                  "chattoast: refusal log posts first");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            check(notifier.poll(200.0), "chattoast: refusal first poll runs");
+            check(toasts.count() == 1,
+                  "chattoast: refusal first poll posts");
+            check(post(log, "b", "Bob", "second", 201.0),
+                  "chattoast: refusal log posts second");
+            check(post(log, "c", "Carol", "third", 202.0),
+                  "chattoast: refusal log posts third");
+            check(!notifier.poll(150.0),
+                  "chattoast: backwards-clock poll refuses");
+            check(!notifier.last_error().empty(),
+                  "chattoast: backwards-clock poll sets an error");
+            check(notifier.events().empty(),
+                  "chattoast: refused poll posts nothing new");
+            check(notifier.seen_count() == 1,
+                  "chattoast: refused poll keeps its place");
+            check(toasts.count() == 1,
+                  "chattoast: refused poll adds no toast");
+            check(notifier.poll(202.0),
+                  "chattoast: retried poll runs");
+            check(notifier.events().size() == 2 &&
+                      notifier.events()[0].text == "Bob: second" &&
+                      notifier.events()[1].text == "Carol: third",
+                  "chattoast: retried poll toasts both waiting messages");
+            check(toasts.count() == 3,
+                  "chattoast: retried poll posts the two waiting toasts");
+            check(notifier.seen_count() == 3,
+                  "chattoast: retried poll sees three");
+        }
+
+        // resync: attach to a log that already holds history
+        // and old chat never toasts; it also clears the
+        // missed flag, and it works on an empty log.
+        {
+            ChatLog log;
+            check(post(log, "a", "Alice", "old one", 100.0),
+                  "chattoast: resync log posts old one");
+            check(post(log, "b", "Bob", "old two", 101.0),
+                  "chattoast: resync log posts old two");
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            check(notifier.resync(), "chattoast: resync runs");
+            check(notifier.seen_count() == 2,
+                  "chattoast: resync marks the history seen");
+            check(notifier.poll(101.0), "chattoast: resync poll runs");
+            check(notifier.events().empty(),
+                  "chattoast: resync poll toasts no history");
+            check(toasts.count() == 0,
+                  "chattoast: resync posts no toast for history");
+            check(post(log, "c", "Carol", "fresh", 102.0),
+                  "chattoast: resync log posts fresh");
+            check(notifier.poll(102.0), "chattoast: resync fresh poll runs");
+            check(notifier.events().size() == 1 &&
+                      notifier.events()[0].text == "Carol: fresh",
+                  "chattoast: resync poll toasts the fresh message");
+            ChatLog empty;
+            ToastQueue empty_toasts;
+            ChatToastNotifier empty_notifier(&empty, &empty_toasts);
+            check(empty_notifier.resync(),
+                  "chattoast: resync on an empty log runs");
+            check(empty_notifier.seen_count() == 0,
+                  "chattoast: empty resync sees nothing");
+            // And resync clears a latched miss.
+            ChatConfig tiny_cfg;
+            tiny_cfg.max_messages = 2;
+            ChatLog tiny(tiny_cfg);
+            check(post(tiny, "a", "Alice", "one", 100.0),
+                  "chattoast: resync-miss log posts one");
+            check(post(tiny, "b", "Bob", "two", 101.0),
+                  "chattoast: resync-miss log posts two");
+            ToastQueue miss_toasts;
+            ChatToastNotifier miss_notifier(&tiny, &miss_toasts);
+            check(miss_notifier.poll(101.0),
+                  "chattoast: resync-miss first poll runs");
+            check(post(tiny, "c", "Carol", "three", 102.0),
+                  "chattoast: resync-miss log posts three");
+            check(post(tiny, "d", "Dave", "four", 103.0),
+                  "chattoast: resync-miss log posts four");
+            check(miss_notifier.poll(103.0),
+                  "chattoast: resync-miss second poll runs");
+            check(miss_notifier.missed_messages(),
+                  "chattoast: resync-miss latches the miss");
+            check(miss_notifier.resync(),
+                  "chattoast: resync after a miss runs");
+            check(!miss_notifier.missed_messages(),
+                  "chattoast: resync clears the miss");
+            check(miss_notifier.poll(104.0),
+                  "chattoast: poll after resync runs");
+            check(miss_notifier.events().empty(),
+                  "chattoast: poll after resync posts nothing");
+        }
+
+        // Names.
+        {
+            check(std::string(ChatToastNotifier::event_name(
+                      ChatToastEventKind::kToastPosted)) == "toast_posted",
+                  "chattoast: event name toast_posted");
         }
     }
 

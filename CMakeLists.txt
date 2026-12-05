@@ -70,6 +70,7 @@ add_library(lpoculus_core STATIC
     src/xr_play_time_session.cpp
     src/xr_context_menu.cpp
     src/xr_chat_panel.cpp
+    src/xr_chat_toast.cpp
     src/xr_avatar_details.cpp
     src/xr_mute_panel.cpp
     src/xr_gesture.cpp

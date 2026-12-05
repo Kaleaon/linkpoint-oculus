@@ -53,13 +53,22 @@ on linkpoint-base.
   both, never neither — see docs/M12-KEYBOARD-DISPATCH.md.
   Pure shell dispatch; sending chat waits on the `lp_*`
   chat surface.
-- [ ] **M12.4 new chat message → toast**: an incoming chat
-  message (not the wearer's own echo) posts an M8.1
-  toast so the wearer sees it without a panel open —
-  the M4 unread badge already counts it, this makes it
-  visible. Pure shell presentation on the M4 log + the
-  M8.1 queue; the toast text is the sender + message,
-  truncated like the panel rows.
+- [x] **M12.4 new chat message → toast** (Dec 4, 2026):
+  `ChatToastNotifier` — an incoming chat message (not the
+  wearer's own echo) posts an M8.1 toast so the wearer sees
+  it without a panel open — the M4 unread badge already
+  counts it, this makes it visible. The toast text is the
+  sender + message, truncated like the panel rows (the same
+  80-character rule); seen tracking is anchored on the log's
+  `posted_s` stamps with suffix matching, so a cap drop
+  between polls neither re-toasts an old message nor
+  swallows a new one at the same stamp; dropped-unseen
+  messages latch `missed_messages()`; `resync()` attaches
+  to a log that already holds history without toasting it
+  — see docs/M12-CHAT-TOAST.md. Harness 6828 checks, 0
+  failures (154 new). Pure shell presentation on the M4 log
+  + the M8.1 queue; the Filament leg drawing the toasts is
+  Windows-gated.
 - [ ] **M12.5 onboarding gate at startup**: the M7.6 flow
   owned by the app — when the persisted completion is
   absent the app runs onboarding before the first login,
