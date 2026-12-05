@@ -319,7 +319,46 @@ docs/M14-APP.md.
   on the `lp_*` animation surface — `include/
   linkpoint_oculus/xr_app.h` + `src/xr_app.cpp`, harness
   8063 checks, 0 failures (109 new) — see
-  docs/M14-GESTURE-PLAY.md.
+  docs/M14-GESTURE-PLAY.md. **The M14 queue is now complete.**
+
+## In scope for M15 (the app owns the session-adjacent state)
+
+M14 is complete. M15 is the queue of the next layer of
+follow-ups: the session-adjacent state the app still does
+not drive — the readouts and panels whose state the app
+already touches on the way through a session. Full queue in
+docs/M15-APP.md.
+
+- [x] M15.1 typing indicator owned by the app
+  (Dec 5, 2026): `VrApp` takes an optional trailing
+  `TypingIndicator*` and owns the M9.5 indicator — the
+  wearer's typing fed from the keyboard draft after every
+  keystroke and after a submit / dismiss, the remote
+  typers marked and cleared as app calls, `tick()`
+  pruning the indicator once per frame so a remote typer
+  expires on a frame at the exact expiry time, and a stop
+  clearing the indicator silently so no typer survives
+  into the next session — `include/linkpoint_oculus/
+  xr_app.h` + `src/xr_app.cpp`, harness 8170 checks, 0
+  failures (107 new) — see docs/M15-TYPING.md. Pure shell
+  lifecycle on a subsystem that already exists. The Win32
+  leg feeding the local keystroke and the core typing
+  feed are Windows-gated / base-gated.
+- [ ] M15.2 name-tag options owned by the app (M10.7
+  options + M11.2 store as app calls, process state, no
+  session required).
+- [ ] M15.3 canned phrases owned by the app (M10.3
+  panel as app calls — send to the log or drop into the
+  keyboard draft, target switch included).
+- [ ] M15.4 mute panel owned by the app (M9.3 panel —
+  unmute one / unmute-all as app calls, no session
+  required).
+- [ ] M15.5 voice level meter owned by the app (M9.7
+  meter — the wearer's mic level fed as an app call,
+  live levels read as one app call).
+- [ ] M15.6 diagnostics auto-send owned by the app (M1
+  toggle as an app call, applied at startup, persisted
+  write-through).
 
 ## Explicitly NOT in M1
 

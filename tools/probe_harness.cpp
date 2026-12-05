@@ -26796,6 +26796,451 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M15.1 VrApp owns the typing indicator ---
+    // note_local_keystroke() feeds the wired keyboard's
+    // draft into the wired M9.5 indicator after every
+    // keystroke and after a submit / dismiss, and
+    // set_remote_typing() / clear_remote_typing() drive
+    // the remote typers as app calls; tick() prunes the
+    // indicator once per frame so a remote typer who
+    // stopped typing expires on a frame, and the
+    // indicator's own events are forwarded as the app's —
+    // so the mirror window and the in-headset readout
+    // read one typing_line() from the app instead of
+    // driving the indicator by hand, and no typer
+    // survives a logout into the next session.
+    {
+        auto typing_events_are = [](const VrApp& app,
+                                    std::vector<VrAppEvent> want) {
+            if (app.events().size() != want.size()) return false;
+            for (size_t i = 0; i < want.size(); ++i) {
+                const VrAppEvent& got = app.events()[i];
+                const VrAppEvent& exp = want[i];
+                if (got.kind != exp.kind ||
+                    got.agent_id != exp.agent_id ||
+                    got.at_s != exp.at_s) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        auto typing_started = [](const std::string& id, double at) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kTypingStarted;
+            e.agent_id = id;
+            e.at_s = at;
+            return e;
+        };
+        auto typing_stopped = [](const std::string& id, double at) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kTypingStopped;
+            e.agent_id = id;
+            e.at_s = at;
+            return e;
+        };
+        auto typing_expired = [](const std::string& id, double at) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kTypingExpired;
+            e.agent_id = id;
+            e.at_s = at;
+            return e;
+        };
+
+        // The wired case: a fresh app keeps the indicator
+        // and reads idle, with the line empty.
+        {
+            VrKeyboard kb;
+            TypingIndicator typing;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, &typing);
+            check(app.is_valid(), "apptyping: wired app valid");
+            check(app.typing() == &typing,
+                  "apptyping: indicator kept");
+            check(!app.local_typing(100.0),
+                  "apptyping: fresh local idle");
+            check(app.typing_line(100.0).empty(),
+                  "apptyping: fresh line empty");
+            check(app.remote_typing_count(100.0) == 0,
+                  "apptyping: fresh remote count 0");
+            check(app.typing_ids(100.0).empty(),
+                  "apptyping: fresh ids empty");
+            check(app.start_session(100.0),
+                  "apptyping: wired start runs");
+        }
+
+        // The local case: a keystroke counts while the
+        // draft is non-empty and recent, and an emptied
+        // draft clears typing at once. The note emits no
+        // app event and clears none — the start's
+        // kSessionStarted is still the events list after
+        // it — and the note moves the app's clock floor.
+        {
+            VrKeyboard kb;
+            TypingIndicator typing;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, &typing);
+            check(app.start_session(100.0),
+                  "apptyping: local start runs");
+            check(kb.press_key(1, 0),
+                  "apptyping: keyboard q press runs");
+            check(app.note_local_keystroke(101.0),
+                  "apptyping: note after q runs");
+            check(app.local_typing(101.0),
+                  "apptyping: q press is typing");
+            check(app.typing_line(101.0) == "You are typing…",
+                  "apptyping: local-only line");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStarted,
+                  "apptyping: note emits nothing and clears "
+                  "nothing");
+            check(app.last_seen_s() == 101.0,
+                  "apptyping: note moves the clock");
+            check(app.local_typing(106.0),
+                  "apptyping: exactly at idle still typing");
+            check(!app.local_typing(106.000001),
+                  "apptyping: past idle is idle");
+            check(app.typing_line(106.000001).empty(),
+                  "apptyping: past idle line empty");
+            check(kb.press_key(3, 8),
+                  "apptyping: backspace press runs");
+            check(app.note_local_keystroke(107.0),
+                  "apptyping: note after backspace runs");
+            check(!app.local_typing(107.0),
+                  "apptyping: emptied draft is not typing");
+            check(app.typing_line(107.0).empty(),
+                  "apptyping: emptied draft line empty");
+        }
+
+        // The remote case: a new typer starts with the
+        // started event, a refresh emits nothing, a clear
+        // stops with the stopped event, and clearing an
+        // id that is not typing is a no-op success.
+        {
+            TypingIndicator typing;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, &typing);
+            check(app.start_session(100.0),
+                  "apptyping: remote start runs");
+            check(app.set_remote_typing("a1", "Alice", 110.0),
+                  "apptyping: Alice set runs");
+            check(typing_events_are(
+                      app, {typing_started("a1", 110.0)}),
+                  "apptyping: Alice set emits started");
+            check(app.is_typing("a1", 110.0),
+                  "apptyping: Alice is typing");
+            check(app.remote_typing_count(110.0) == 1,
+                  "apptyping: one remote typer");
+            check(app.typing_ids(110.0) ==
+                      std::vector<std::string>{"a1"},
+                  "apptyping: Alice id listed");
+            check(app.typing_line(110.0) == "Alice is typing…",
+                  "apptyping: one remote line");
+            check(app.set_remote_typing("a1", "Alice", 111.0),
+                  "apptyping: Alice refresh runs");
+            check(app.events().empty(),
+                  "apptyping: refresh emits nothing");
+            check(app.is_typing("a1", 111.0),
+                  "apptyping: Alice still typing after "
+                  "refresh");
+            check(app.clear_remote_typing("a1", 112.0),
+                  "apptyping: Alice clear runs");
+            check(typing_events_are(
+                      app, {typing_stopped("a1", 112.0)}),
+                  "apptyping: Alice clear emits stopped");
+            check(!app.is_typing("a1", 112.0),
+                  "apptyping: Alice not typing after clear");
+            check(app.typing_line(112.0).empty(),
+                  "apptyping: line empty after clear");
+            check(app.clear_remote_typing("a1", 113.0),
+                  "apptyping: clearing a non-typer runs");
+            check(app.events().empty(),
+                  "apptyping: clearing a non-typer emits "
+                  "nothing");
+            check(app.last_seen_s() == 113.0,
+                  "apptyping: no-op clear still moves the "
+                  "clock");
+        }
+
+        // The combined line: the wearer and one remote
+        // typer read as one line for the mirror window.
+        {
+            VrKeyboard kb;
+            TypingIndicator typing;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, &typing);
+            check(app.start_session(100.0),
+                  "apptyping: combined start runs");
+            check(kb.press_key(1, 0),
+                  "apptyping: combined q press runs");
+            check(app.note_local_keystroke(101.0),
+                  "apptyping: combined note runs");
+            check(app.set_remote_typing("a1", "Alice", 102.0),
+                  "apptyping: combined Alice set runs");
+            check(app.typing_line(102.0) ==
+                      "You and Alice are typing…",
+                  "apptyping: wearer plus Alice line");
+        }
+
+        // The tick-prune case: a remote typer expires on
+        // the frame past the timeout, at the exact expiry
+        // time even when the tick lands after it, and a
+        // tick with nobody typing emits nothing.
+        {
+            TypingIndicator typing;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, &typing);
+            check(app.start_session(100.0),
+                  "apptyping: prune start runs");
+            check(app.set_remote_typing("a1", "Alice", 100.0),
+                  "apptyping: prune Alice set runs");
+            check(app.tick(105.0, true),
+                  "apptyping: tick before expiry runs");
+            check(app.events().empty(),
+                  "apptyping: tick before expiry emits "
+                  "nothing");
+            check(app.tick(110.0, true),
+                  "apptyping: tick at the timeout runs");
+            check(app.events().empty(),
+                  "apptyping: exactly at the timeout still "
+                  "live");
+            check(app.is_typing("a1", 110.0),
+                  "apptyping: Alice live at the timeout");
+            check(app.tick(110.000001, true),
+                  "apptyping: tick past expiry runs");
+            check(typing_events_are(
+                      app, {typing_expired("a1", 110.0)}),
+                  "apptyping: tick past expiry emits expired "
+                  "at the exact expiry");
+            check(!app.is_typing("a1", 110.000001),
+                  "apptyping: Alice not typing after expiry");
+            check(app.typing_line(110.000001).empty(),
+                  "apptyping: line empty after expiry");
+            check(app.tick(111.0, true),
+                  "apptyping: tick after expiry runs");
+            check(app.events().empty(),
+                  "apptyping: tick after expiry emits "
+                  "nothing");
+        }
+
+        // The stop case: a stop clears the indicator
+        // silently — the typers left the world with the
+        // avatar, the local draft is gone with the
+        // keyboard — and the next session starts clean.
+        {
+            VrKeyboard kb;
+            TypingIndicator typing;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, &typing);
+            check(app.start_session(100.0),
+                  "apptyping: stop start runs");
+            check(kb.press_key(1, 0),
+                  "apptyping: stop q press runs");
+            check(app.note_local_keystroke(101.0),
+                  "apptyping: stop note runs");
+            check(app.set_remote_typing("a1", "Alice", 102.0),
+                  "apptyping: stop Alice set runs");
+            check(app.stop_session(120.0),
+                  "apptyping: stop runs");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStopped,
+                  "apptyping: stop emits only stopped");
+            check(app.remote_typing_count(120.0) == 0,
+                  "apptyping: no remote typer after stop");
+            check(!app.local_typing(120.0),
+                  "apptyping: not typing locally after stop");
+            check(app.typing_line(120.0).empty(),
+                  "apptyping: line empty after stop");
+            check(app.start_session(130.0),
+                  "apptyping: next session start runs");
+            check(app.remote_typing_count(130.0) == 0,
+                  "apptyping: next session starts clean");
+            check(app.typing_line(130.0).empty(),
+                  "apptyping: next session line empty");
+        }
+
+        // The no-session case: the calls refuse before
+        // the first start and after logout, and the reads
+        // still work — the mirror window prints the line
+        // without a session.
+        {
+            VrKeyboard kb;
+            TypingIndicator typing;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, &typing);
+            check(!app.set_remote_typing("a1", "Alice", 100.0),
+                  "apptyping: set before start refuses");
+            check(!app.clear_remote_typing("a1", 100.0),
+                  "apptyping: clear before start refuses");
+            check(!app.note_local_keystroke(100.0),
+                  "apptyping: note before start refuses");
+            check(app.typing_line(100.0).empty(),
+                  "apptyping: line reads empty before start");
+            check(app.start_session(100.0),
+                  "apptyping: no-session start runs");
+            check(app.stop_session(101.0),
+                  "apptyping: no-session stop runs");
+            check(!app.set_remote_typing("a1", "Alice", 102.0),
+                  "apptyping: set after stop refuses");
+            check(!app.note_local_keystroke(102.0),
+                  "apptyping: note after stop refuses");
+        }
+
+        // Refusals: no indicator wired, no keyboard for
+        // the local feed, an invalid config, a backwards
+        // clock, and an invalid id — each leaves the
+        // indicator untouched.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.is_valid(),
+                  "apptyping: null-indicator app valid");
+            check(app.typing() == nullptr,
+                  "apptyping: null indicator reads null");
+            check(!app.local_typing(100.0),
+                  "apptyping: null indicator local idle");
+            check(app.typing_line(100.0).empty(),
+                  "apptyping: null indicator line empty");
+            check(app.remote_typing_count(100.0) == 0,
+                  "apptyping: null indicator count 0");
+            check(app.typing_ids(100.0).empty(),
+                  "apptyping: null indicator ids empty");
+            check(app.start_session(100.0),
+                  "apptyping: null-indicator start runs");
+            check(!app.set_remote_typing("a1", "Alice", 101.0),
+                  "apptyping: null-indicator set refuses");
+            check(!app.clear_remote_typing("a1", 101.0),
+                  "apptyping: null-indicator clear refuses");
+            check(!app.note_local_keystroke(101.0),
+                  "apptyping: null-indicator note refuses");
+        }
+        {
+            TypingIndicator typing;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, &typing);
+            check(app.is_valid(),
+                  "apptyping: no-keyboard app valid");
+            check(app.start_session(100.0),
+                  "apptyping: no-keyboard start runs");
+            check(!app.note_local_keystroke(101.0),
+                  "apptyping: note without a keyboard "
+                  "refuses");
+            check(app.set_remote_typing("a1", "Alice", 101.0),
+                  "apptyping: set without a keyboard runs");
+            check(app.is_typing("a1", 101.0),
+                  "apptyping: remote feed needs no keyboard");
+        }
+        {
+            TypingConfig bad;
+            bad.local_idle_after_s = 0.0;
+            TypingIndicator typing(bad);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, &typing);
+            check(!app.is_valid(),
+                  "apptyping: bad config makes an invalid "
+                  "app");
+            check(!app.set_remote_typing("a1", "Alice", 100.0),
+                  "apptyping: invalid wired set refuses");
+            check(app.events().empty(),
+                  "apptyping: invalid wired set emits "
+                  "nothing");
+        }
+        {
+            VrKeyboard kb;
+            TypingIndicator typing;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, &typing);
+            check(app.start_session(100.0),
+                  "apptyping: refusal start runs");
+            check(app.set_remote_typing("a1", "Alice", 100.0),
+                  "apptyping: refusal Alice set runs");
+            check(!app.set_remote_typing("a2", "Bob", 99.0),
+                  "apptyping: backwards set refuses");
+            check(app.is_typing("a1", 100.0),
+                  "apptyping: backwards set leaves the "
+                  "typer");
+            check(!app.is_typing("a2", 100.0),
+                  "apptyping: backwards set adds nobody");
+            const double kNaN =
+                std::numeric_limits<double>::quiet_NaN();
+            check(!app.set_remote_typing("a2", "Bob", kNaN),
+                  "apptyping: NaN set refuses");
+            check(!app.is_typing("a2", 100.0),
+                  "apptyping: NaN set adds nobody");
+            check(!app.set_remote_typing("", "Alice", 101.0),
+                  "apptyping: empty id refuses");
+            check(!app.note_local_keystroke(-1.0),
+                  "apptyping: negative note refuses");
+            check(!app.note_local_keystroke(99.0),
+                  "apptyping: backwards note refuses");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kTypingStarted)) ==
+                      "typing-started",
+                  "apptyping: started event named");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kTypingStopped)) ==
+                      "typing-stopped",
+                  "apptyping: stopped event named");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kTypingExpired)) ==
+                      "typing-expired",
+                  "apptyping: expired event named");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

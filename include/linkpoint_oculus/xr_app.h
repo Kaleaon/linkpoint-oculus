@@ -73,6 +73,17 @@
 //     fails a frame, the way a refused notifier poll never
 //     does — the player keeps its place and the finish
 //     surfaces when the app clock catches up.
+//     A tick also prunes the wired M9.5 typing indicator
+//     (M15.1 — one prune() per successful tick, after the
+//     session check, so a remote typer who stopped typing
+//     expires on a frame and the expiry is forwarded as
+//     the app's own kTypingExpired event, at the exact
+//     expiry time); a refused prune never fails a frame,
+//     the way a refused notifier poll never does — the
+//     indicator keeps its records and the expiry surfaces
+//     when the app clock catches up. Local typing needs
+//     no prune: it is a query off the last keystroke, and
+//     the wearer going quiet reads idle on the next read.
 //   * status_block(now) — the mirror window's block, read
 //     live from the wired MirrorStatus (M7.3 + the M11.6
 //     voice line); "" when no status is wired. A live
@@ -182,6 +193,33 @@
 //     kStopped carries it, the way the keyboard disarm emits
 //     no app event. Sending a gesture to the grid still waits
 //     on the lp_* animation surface.
+//   * note_local_keystroke() / set_remote_typing() /
+//     clear_remote_typing() — the app owns the M9.5 typing
+//     indicator (M15.1): the wearer's own typing state, fed
+//     from the wired keyboard's draft after every keystroke
+//     and after a submit / dismiss, and the remote typers,
+//     marked and cleared as app calls, so the mirror window
+//     and the in-headset readout read one typing_line()
+//     from the app instead of driving the indicator by
+//     hand. The remote feed is the shell-side slot the
+//     core's typing reports will drive when the lp_*
+//     typing surface lands; until then the leg feeds it
+//     from the roster's own reports, and the shell invents
+//     no typing protocol. tick() prunes the indicator once
+//     per frame, so a remote typer who stopped typing
+//     expires on a frame and the expiry is forwarded as the
+//     app's own kTypingExpired event, at the exact expiry
+//     time. A stop_session clears the indicator silently —
+//     the typers left the world with the avatar, and the
+//     local draft is gone with the keyboard — so no typer
+//     survives into the next session. The calls require a
+//     session running — typing is in-world, on the keyboard
+//     and the roster the session registers — and they are
+//     clock calls. The reads never require a session:
+//     local_typing() / is_typing() / remote_typing_count()
+//     / typing_ids() / typing_line() are pure reads of the
+//     indicator, and the mirror window prints the line
+//     before login and after logout.
 //   * clear_chat_search() — the app owns the M10.5
 //     filter's clear path (M14.3): one call clears the
 //     filter on the chat panel and, when the keyboard is
@@ -247,7 +285,8 @@
 // the mirror status, the session summary, the avatar
 // details panel, the onboarding gate, the chat-toast
 // notifier, the keyboard, the keyboard dispatch, the mic,
-// the chat scope selector, and the gesture player are optional
+// the chat scope selector, the gesture player, and the
+// typing indicator are optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
 // means no panel to close, no status means no block, no
@@ -351,6 +390,7 @@
 #include "linkpoint_oculus/xr_session_summary.h"
 #include "linkpoint_oculus/xr_settings_panel.h"
 #include "linkpoint_oculus/xr_teleport_panel.h"
+#include "linkpoint_oculus/xr_typing.h"
 
 namespace lpoculus {
 
@@ -383,6 +423,14 @@ namespace lpoculus {
 // old one first, then the start for the new one, and a
 // finish carries the exact end time (start + duration), not
 // the tick's time.
+// kTypingStarted / kTypingStopped / kTypingExpired are the
+// M9.5 indicator's own events forwarded as the app's
+// (M15.1): the avatar id and the time it happened at, in
+// the agent_id / at_s fields, in the indicator's own order
+// — an expiry carries the exact expiry time (last report +
+// remote_timeout_s), not the tick's time. Local typing
+// changes emit no events (the keyboard already reports the
+// keystrokes), so there is no local-typing app event.
 enum class VrAppEventKind : int {
     kSessionStarted = 0,
     kSessionStopped = 1,
@@ -400,6 +448,9 @@ enum class VrAppEventKind : int {
     kGestureStarted = 13,
     kGestureStopped = 14,
     kGestureFinished = 15,
+    kTypingStarted = 16,
+    kTypingStopped = 17,
+    kTypingExpired = 18,
 };
 
 struct VrAppEvent {
@@ -413,9 +464,10 @@ struct VrAppEvent {
     // kChatScopeTargetChanged; kNearby for every other kind.
     ChatScope scope = ChatScope::kNearby;
     // The whisper target id after the change, for
-    // kChatScopeChanged / kChatScopeTargetChanged; empty
-    // for every other kind (and for a scope with no
-    // target).
+    // kChatScopeChanged / kChatScopeTargetChanged; the
+    // avatar id for kTypingStarted / kTypingStopped /
+    // kTypingExpired (M15.1); empty for every other kind
+    // (and for a scope with no target).
     std::string agent_id;
     // The whisper target name after the change, for
     // kChatScopeChanged / kChatScopeTargetChanged; empty
@@ -429,7 +481,11 @@ struct VrAppEvent {
     // kGestureStarted / kGestureStopped /
     // kGestureFinished (for kGestureFinished, the exact
     // end time, start + duration — the tick may have
-    // landed after it); 0 for every other kind.
+    // landed after it); the time the typing event
+    // happened at, for kTypingStarted / kTypingStopped /
+    // kTypingExpired (for kTypingExpired, the exact expiry
+    // time, last report + remote_timeout_s — the tick may
+    // have landed after it); 0 for every other kind.
     double at_s = 0.0;
 };
 
@@ -484,8 +540,8 @@ struct VrAppPanels {
 // status, the session summary, the avatar details
 // panel, the onboarding gate, the chat-toast
 // notifier, the keyboard, the keyboard dispatch, the
-// mic, the chat scope selector, and the gesture player
-// are optional (null means unwired). The panels in
+// mic, the chat scope selector, the gesture player,
+// and the typing indicator are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
 // play-time session's own clock (see the file comment).
@@ -505,7 +561,10 @@ struct VrAppPanels {
 // and no pointers — so a wired mic never makes an
 // invalid app. The gesture player is always valid too —
 // it keeps no pointers and has no invalid state — so a
-// wired player never makes an invalid app.
+// wired player never makes an invalid app. A wired
+// typing indicator must have a valid config too — a
+// config outside the M9.5 ranges makes an invalid app,
+// the way a wired keyboard with a bad config does.
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -522,7 +581,8 @@ public:
           KeyboardDispatch* dispatch = nullptr,
           MicState* mic = nullptr,
           ChatScopeSelector* scope = nullptr,
-          GesturePlayer* player = nullptr)
+          GesturePlayer* player = nullptr,
+          TypingIndicator* typing = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -543,6 +603,7 @@ public:
                       : (wired.gesture_picker != nullptr
                              ? wired.gesture_picker->player()
                              : nullptr)),
+          typing_(typing),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -552,7 +613,9 @@ public:
                  (keyboard == nullptr ||
                   valid_keyboard_config(keyboard->config())) &&
                  (dispatch == nullptr || dispatch->is_valid()) &&
-                 (scope_ == nullptr || scope_->is_valid())) {}
+                 (scope_ == nullptr || scope_->is_valid()) &&
+                 (typing == nullptr ||
+                  valid_typing_config(typing->config()))) {}
 
     // True when the app was built on a live play-time
     // session and idle tracker. False apps refuse every
@@ -957,6 +1020,109 @@ public:
     // call, like play_gesture.
     bool stop_gesture(double now_s);
 
+    // Record a local keystroke (M15.1): feed the wired
+    // keyboard's draft state into the wired M9.5 typing
+    // indicator, as an app call — the frame loop (or the
+    // Win32 leg) calls this after every keyboard press
+    // and after a submit / dismiss, so the wearer's own
+    // typing line follows the draft without the leg
+    // driving the indicator by hand. The indicator's
+    // note_local_keystroke reads the keyboard's draft
+    // itself: a non-empty draft counts as typing while
+    // the last keystroke is recent, an empty draft (a
+    // submit, a dismiss, a backspace to empty) clears
+    // typing at once. Local typing changes emit no app
+    // event — the indicator emits none for local typing,
+    // the keyboard already reports the keystrokes — so
+    // this is a note_* call: it never clears events()
+    // and never moves them. Refuses on an invalid app,
+    // with no typing indicator or no keyboard wired,
+    // with no session running, or when the indicator
+    // refuses (a backwards clock — reachable only when
+    // something drove the indicator past the app clock
+    // by hand) — the indicator untouched, last_error
+    // from the indicator. Requires a session: the
+    // keyboard only opens in-world (M13.6), so there is
+    // no draft to read before login. A clock call: it
+    // takes a now_s, refuses a non-finite or backwards
+    // clock, and moves the app's clock floor on success,
+    // the way play_gesture does.
+    bool note_local_keystroke(double now_s);
+    // Mark one avatar typing (M15.1): the remote half of
+    // the M9.5 indicator, as an app call — the feed the
+    // core's typing reports will drive when the lp_*
+    // typing surface lands (there is none yet, so the
+    // leg feeds this from the roster's own reports for
+    // now, and the shell invents no typing protocol).
+    // A new typer is forwarded as the app's own
+    // kTypingStarted, carrying the id and the time; a
+    // refresh of a typer already live emits nothing and
+    // is a success with no event. Refuses on an invalid
+    // app, with no typing indicator wired, with no
+    // session running, or when the indicator refuses (an
+    // invalid id / name, a new id past the cap, or a
+    // backwards clock) — the indicator untouched,
+    // last_error from the indicator. Requires a session:
+    // a remote typer is an avatar in-world. A clock
+    // call, like note_local_keystroke.
+    bool set_remote_typing(const std::string& agent_id,
+                           const std::string& display_name, double now_s);
+    // Clear one avatar's typing record (M15.1): the app
+    // calls this on the roster's kAvatarLeft event, so a
+    // typer who left never reads as typing until the
+    // timeout. The indicator's kTypingStopped is
+    // forwarded as the app's own kTypingStopped. Clearing
+    // an id that is not typing is a no-op success with no
+    // event — that is a normal state, not an error, the
+    // way the indicator itself treats it. Refuses on an
+    // invalid app, with no typing indicator wired, with
+    // no session running, or when the indicator refuses
+    // (a backwards clock) — the indicator untouched,
+    // last_error from the indicator. Requires a session
+    // and is a clock call, like set_remote_typing.
+    bool clear_remote_typing(const std::string& agent_id, double now_s);
+
+    // True while the wearer is typing at now_s (M15.1):
+    // a keystroke was recorded, the draft was non-empty
+    // at that keystroke, and now_s - last keystroke is
+    // within the idle time. False while idle or when no
+    // typing indicator is wired. A read-only call: it
+    // never requires a session running, and it never
+    // sets an error.
+    bool local_typing(double now_s) const {
+        return typing_ != nullptr && typing_->local_typing(now_s);
+    }
+    // True while the avatar is typing at now_s (M15.1)
+    // — live: past the timeout reads false even before
+    // the next tick's prune. False with no indicator
+    // wired. A read-only call.
+    bool is_typing(const std::string& agent_id, double now_s) const {
+        return typing_ != nullptr && typing_->is_typing(agent_id, now_s);
+    }
+    // How many remote typers are live at now_s (M15.1).
+    // 0 with no indicator wired. A read-only call.
+    std::size_t remote_typing_count(double now_s) const {
+        return typing_ != nullptr ? typing_->remote_count(now_s) : 0;
+    }
+    // Agent ids of the live remote typers at now_s
+    // (M15.1), in first-reported order. Empty with no
+    // indicator wired. A read-only call.
+    std::vector<std::string> typing_ids(double now_s) const {
+        return typing_ != nullptr ? typing_->typing_ids(now_s)
+                                  : std::vector<std::string>();
+    }
+    // The typing line at now_s (M15.1): "" when nobody
+    // is typing, "You are typing…" for the wearer alone,
+    // "Alice is typing…" for one remote typer, "You and
+    // Alice are typing…" / "Alice and Bob are typing…"
+    // for two, "Alice, Bob and 1 other are typing…" for
+    // three or more. "" with no indicator wired. A
+    // read-only call — the mirror window and the
+    // in-headset readout print it without a session.
+    std::string typing_line(double now_s) const {
+        return typing_ != nullptr ? typing_->typing_line(now_s) : "";
+    }
+
     // The scope the next message goes to (M14.5), read
     // live from the wired selector — kNearby when no
     // selector is wired. A read-only call: it never
@@ -1054,6 +1220,12 @@ public:
     // The Win32 leg reads summary_line() through it. A
     // read-only call.
     GesturePlayer* gesture_player() const { return player_; }
+    // The wired typing indicator (M15.1) — the trailing
+    // argument when one was given; null when none is
+    // wired. The Win32 leg reads typing_line() through
+    // the app, not through this pointer. A read-only
+    // call.
+    TypingIndicator* typing() const { return typing_; }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -1139,6 +1311,17 @@ private:
     // nothing.
     void forward_gesture_events();
 
+    // Forward the typing indicator's events from the last
+    // indicator call into events_, mapping kTypingStarted
+    // / kTypingStopped / kTypingExpired onto the app's
+    // kTypingStarted / kTypingStopped / kTypingExpired,
+    // carrying the avatar id and the time it happened
+    // at, in the indicator's own order. No-op when no
+    // indicator is wired or the call changed nothing.
+    // Local typing changes emit no events, so a local
+    // keystroke feed forwards nothing.
+    void forward_typing_events();
+
     // Refresh the cached status block from the wired
     // MirrorStatus at now_s (M12.7). No-op when no status
     // is wired; a block refusal keeps the last good block
@@ -1182,6 +1365,7 @@ private:
     MicState* mic_ = nullptr;
     ChatScopeSelector* scope_ = nullptr;
     GesturePlayer* player_ = nullptr;
+    TypingIndicator* typing_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;

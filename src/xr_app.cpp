@@ -94,6 +94,27 @@ void VrApp::forward_gesture_events() {
     }
 }
 
+void VrApp::forward_typing_events() {
+    if (typing_ == nullptr) return;
+    for (const TypingEvent& e : typing_->events()) {
+        VrAppEvent forwarded;
+        switch (e.kind) {
+            case TypingEventKind::kTypingStarted:
+                forwarded.kind = VrAppEventKind::kTypingStarted;
+                break;
+            case TypingEventKind::kTypingStopped:
+                forwarded.kind = VrAppEventKind::kTypingStopped;
+                break;
+            case TypingEventKind::kTypingExpired:
+                forwarded.kind = VrAppEventKind::kTypingExpired;
+                break;
+        }
+        forwarded.agent_id = e.agent_id;
+        forwarded.at_s = e.at_s;
+        events_.push_back(forwarded);
+    }
+}
+
 bool VrApp::register_panels() {
     if (panels_ == nullptr) return true;
     // Register one plain panel: skip it when it is not
@@ -281,6 +302,17 @@ bool VrApp::stop_session(double now_s) {
     if (player_ != nullptr && player_->is_playing()) {
         (void)player_->stop(now_s);
     }
+    // M15.1: the typing records end with the session too
+    // — the typers left the world with the avatar, and
+    // the local draft is gone with the keyboard clear
+    // above — so no typer survives into the next session
+    // to read as typing on the first frame. Like the
+    // gesture stop above, this is not rolled back if the
+    // play-time stop then refuses: the records are
+    // re-fed by the app, not restored. clear() is silent
+    // (the indicator emits no events for it) and always
+    // succeeds.
+    if (typing_ != nullptr) typing_->clear();
     if (!play_time_->stop_session(now_s)) {
         last_error_ = play_time_->last_error();
         return false;
@@ -374,6 +406,20 @@ bool VrApp::tick(double now_s, bool had_input) {
     // second tick at the same time is a no-op.
     if (player_ != nullptr) (void)player_->tick(now_s);
     forward_gesture_events();
+    // M15.1: prune the wired typing indicator once per
+    // frame, so a remote typer who stopped typing expires
+    // on a frame and the expiry is forwarded as the app's
+    // own kTypingExpired event, at the exact expiry time
+    // (last report + remote_timeout_s) rather than the
+    // tick's time. A refused prune never fails a frame —
+    // the indicator keeps its records and the expiry
+    // surfaces when the app clock catches up (reachable
+    // only when something drove the indicator past the
+    // app clock by hand); the prune is harmless when the
+    // frame loop also prunes it — a second prune at the
+    // same time drops nothing.
+    if (typing_ != nullptr) (void)typing_->prune(now_s);
+    forward_typing_events();
     // M12.7: refresh the cached block once per
     // successful tick, after the idle tracker and the
     // resumer have advanced, so the block the mirror
@@ -851,6 +897,102 @@ bool VrApp::stop_gesture(double now_s) {
     return true;
 }
 
+bool VrApp::note_local_keystroke(double now_s) {
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (typing_ == nullptr) {
+        last_error_ = "VrApp: no typing indicator wired";
+        return false;
+    }
+    if (keyboard_ == nullptr) {
+        last_error_ = "VrApp: no keyboard wired";
+        return false;
+    }
+    if (!valid_now(now_s)) return false;
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    // The indicator reads the keyboard's draft itself:
+    // a non-empty draft counts as typing while the last
+    // keystroke is recent, an empty draft clears typing
+    // at once. Local typing changes emit no events, so
+    // this forwards nothing — a note_* call, like
+    // note_message: it never clears events() and never
+    // moves them.
+    if (!typing_->note_local_keystroke(*keyboard_, now_s)) {
+        last_error_ = typing_->last_error();
+        return false;
+    }
+    last_now_s_ = now_s;
+    return true;
+}
+
+bool VrApp::set_remote_typing(const std::string& agent_id,
+                              const std::string& display_name,
+                              double now_s) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (typing_ == nullptr) {
+        last_error_ = "VrApp: no typing indicator wired";
+        return false;
+    }
+    if (!valid_now(now_s)) return false;
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    if (!typing_->set_remote_typing(agent_id, display_name, now_s)) {
+        last_error_ = typing_->last_error();
+        return false;
+    }
+    last_now_s_ = now_s;
+    forward_typing_events();
+    return true;
+}
+
+bool VrApp::clear_remote_typing(const std::string& agent_id,
+                                double now_s) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (typing_ == nullptr) {
+        last_error_ = "VrApp: no typing indicator wired";
+        return false;
+    }
+    if (!valid_now(now_s)) return false;
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    // Clearing an id that is not typing is a normal
+    // state, not an error — the indicator says so
+    // itself — so the app answers it as a no-op success
+    // with no event, the way a repeated mic mute is a
+    // success with no event. The check reads liveness at
+    // now_s, so a record past its timeout but not yet
+    // pruned counts as not typing here, and the next
+    // tick's prune carries its expiry.
+    if (!typing_->is_typing(agent_id, now_s)) {
+        last_now_s_ = now_s;
+        return true;
+    }
+    if (!typing_->clear_remote_typing(agent_id, now_s)) {
+        last_error_ = typing_->last_error();
+        return false;
+    }
+    last_now_s_ = now_s;
+    forward_typing_events();
+    return true;
+}
+
 std::string VrApp::summary_block(double now_s) const {
     if (summary_ == nullptr) return "";
     std::string block = summary_->block(now_s);
@@ -878,6 +1020,9 @@ const char* VrApp::event_name(VrAppEventKind kind) {
         case VrAppEventKind::kGestureStarted: return "gesture-started";
         case VrAppEventKind::kGestureStopped: return "gesture-stopped";
         case VrAppEventKind::kGestureFinished: return "gesture-finished";
+        case VrAppEventKind::kTypingStarted: return "typing-started";
+        case VrAppEventKind::kTypingStopped: return "typing-stopped";
+        case VrAppEventKind::kTypingExpired: return "typing-expired";
     }
     return "unknown";
 }
