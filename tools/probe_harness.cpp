@@ -25543,6 +25543,319 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M14.4 VrApp owns the mic state ---
+    // set_mic_muted() / toggle_mic_muted() /
+    // set_mic_mode() / set_mic_talk_held() drive the
+    // wired M10.2 mic as app calls, and the mic's own
+    // events are forwarded as the app's, so main.cpp
+    // stops driving the mic by hand. The mic is process
+    // state, not session state — the calls do not require
+    // a session running and never move the app's clock
+    // floor — and a stop never touches it.
+    {
+        auto mic_events_are = [](const VrApp& app,
+                                  std::vector<VrAppEventKind> kinds) {
+            if (app.events().size() != kinds.size()) return false;
+            for (size_t i = 0; i < kinds.size(); ++i) {
+                if (app.events()[i].kind != kinds[i]) return false;
+            }
+            return true;
+        };
+
+        // The mute toggle case: muting a live open mic
+        // forwards kMicMuted then kMicTalkStopped, and
+        // unmuting forwards kMicUnmuted then
+        // kMicTalkStarted; a repeated mute is a no-op
+        // success with no events, and the calls never
+        // move the app's clock.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            MicState mic;
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, &mic);
+            check(app.is_valid(), "appmic: wired app valid");
+            check(app.mic() == &mic, "appmic: mic kept");
+            check(mic.is_live(), "appmic: mic live at start");
+            check(app.start_session(100.0),
+                  "appmic: mute-toggle start runs");
+            check(mic_events_are(
+                      app, {VrAppEventKind::kSessionStarted}),
+                  "appmic: start emits session-started");
+            check(app.toggle_mic_muted(),
+                  "appmic: mute toggle runs");
+            check(mic.is_muted(), "appmic: mic muted after toggle");
+            check(!mic.is_live(),
+                  "appmic: mic not live while muted");
+            check(mic.summary_line() == "Mic: muted",
+                  "appmic: muted summary line reads");
+            check(mic_events_are(app, {VrAppEventKind::kMicMuted,
+                                       VrAppEventKind::kMicTalkStopped}),
+                  "appmic: mute forwards muted then "
+                  "talk-stopped");
+            check(app.last_seen_s() == 100.0,
+                  "appmic: mute moves no clock");
+            check(app.toggle_mic_muted(),
+                  "appmic: unmute toggle runs");
+            check(!mic.is_muted(),
+                  "appmic: mic unmuted after toggle");
+            check(mic.is_live(), "appmic: mic live after unmute");
+            check(mic_events_are(app, {VrAppEventKind::kMicUnmuted,
+                                       VrAppEventKind::kMicTalkStarted}),
+                  "appmic: unmute forwards unmuted then "
+                  "talk-started");
+            check(app.set_mic_muted(true),
+                  "appmic: set muted runs");
+            check(app.set_mic_muted(true),
+                  "appmic: repeated mute runs");
+            check(app.events().empty(),
+                  "appmic: repeated mute emits nothing");
+            check(mic.is_muted(),
+                  "appmic: repeated mute stays muted");
+            check(app.set_mic_muted(false),
+                  "appmic: set unmuted runs");
+            check(mic_events_are(app, {VrAppEventKind::kMicUnmuted,
+                                       VrAppEventKind::kMicTalkStarted}),
+                  "appmic: set unmuted forwards unmuted "
+                  "then talk-started");
+        }
+
+        // The mode switch case: open -> push-to-talk
+        // stops a live mic, the talk feed starts it, and
+        // push-to-talk -> open starts it again; an invalid
+        // mode refuses with the mode untouched.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            MicState mic;
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, &mic);
+            check(app.start_session(100.0),
+                  "appmic: mode-switch start runs");
+            check(app.set_mic_mode(MicMode::kPushToTalk),
+                  "appmic: switch to push-to-talk runs");
+            check(mic.mode() == MicMode::kPushToTalk,
+                  "appmic: mode reads push-to-talk");
+            check(!mic.is_live(),
+                  "appmic: mic not live after switch");
+            check(mic_events_are(app, {VrAppEventKind::kMicModeChanged,
+                                       VrAppEventKind::kMicTalkStopped}),
+                  "appmic: switch forwards mode-changed "
+                  "then talk-stopped");
+            check(app.set_mic_mode(MicMode::kPushToTalk),
+                  "appmic: same-mode set runs");
+            check(app.events().empty(),
+                  "appmic: same-mode set emits nothing");
+            check(app.set_mic_talk_held(true),
+                  "appmic: talk hold runs");
+            check(mic.is_talk_held(),
+                  "appmic: talk held after feed");
+            check(mic.is_live(), "appmic: mic live while held");
+            check(mic_events_are(
+                      app, {VrAppEventKind::kMicTalkStarted}),
+                  "appmic: hold forwards talk-started");
+            check(app.set_mic_talk_held(true),
+                  "appmic: repeated hold runs");
+            check(app.events().empty(),
+                  "appmic: repeated hold emits nothing");
+            check(app.set_mic_talk_held(false),
+                  "appmic: talk release runs");
+            check(!mic.is_talk_held(),
+                  "appmic: talk released after feed");
+            check(mic_events_are(
+                      app, {VrAppEventKind::kMicTalkStopped}),
+                  "appmic: release forwards talk-stopped");
+            check(app.set_mic_mode(MicMode::kOpen),
+                  "appmic: switch to open runs");
+            check(mic.is_live(),
+                  "appmic: mic live again in open mode");
+            check(mic_events_are(app, {VrAppEventKind::kMicModeChanged,
+                                       VrAppEventKind::kMicTalkStarted}),
+                  "appmic: switch to open forwards "
+                  "mode-changed then talk-started");
+            check(!app.set_mic_mode(
+                      static_cast<MicMode>(99)),
+                  "appmic: invalid mode refuses");
+            check(mic.mode() == MicMode::kOpen,
+                  "appmic: refused mode keeps open");
+            check(!app.last_error().empty(),
+                  "appmic: refused mode sets an error");
+            check(app.events().empty(),
+                  "appmic: refused mode emits nothing");
+        }
+
+        // The open-mode feed case: feeding a hold in open
+        // mode records nothing — the mic is already live
+        // there — and is a no-op success with no events.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            MicState mic;
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, &mic);
+            check(app.start_session(100.0),
+                  "appmic: open-feed start runs");
+            check(app.set_mic_talk_held(true),
+                  "appmic: open-mode hold runs");
+            check(!mic.is_talk_held(),
+                  "appmic: open-mode hold records nothing");
+            check(mic.is_live(),
+                  "appmic: open-mode mic stays live");
+            check(app.events().empty(),
+                  "appmic: open-mode hold emits no app "
+                  "event");
+            check(app.set_mic_talk_held(false),
+                  "appmic: open-mode release runs");
+            check(app.events().empty(),
+                  "appmic: open-mode release emits nothing");
+        }
+
+        // The mute-while-held case: muting while the talk
+        // button is held silences the mic but remembers
+        // the hold, so unmuting while still holding starts
+        // transmitting again immediately.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            MicState mic;
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, &mic);
+            check(app.start_session(100.0),
+                  "appmic: mute-held start runs");
+            check(app.set_mic_mode(MicMode::kPushToTalk),
+                  "appmic: mute-held mode runs");
+            check(app.set_mic_talk_held(true),
+                  "appmic: mute-held hold runs");
+            check(app.set_mic_muted(true),
+                  "appmic: mute-held mute runs");
+            check(mic.is_talk_held(),
+                  "appmic: mute remembers the hold");
+            check(!mic.is_live(),
+                  "appmic: mute silences the held mic");
+            check(mic_events_are(app, {VrAppEventKind::kMicMuted,
+                                       VrAppEventKind::kMicTalkStopped}),
+                  "appmic: mute-held mute forwards muted "
+                  "then talk-stopped");
+            check(app.set_mic_muted(false),
+                  "appmic: mute-held unmute runs");
+            check(mic.is_live(),
+                  "appmic: unmute resumes on the held "
+                  "button");
+            check(mic_events_are(app, {VrAppEventKind::kMicUnmuted,
+                                       VrAppEventKind::kMicTalkStarted}),
+                  "appmic: mute-held unmute forwards "
+                  "unmuted then talk-started");
+        }
+
+        // The no-session case: the mic is process state,
+        // so mute, mode, and the talk feed work before
+        // the first start and after logout, and neither
+        // start nor stop touches the mic.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            MicState mic;
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, &mic);
+            check(app.toggle_mic_muted(),
+                  "appmic: mute before start runs");
+            check(mic.is_muted(),
+                  "appmic: mute before start mutes");
+            check(app.set_mic_muted(false),
+                  "appmic: unmute before start runs");
+            check(app.set_mic_mode(MicMode::kPushToTalk),
+                  "appmic: mode before start runs");
+            check(app.set_mic_talk_held(true),
+                  "appmic: hold before start runs");
+            check(mic.is_live(),
+                  "appmic: mic live before start");
+            check(app.start_session(100.0),
+                  "appmic: no-session start runs");
+            check(mic.mode() == MicMode::kPushToTalk,
+                  "appmic: start keeps the mode");
+            check(mic.is_talk_held(),
+                  "appmic: start keeps the hold");
+            check(mic.is_live(), "appmic: start keeps live");
+            check(app.stop_session(200.0),
+                  "appmic: no-session stop runs");
+            check(mic.mode() == MicMode::kPushToTalk,
+                  "appmic: stop keeps the mode");
+            check(mic.is_talk_held(),
+                  "appmic: stop keeps the hold");
+            check(mic.is_live(), "appmic: stop keeps live");
+            check(app.toggle_mic_muted(),
+                  "appmic: mute after stop runs");
+            check(mic.is_muted(),
+                  "appmic: mute after stop mutes");
+            check(mic_events_are(app, {VrAppEventKind::kMicMuted,
+                                       VrAppEventKind::kMicTalkStopped}),
+                  "appmic: mute after stop forwards muted "
+                  "then talk-stopped");
+            check(app.last_seen_s() == 200.0,
+                  "appmic: mic calls after stop move no "
+                  "clock");
+        }
+
+        // Refusals: no mic wired, and an invalid app —
+        // each leaves the mic exactly as it was.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.is_valid(), "appmic: no-mic app valid");
+            check(app.mic() == nullptr,
+                  "appmic: no-mic app holds null");
+            check(app.start_session(100.0),
+                  "appmic: no-mic start runs");
+            check(!app.toggle_mic_muted(),
+                  "appmic: no-mic toggle refuses");
+            check(!app.set_mic_muted(true),
+                  "appmic: no-mic set muted refuses");
+            check(!app.set_mic_mode(MicMode::kPushToTalk),
+                  "appmic: no-mic mode refuses");
+            check(!app.set_mic_talk_held(true),
+                  "appmic: no-mic hold refuses");
+            check(!app.last_error().empty(),
+                  "appmic: no-mic refusal sets an error");
+            check(app.events().empty(),
+                  "appmic: no-mic refusals emit nothing");
+        }
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            MicState mic;
+            KeyboardDispatch bad(nullptr, nullptr);
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, &bad, &mic);
+            check(!app.is_valid(), "appmic: invalid app invalid");
+            check(!app.toggle_mic_muted(),
+                  "appmic: invalid app toggle refuses");
+            check(!app.set_mic_mode(MicMode::kPushToTalk),
+                  "appmic: invalid app mode refuses");
+            check(!app.set_mic_talk_held(true),
+                  "appmic: invalid app hold refuses");
+            check(mic.mode() == MicMode::kOpen,
+                  "appmic: invalid refusals keep open mode");
+            check(!mic.is_muted(),
+                  "appmic: invalid refusals keep unmuted");
+            check(app.events().empty(),
+                  "appmic: invalid refusals emit nothing");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

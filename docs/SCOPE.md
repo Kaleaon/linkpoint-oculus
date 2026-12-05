@@ -282,12 +282,18 @@ docs/M14-APP.md.
   `include/linkpoint_oculus/xr_app.h` +
   `src/xr_app.cpp`, harness 7750 checks, 0 failures
   (74 new) — see docs/M14-SEARCH-CLEAR.md.
-- [ ] M14.4 mic state owned by the app: `VrApp` takes
-  an optional trailing `MicState*` and owns the M10.2
-  mic — mute toggle, talk-button hold, and mode switch
-  as app calls at the app clock, the mic's own events
-  forwarded as the app's. No audio capture; the
-  transport stays a base/core question (M5.6).
+- [x] M14.4 mic state owned by the app (Dec 5, 2026):
+  `VrApp` takes an optional trailing `MicState*` and
+  owns the M10.2 mic — mute toggle, talk-button hold,
+  and mode switch as app calls, the mic's own events
+  forwarded as the app's. The calls do not require a
+  session running and never move the app's clock floor:
+  the mic is process state, not session state, and a
+  stop never touches it — `include/linkpoint_oculus/
+  xr_app.h` + `src/xr_app.cpp`, harness 7845 checks, 0
+  failures (95 new) — see docs/M14-MIC-STATE.md. No
+  audio capture; the transport stays a base/core
+  question (M5.6).
 - [ ] M14.5 chat scope owned by the app: `VrApp` takes
   an optional trailing `ChatScopeSelector*` (the panel
   already registers through `VrAppPanels`) and owns the

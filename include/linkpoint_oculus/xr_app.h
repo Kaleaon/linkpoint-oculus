@@ -139,6 +139,28 @@
 //     keyboard alone. The in-VR clear gesture itself is
 //     still not designed — this is the app-callable path
 //     the gesture will call.
+//   * set_mic_muted() / toggle_mic_muted() /
+//     set_mic_mode() / set_mic_talk_held() — the app owns
+//     the M10.2 mic (M14.4): mute toggle, talk-button
+//     hold, and mode switch as app calls, and the mic's
+//     own events are forwarded as the app's, so main.cpp
+//     stops driving the mic by hand and the M11.6 voice
+//     line reads state the app itself keeps current. The
+//     mic is process state, not session state (M10.2 —
+//     it survives a drop and a reconnect, and there is
+//     no reset), so these calls do NOT require a session
+//     running: the wearer mutes before login, and the
+//     frame loop feeds the talk button from launch. They
+//     are not clock calls either: the mic keeps no time,
+//     so they take no now_s and never move the app's
+//     clock floor — the talk-button feed rides the frame
+//     loop's tick, which already validates the clock.
+//     A stop never touches the mic: the mute and the mode
+//     the wearer chose survive logout, and a hold left
+//     over from a button still down at logout is
+//     corrected by the first feed of the next session —
+//     the hold is only ever set by the live button feed,
+//     never invented by the app.
 //   * register_panels() at session start (M13.3) —
 //     start_session registers every wired panel from
 //     VrAppPanels with the panel manager (chat through
@@ -170,8 +192,8 @@
 // mutating call refuses), the resumer, the panel manager,
 // the mirror status, the session summary, the avatar
 // details panel, the onboarding gate, the chat-toast
-// notifier, the keyboard, and the keyboard dispatch are
-// optional
+// notifier, the keyboard, the keyboard dispatch, and the
+// mic are optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
 // means no panel to close, no status means no block, no
@@ -181,7 +203,10 @@
 // without the onboarding decision, no notifier means no
 // per-frame toast drain and no missed-messages latch, no
 // keyboard or dispatch means the keyboard openings refuse
-// and the session runs without text entry).
+// and the session runs without text entry, no mic means
+// the mic calls refuse and the session runs without the
+// app driving mute / mode / talk — the mic itself, if the
+// caller drives it by hand, still works).
 // The panels in VrAppPanels are optional the same way:
 // a null entry is never registered. When the details panel
 // is wired only through VrAppPanels (the trailing details
@@ -243,6 +268,7 @@
 #include "linkpoint_oculus/xr_idle.h"
 #include "linkpoint_oculus/xr_keyboard.h"
 #include "linkpoint_oculus/xr_keyboard_dispatch.h"
+#include "linkpoint_oculus/xr_mic.h"
 #include "linkpoint_oculus/xr_mirror_status.h"
 #include "linkpoint_oculus/xr_mute_panel.h"
 #include "linkpoint_oculus/xr_nametag_panel.h"
@@ -268,6 +294,11 @@ namespace lpoculus {
 // successful stop_session asked for the M1 flush (the
 // request only — the background thread sends the
 // reports, so the event never means "sent").
+// kMicMuted / kMicUnmuted / kMicTalkStarted /
+// kMicTalkStopped / kMicModeChanged are the M10.2 mic's
+// own events forwarded as the app's (M14.4): the action
+// first, then the live change it caused, in the mic's own
+// order — the same order the mic's events() holds them in.
 enum class VrAppEventKind : int {
     kSessionStarted = 0,
     kSessionStopped = 1,
@@ -275,6 +306,11 @@ enum class VrAppEventKind : int {
     kReturned = 3,
     kDiagnosticsFlushRequested = 4,
     kToastPosted = 5,
+    kMicMuted = 6,
+    kMicUnmuted = 7,
+    kMicTalkStarted = 8,
+    kMicTalkStopped = 9,
+    kMicModeChanged = 10,
 };
 
 struct VrAppEvent {
@@ -336,8 +372,8 @@ struct VrAppPanels {
 // required; the resumer, the panel manager, the mirror
 // status, the session summary, the avatar details
 // panel, the onboarding gate, the chat-toast
-// notifier, the keyboard, and the keyboard dispatch are
-// optional (null means unwired). The panels in
+// notifier, the keyboard, the keyboard dispatch, and the
+// mic are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
 // play-time session's own clock (see the file comment).
@@ -351,7 +387,9 @@ struct VrAppPanels {
 // must have a valid config — a keyboard whose
 // max_chars is outside [1, 4096] makes an invalid app
 // the same way, since its keys would refuse every
-// press.
+// press. The mic is always valid — it keeps no clock
+// and no pointers — so a wired mic never makes an
+// invalid app.
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -365,7 +403,8 @@ public:
           OnboardingGate* gate = nullptr,
           ChatToastNotifier* notifier = nullptr,
           VrKeyboard* keyboard = nullptr,
-          KeyboardDispatch* dispatch = nullptr)
+          KeyboardDispatch* dispatch = nullptr,
+          MicState* mic = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -379,6 +418,7 @@ public:
           notifier_(notifier),
           keyboard_(keyboard),
           dispatch_(dispatch),
+          mic_(mic),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -671,6 +711,56 @@ public:
     // carry the clear).
     bool clear_chat_search();
 
+    // Mute / unmute the mic (M14.4): the app owns the
+    // M10.2 mic — the mute the wearer chose, as an app
+    // call, so the mirror window and the in-VR mic
+    // control never drive the mic by hand. The mic's own
+    // events are forwarded as the app's (kMicMuted /
+    // kMicUnmuted, then kMicTalkStopped / kMicTalkStarted
+    // when the live state flips), in the mic's own order.
+    // A no-op (muting an already-muted mic) is a success
+    // with no events. Refuses on an invalid app, or with
+    // no mic wired — the mic untouched, last_error set.
+    // Does NOT require a session running: the mic is
+    // process state, not session state (see the file
+    // comment), so the wearer mutes before login and the
+    // mute survives logout. Not a clock call: it never
+    // moves the app's clock floor.
+    bool set_mic_muted(bool muted);
+    // Toggle the mic's mute (M14.4): the same call as
+    // set_mic_muted(!is_muted()), with the same refusals
+    // and the same forwarded events.
+    bool toggle_mic_muted();
+
+    // Switch the mic's mode (M14.4): open mic or
+    // push-to-talk, as an app call. The mic's own events
+    // are forwarded as the app's (kMicModeChanged, then
+    // kMicTalkStarted / kMicTalkStopped when the live
+    // state flips). A switch clears the talk hold, so a
+    // held button never leaks into the new mode. Setting
+    // the current mode is a no-op success with no events.
+    // Refuses on an invalid app, with no mic wired, or
+    // on an invalid mode — the mic untouched, last_error
+    // from the mic. Does NOT require a session running,
+    // and is not a clock call, like set_mic_muted.
+    bool set_mic_mode(MicMode mode);
+
+    // Feed the talk button's live state (M14.4): the
+    // frame loop reads the Touch talk button each frame
+    // and feeds it here, so push-to-talk transmits while
+    // the button is held and only while it is held. The
+    // mic's own events are forwarded as the app's
+    // (kMicTalkStarted / kMicTalkStopped when the live
+    // state flips). Repeated calls with the same value
+    // are no-op successes with no events, and feeding a
+    // hold in open mode records nothing — the mic is
+    // already live there. Refuses only on an invalid app
+    // or with no mic wired. Does NOT require a session
+    // running, and is not a clock call, like
+    // set_mic_muted — the feed rides the frame loop's
+    // tick, which already validates the clock.
+    bool set_mic_talk_held(bool held);
+
     // The session summary block at now_s, read live from
     // the wired summary — the five lines in order (see
     // xr_session_summary.h), the time read live from the
@@ -712,6 +802,7 @@ public:
     ChatToastNotifier* notifier() const { return notifier_; }
     VrKeyboard* keyboard() const { return keyboard_; }
     KeyboardDispatch* dispatch() const { return dispatch_; }
+    MicState* mic() const { return mic_; }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -778,6 +869,15 @@ private:
     // is wired or the poll posted nothing.
     void forward_toast_events();
 
+    // Forward the mic's events from the last mic call
+    // into events_, mapping kMuted / kUnmuted /
+    // kTalkStarted / kTalkStopped / kModeChanged onto
+    // the app's kMicMuted / kMicUnmuted / kMicTalkStarted
+    // / kMicTalkStopped / kMicModeChanged, in the mic's
+    // own order. No-op when no mic is wired or the call
+    // changed nothing.
+    void forward_mic_events();
+
     // Refresh the cached status block from the wired
     // MirrorStatus at now_s (M12.7). No-op when no status
     // is wired; a block refusal keeps the last good block
@@ -818,6 +918,7 @@ private:
     ChatToastNotifier* notifier_ = nullptr;
     VrKeyboard* keyboard_ = nullptr;
     KeyboardDispatch* dispatch_ = nullptr;
+    MicState* mic_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;

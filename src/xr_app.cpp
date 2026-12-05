@@ -44,6 +44,31 @@ void VrApp::forward_toast_events() {
     }
 }
 
+void VrApp::forward_mic_events() {
+    if (mic_ == nullptr) return;
+    for (const MicEvent& e : mic_->events()) {
+        VrAppEvent forwarded;
+        switch (e.kind) {
+            case MicEventKind::kMuted:
+                forwarded.kind = VrAppEventKind::kMicMuted;
+                break;
+            case MicEventKind::kUnmuted:
+                forwarded.kind = VrAppEventKind::kMicUnmuted;
+                break;
+            case MicEventKind::kTalkStarted:
+                forwarded.kind = VrAppEventKind::kMicTalkStarted;
+                break;
+            case MicEventKind::kTalkStopped:
+                forwarded.kind = VrAppEventKind::kMicTalkStopped;
+                break;
+            case MicEventKind::kModeChanged:
+                forwarded.kind = VrAppEventKind::kMicModeChanged;
+                break;
+        }
+        events_.push_back(forwarded);
+    }
+}
+
 bool VrApp::register_panels() {
     if (panels_ == nullptr) return true;
     // Register one plain panel: skip it when it is not
@@ -575,6 +600,74 @@ bool VrApp::clear_chat_search() {
     return true;
 }
 
+bool VrApp::set_mic_muted(bool muted) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (mic_ == nullptr) {
+        last_error_ = "VrApp: no mic wired";
+        return false;
+    }
+    if (!mic_->set_muted(muted)) {
+        last_error_ = mic_->last_error();
+        return false;
+    }
+    forward_mic_events();
+    return true;
+}
+
+bool VrApp::toggle_mic_muted() {
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (mic_ == nullptr) {
+        last_error_ = "VrApp: no mic wired";
+        return false;
+    }
+    // Read the live mute first, so the set flips exactly
+    // what the mic holds now — never a stale value.
+    return set_mic_muted(!mic_->is_muted());
+}
+
+bool VrApp::set_mic_mode(MicMode mode) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (mic_ == nullptr) {
+        last_error_ = "VrApp: no mic wired";
+        return false;
+    }
+    if (!mic_->set_mode(mode)) {
+        last_error_ = mic_->last_error();
+        return false;
+    }
+    forward_mic_events();
+    return true;
+}
+
+bool VrApp::set_mic_talk_held(bool held) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (mic_ == nullptr) {
+        last_error_ = "VrApp: no mic wired";
+        return false;
+    }
+    if (!mic_->set_talk_held(held)) {
+        last_error_ = mic_->last_error();
+        return false;
+    }
+    forward_mic_events();
+    return true;
+}
+
 std::string VrApp::summary_block(double now_s) const {
     if (summary_ == nullptr) return "";
     std::string block = summary_->block(now_s);
@@ -591,6 +684,11 @@ const char* VrApp::event_name(VrAppEventKind kind) {
         case VrAppEventKind::kDiagnosticsFlushRequested:
             return "diagnostics-flush-requested";
         case VrAppEventKind::kToastPosted: return "toast-posted";
+        case VrAppEventKind::kMicMuted: return "mic-muted";
+        case VrAppEventKind::kMicUnmuted: return "mic-unmuted";
+        case VrAppEventKind::kMicTalkStarted: return "mic-talk-started";
+        case VrAppEventKind::kMicTalkStopped: return "mic-talk-stopped";
+        case VrAppEventKind::kMicModeChanged: return "mic-mode-changed";
     }
     return "unknown";
 }
