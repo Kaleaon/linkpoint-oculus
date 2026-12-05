@@ -14,7 +14,10 @@ player.
 
 ## The app calls
 
-- **`use_canned_phrase(row, now_s)`** — rows 0..7 only.
+- **`use_canned_phrase(row, now_s)`** — rows 0..7 only
+  (the fixed phrases; since M16.3 the custom rows follow
+  them — rows 0..phrase_row_count()-1 — see
+  docs/M16-CUSTOM-PHRASES.md).
   It clicks the row's centre (v = 1 − (row + 0.5) / 9, u =
   0.5) through the panel's own `handle_click()`, so the
   app never reimplements the row geometry: the centre
@@ -77,11 +80,16 @@ touch it.
 - Sending a phrase to the grid — that waits on the `lp_*`
   chat surface in linkpoint-base (follow-up, not a
   blocker); the shell invents no chat protocol.
-- Editable or user-defined phrases — the table is fixed
-  in M10.3.
 - The Filament leg drawing the panel and the Touch
   shortcut that calls `use_canned_phrase()` —
   Windows-gated.
+
+Custom phrases landed as M16.3 (Dec 5, 2026): the wearer's
+own phrases live in a `CustomPhrasesStore`, merge with the
+fixed eight on the panel, and are added / renamed / removed
+as app calls through the panel — `use_canned_phrase()` now
+takes rows 0..phrase_row_count()-1, not just 0..7 — see
+docs/M16-CUSTOM-PHRASES.md.
 
 ## Verification
 

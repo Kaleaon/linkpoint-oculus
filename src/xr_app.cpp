@@ -1179,19 +1179,23 @@ bool VrApp::use_canned_phrase(int row, double now_s) {
     }
     // Phrase rows only: the Close row is not a phrase,
     // and a row outside the table is a caller bug, not a
-    // click — the panel closes through the manager.
-    if (row < 0 || row >= canned_phrase_count()) {
+    // click — the panel closes through the manager. The
+    // row kind is the panel's own contract, so the app
+    // never reimplements the row geometry: fixed rows
+    // 0..7, then the custom rows in store order.
+    if (phrases_->row_kind(row) != CannedPhraseRowKind::kPhrase) {
         last_error_ = "VrApp: invalid canned phrase row";
         return false;
     }
     // The row's centre, top to bottom: row 0 spans v
-    // (8/9, 1], row 7 spans v [0, 1/9). The centre sits
-    // half a row from every boundary, so the panel's
-    // row_at convention lands on this row whatever the
-    // binary rounding — the app never reimplements the
-    // row geometry, it clicks the row's middle.
+    // (1 - 1/count, 1], the last phrase row spans v [0,
+    // 1/count). The centre sits half a row from every
+    // boundary, so the panel's row_at convention lands on
+    // this row whatever the binary rounding — the app never
+    // reimplements the row geometry, it clicks the row's
+    // middle.
     const double v = 1.0 - (static_cast<double>(row) + 0.5) /
-                               static_cast<double>(kCannedPhraseRowCount);
+                               static_cast<double>(phrases_->row_count());
     if (!phrases_->handle_click(0.5, v, now_s)) {
         last_error_ = phrases_->last_error();
         return false;
@@ -1225,6 +1229,90 @@ bool VrApp::set_canned_phrase_target(PhraseTarget target) {
     changed.kind = VrAppEventKind::kCannedPhraseTargetChanged;
     changed.target = phrases_->target();
     events_.push_back(changed);
+    return true;
+}
+
+bool VrApp::add_custom_phrase(const std::string& text) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (phrases_ == nullptr) {
+        last_error_ = "VrApp: no canned phrases panel wired";
+        return false;
+    }
+    if (!phrases_->add_custom_phrase(text)) {
+        last_error_ = phrases_->last_error();
+        return false;
+    }
+    // The panel's add emits nothing itself, so the app
+    // emits the change — the phrase and the new phrase's
+    // custom index (the last row of the custom list).
+    VrAppEvent added;
+    added.kind = VrAppEventKind::kCustomPhraseAdded;
+    added.text = text;
+    added.count = static_cast<std::size_t>(phrases_->custom_phrase_count() - 1);
+    events_.push_back(added);
+    return true;
+}
+
+bool VrApp::rename_custom_phrase(int index, const std::string& text) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (phrases_ == nullptr) {
+        last_error_ = "VrApp: no canned phrases panel wired";
+        return false;
+    }
+    // A rename to the text already held is a no-op success
+    // with no event, the way a scope set that changes
+    // nothing is — the panel reports the no-op through the
+    // store, so check it before the call. The index must
+    // be in range first: phrase_at() returns "" for a bad
+    // index, and an empty new text must refuse, not no-op.
+    if (phrases_->custom_store() != nullptr && index >= 0 &&
+        index < phrases_->custom_phrase_count() &&
+        phrases_->custom_store()->phrase_at(index) == text) {
+        return true;
+    }
+    if (!phrases_->rename_custom_phrase(index, text)) {
+        last_error_ = phrases_->last_error();
+        return false;
+    }
+    VrAppEvent renamed;
+    renamed.kind = VrAppEventKind::kCustomPhraseRenamed;
+    renamed.text = text;
+    renamed.count = static_cast<std::size_t>(index);
+    events_.push_back(renamed);
+    return true;
+}
+
+bool VrApp::remove_custom_phrase(int index) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (phrases_ == nullptr) {
+        last_error_ = "VrApp: no canned phrases panel wired";
+        return false;
+    }
+    // The removed phrase is gone after the call, so read
+    // it first — the event carries what left the list.
+    const std::string removed =
+        phrases_->phrase_at_row(canned_phrase_count() + index);
+    if (!phrases_->remove_custom_phrase(index)) {
+        last_error_ = phrases_->last_error();
+        return false;
+    }
+    VrAppEvent removed_event;
+    removed_event.kind = VrAppEventKind::kCustomPhraseRemoved;
+    removed_event.text = removed;
+    removed_event.count = static_cast<std::size_t>(index);
+    events_.push_back(removed_event);
     return true;
 }
 
@@ -1389,6 +1477,12 @@ const char* VrApp::event_name(VrAppEventKind kind) {
             return "mute-panel-unmuted";
         case VrAppEventKind::kMutePanelUnmutedAll:
             return "mute-panel-unmuted-all";
+        case VrAppEventKind::kCustomPhraseAdded:
+            return "custom-phrase-added";
+        case VrAppEventKind::kCustomPhraseRenamed:
+            return "custom-phrase-renamed";
+        case VrAppEventKind::kCustomPhraseRemoved:
+            return "custom-phrase-removed";
     }
     return "unknown";
 }

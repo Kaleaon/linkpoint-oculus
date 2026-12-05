@@ -78,11 +78,13 @@ details, mute, scope, and gesture picker panels.
 - Sending a phrase to the grid — that waits on the `lp_*`
   chat surface in linkpoint-base (follow-up, not a
   blocker); the shell invents no chat protocol.
-- Editable or user-defined phrases — the table is fixed
-  in M10.3; a custom-phrase follow-up could reuse the
-  M6.2 store pattern for persistence.
 - The Filament leg drawing the panel — Windows-gated.
   Where the panel floats is Joe's call.
+
+Custom phrases landed as M16.3 (Dec 5, 2026): the wearer's
+own phrases live in a `CustomPhrasesStore` on the M6.2
+pattern and merge with the fixed eight on this panel — see
+docs/M16-CUSTOM-PHRASES.md.
 
 ## Verification
 

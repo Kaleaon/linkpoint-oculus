@@ -5,8 +5,12 @@
 // without typing on the M6 keyboard — the follow-up the
 // M9 communication queue left open. Eight fixed phrases
 // ("Hello!", "Follow me", "Thank you", "BRB", "LOL", "Yes",
-// "No", "Goodbye!") as rows, then a Close row. Clicking a
-// phrase row does one of two things, chosen by the target:
+// "No", "Goodbye!") as rows, then a Close row. Since M16.3
+// the wearer's own phrases join them: a CustomPhrasesStore
+// (xr_custom_phrases.h) holds up to eight custom phrases,
+// merged after the fixed eight in store order, then Close —
+// so the panel grows from nine rows to at most seventeen.
+// Clicking a phrase row does one of two things, chosen by the target:
 //   * kDraft (the default) — the phrase drops into the M6
 //     keyboard draft (VrKeyboard::insert_text), with a
 //     single space separating it from whatever the wearer
@@ -39,6 +43,7 @@
 #include <vector>
 
 #include "linkpoint_oculus/xr_chat.h"
+#include "linkpoint_oculus/xr_custom_phrases.h"
 #include "linkpoint_oculus/xr_keyboard.h"
 #include "linkpoint_oculus/xr_ui.h"
 
@@ -66,8 +71,10 @@ enum class PhraseTarget : int {
 const char* phrase_target_name(PhraseTarget target);
 
 // --- Row kinds --------------------------------------------------------
-// kPhrase: rows 0..7, one per phrase in table order.
-// kClose: row 8, hides the panel. kInvalid: no row there.
+// kPhrase: rows 0..phrase_row_count()-1, one per phrase —
+// the eight fixed phrases first, then the custom phrases
+// in store order. kClose: the last row, hides the panel.
+// kInvalid: no row there.
 enum class CannedPhraseRowKind : int {
     kPhrase = 0,
     kClose = 1,
@@ -92,8 +99,8 @@ struct CannedPhraseEvent {
 };
 
 // --- Panel geometry ---------------------------------------------------
-// Eight phrase rows + Close. One row is 0.1 m high; the
-// panel is 0.9 m wide.
+// Eight phrase rows + Close, before any custom phrases.
+// One row is 0.1 m high; the panel is 0.9 m wide.
 inline constexpr int kCannedPhraseRowCount = 9;
 inline constexpr double kCannedPhraseRowHeightM = 0.1;
 inline constexpr double kCannedPhraseWidthM = 0.9;
@@ -109,23 +116,28 @@ UiPanel default_canned_phrases_panel(int panel_id = 0);
 // Owns the panel geometry, the visibility flag, and the
 // target; the keyboard and the log are the app's, held as
 // non-owning pointers, and the identity (agent id / display
-// name) is the wearer's, for the direct-send post. events()
-// returns this click's events after handle_click() /
-// handle_ui_event(); a refused click leaves the draft and
-// the log alone and sets last_error. The panel is valid
-// only when built on a valid UiPanel and at least one usable
-// destination: a keyboard, or a log with a valid identity
-// (non-empty, <= 128 chars each, the chat log's rule). An
-// invalid panel refuses every click.
+// name) is the wearer's, for the direct-send post. The
+// custom-phrase store is the app's too, held as a non-owning
+// pointer (null when no custom phrases are wired — the panel
+// is then just the fixed eight + Close, exactly as M10.3
+// built it). events() returns this click's events after
+// handle_click() / handle_ui_event(); a refused click leaves
+// the draft and the log alone and sets last_error. The panel
+// is valid only when built on a valid UiPanel and at least
+// one usable destination: a keyboard, or a log with a valid
+// identity (non-empty, <= 128 chars each, the chat log's
+// rule). An invalid panel refuses every click.
 class CannedPhrasesPanel {
 public:
     CannedPhrasesPanel(VrKeyboard* keyboard, ChatLog* log,
                        const std::string& agent_id,
                        const std::string& display_name,
-                       const UiPanel& panel);
+                       const UiPanel& panel,
+                       CustomPhrasesStore* custom_store = nullptr);
     CannedPhrasesPanel(VrKeyboard* keyboard, ChatLog* log,
                        const std::string& agent_id,
-                       const std::string& display_name);
+                       const std::string& display_name,
+                       CustomPhrasesStore* custom_store = nullptr);
     explicit CannedPhrasesPanel(VrKeyboard* keyboard);
 
     // True when the panel was built on a valid panel and at
@@ -133,17 +145,34 @@ public:
     // every click.
     bool is_valid() const { return valid_; }
 
-    // The row count: eight phrases + Close (9). 0 when the
-    // panel is invalid.
+    // The custom phrases wired to this panel (0 when no
+    // store is wired).
+    int custom_phrase_count() const {
+        return custom_store_ != nullptr ? custom_store_->count() : 0;
+    }
+    // The phrase rows: eight fixed + the custom phrases.
+    int phrase_row_count() const {
+        return valid_ ? canned_phrase_count() + custom_phrase_count()
+                      : 0;
+    }
+
+    // The row count: phrase rows + Close (9 with no custom
+    // phrases, up to 17). 0 when the panel is invalid.
     int row_count() const;
 
-    // The kind of a row: kPhrase for rows 0..7, kClose for
-    // row 8, kInvalid out of range.
+    // The kind of a row: kPhrase for a phrase row, kClose
+    // for the last row, kInvalid out of range.
     CannedPhraseRowKind row_kind(int row) const;
 
     // The phrase of a phrase row (the table entry for rows
     // 0..7), "" for any other row. Never fails.
     static std::string phrase_for_row(int row);
+
+    // The phrase of a phrase row in the merged view: the
+    // fixed table for rows 0..7, the store's phrases in
+    // order after them, "" for the Close row or any other
+    // row. Never fails.
+    std::string phrase_at_row(int row) const;
 
     // The row a v coordinate lands in, 0..row_count()-1 top
     // to bottom, or -1 for a non-finite v or one outside
@@ -155,8 +184,16 @@ public:
     int row_at(double v) const;
 
     // The label for a row, "" for an out-of-range row. The
-    // phrase itself for a phrase row; "Close" for row 8.
+    // phrase itself for a phrase row; "Close" for the last row.
     std::string row_label(int row) const;
+
+    // Recompute the panel height from the live row count
+    // (the M7.5 teleport panel's refresh): the height is
+    // row_count() rows of 0.1 m, so adding or removing a
+    // custom phrase grows or shrinks the panel. Called by
+    // the constructor when a store is wired, and by a
+    // successful add / remove below.
+    void refresh();
 
     // The target a phrase click goes to: the keyboard draft,
     // or straight to the chat log as a local echo.
@@ -166,6 +203,31 @@ public:
     // Switching never moves text: a half-typed draft stays
     // in the keyboard, a sent phrase stays in the log.
     bool set_target(PhraseTarget target);
+
+    // Add a custom phrase through the wired store (M16.3):
+    // a direct action, not a row click — it works whether
+    // or not the panel is visible, the way the M15.4 unmutes
+    // do. Refuses with no store wired, or when the store
+    // refuses (empty, too long, a newline, a duplicate, or
+    // the list full) — and additionally when the phrase is
+    // already one of the fixed eight, so the merged panel
+    // never shows the same reply twice. On success the
+    // panel grows by one row (refresh) and the phrase is
+    // persisted write-through by the store.
+    bool add_custom_phrase(const std::string& text);
+    // Rename a custom phrase by its custom index
+    // (0..custom_phrase_count()-1). A direct action, not a
+    // row click. Refuses with no store wired, a bad index,
+    // or a new text the add would refuse (including a
+    // phrase already in the fixed eight). A rename never
+    // changes the row count, so no refresh runs.
+    bool rename_custom_phrase(int index, const std::string& text);
+    // Remove a custom phrase by its custom index. A direct
+    // action, not a row click. Refuses with no store wired
+    // or a bad index. On success the panel shrinks by one
+    // row (refresh) and the removal is persisted
+    // write-through by the store.
+    bool remove_custom_phrase(int index);
 
     // Apply the click at (u, v) at now_s: u is ignored (the
     // whole row is the button), v picks the row, now_s is
@@ -195,13 +257,16 @@ public:
     bool visible() const { return visible_; }
 
     // One line for the mirror window: "Canned phrases: 8
-    // phrases (to draft)" / "(direct send)", or "canned
-    // phrases panel: invalid" when the panel is invalid.
+    // phrases (to draft)" / "(direct send)", or "Canned
+    // phrases: 8 phrases + 2 custom (to draft)" when custom
+    // phrases are wired, or "canned phrases panel: invalid"
+    // when the panel is invalid.
     std::string summary_line() const;
 
     const UiPanel& panel() const { return panel_; }
     VrKeyboard* keyboard() const { return keyboard_; }
     ChatLog* log() const { return log_; }
+    CustomPhrasesStore* custom_store() const { return custom_store_; }
     const std::vector<CannedPhraseEvent>& events() const { return events_; }
     const std::string& last_error() const { return last_error_; }
 
@@ -216,6 +281,7 @@ private:
 
     VrKeyboard* keyboard_ = nullptr;
     ChatLog* log_ = nullptr;
+    CustomPhrasesStore* custom_store_ = nullptr;
     std::string agent_id_;
     std::string display_name_;
     UiPanel panel_{};

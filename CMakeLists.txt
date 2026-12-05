@@ -82,6 +82,7 @@ add_library(lpoculus_core STATIC
     src/xr_mic.cpp
     src/xr_mic_store.cpp
     src/xr_canned_phrases.cpp
+    src/xr_custom_phrases.cpp
     src/xr_help_panel.cpp
     src/xr_chat_filter.cpp
     src/xr_session_summary.cpp

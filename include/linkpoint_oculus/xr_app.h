@@ -280,6 +280,25 @@
 //     draft is cleared by the keyboard disarm. Sending a
 //     phrase to the grid still waits on the lp_* chat
 //     surface.
+//   * add_custom_phrase() / rename_custom_phrase() /
+//     remove_custom_phrase() — the app owns the M16.3
+//     custom phrases: add, rename, and remove the wearer's
+//     own phrases as app calls through the panel's store,
+//     so the mirror window's phrase editor never drives
+//     the store by hand. The panel's add / rename / remove
+//     emit nothing themselves, so the app emits its own
+//     kCustomPhraseAdded / kCustomPhraseRenamed /
+//     kCustomPhraseRemoved, carrying the phrase and the
+//     custom index. The calls do NOT require a session
+//     running — the phrase list is a preference that
+//     survives logout, the way the name-tag options do —
+//     and they are not clock calls: the store keeps no
+//     time, so they take no now_s and never move the app's
+//     clock floor. A stop never touches the store: the
+//     phrases survive logout the way the mic's mute does,
+//     and the next session starts on the same list. A
+//     panel with no store wired refuses all three, the
+//     way an unwired panel refuses the use calls.
 //   * unmute_avatar() / unmute_all() — the app owns the
 //     M9.3 mute panel (M15.4): unmute one avatar by id,
 //     or unmute the whole set, as app calls, so the mirror
@@ -624,6 +643,15 @@ namespace lpoculus {
 // avatar id and the name shown on the row, in the
 // agent_id / name fields, for one unmute; the count of
 // avatars unmuted, in the count field, for unmute-all.
+// kCustomPhraseAdded / kCustomPhraseRenamed /
+// kCustomPhraseRemoved are the app's own events for a
+// custom phrase change (M16.3): the panel's add / rename /
+// remove emit nothing themselves, so the app emits the
+// change — the phrase in the text field (for a rename, the
+// new phrase; for a remove, the removed phrase) and the
+// custom index in the count field (for an add, the new
+// phrase's index) — the way it emits the scope change the
+// selector never reports (M14.5).
 enum class VrAppEventKind : int {
     kSessionStarted = 0,
     kSessionStopped = 1,
@@ -652,14 +680,18 @@ enum class VrAppEventKind : int {
     kCannedPhraseTargetChanged = 24,
     kMutePanelUnmuted = 25,
     kMutePanelUnmutedAll = 26,
+    kCustomPhraseAdded = 27,
+    kCustomPhraseRenamed = 28,
+    kCustomPhraseRemoved = 29,
 };
 
 struct VrAppEvent {
     VrAppEventKind kind = VrAppEventKind::kSessionStarted;
     double idle_s = 0.0;
     // The toast text for kToastPosted (the truncated
-    // "Name: message" label the notifier posted); empty
-    // for every other kind.
+    // "Name: message" label the notifier posted); the phrase
+    // for kCannedPhraseInserted / kCannedPhraseSent and for
+    // the custom-phrase events; empty for every other kind.
     std::string text;
     // The scope after the change, for kChatScopeChanged /
     // kChatScopeTargetChanged; kNearby for every other kind.
@@ -699,10 +731,14 @@ struct VrAppEvent {
     double value = 0.0;
     // The phrase target after the change, for
     // kCannedPhraseTargetChanged; kDraft for every other
-    // kind.
+    // kind. (The text field carries the phrase for
+    // kCannedPhraseInserted / kCannedPhraseSent and for
+    // the custom-phrase events; see the enum comment.)
     PhraseTarget target = PhraseTarget::kDraft;
     // The count of avatars unmuted, for
-    // kMutePanelUnmutedAll; 0 for every other kind.
+    // kMutePanelUnmutedAll; the custom phrase index, for
+    // kCustomPhraseAdded / kCustomPhraseRenamed /
+    // kCustomPhraseRemoved; 0 for every other kind.
     std::size_t count = 0;
 };
 
@@ -1531,30 +1567,80 @@ public:
                                NameTagState* out) const;
 
     // Use a canned phrase (M15.3): apply the phrase at
-    // `row` (0..7) the way a click on that row would — the
-    // phrase drops into the M6 keyboard draft, or posts
-    // straight to the M4 chat log as a local echo,
+    // `row` (0..phrase_row_count()-1 — the eight fixed
+    // phrases, then the custom phrases in store order
+    // when a store is wired) the way a click on that row
+    // would — the phrase drops into the M6 keyboard draft,
+    // or posts straight to the M4 chat log as a local echo,
     // whichever target the panel holds — so the mirror
     // window's quick replies and any Touch shortcut use a
     // phrase without driving the panel by hand. The
     // panel's own events are forwarded as the app's
     // (kCannedPhraseInserted / kCannedPhraseSent,
     // carrying the phrase and the time it happened at).
-    // The Close row (8) is not a phrase: it refuses here
-    // (the panel closes through the panel manager, not
-    // through a phrase call), the same way a row outside
-    // the table refuses. Refuses on an invalid app, with
-    // no canned phrases panel wired, with no session
-    // running, or when the panel refuses (a hidden panel,
-    // a target with no destination, a phrase the keyboard
-    // refuses past the draft cap, or a post the log
-    // refuses) — the draft and the log untouched,
+    // The Close row (the last row) is not a phrase: it
+    // refuses here (the panel closes through the panel
+    // manager, not through a phrase call), the same way a
+    // row outside the table refuses. Refuses on an invalid
+    // app, with no canned phrases panel wired, with no
+    // session running, or when the panel refuses (a hidden
+    // panel, a target with no destination, a phrase the
+    // keyboard refuses past the draft cap, or a post the
+    // log refuses) — the draft and the log untouched,
     // last_error from the panel. Requires a session: a
     // phrase is the wearer speaking in-world. A clock
     // call: it takes a now_s, refuses a non-finite or
     // backwards clock, and moves the app's clock floor on
     // success, the way play_gesture does.
     bool use_canned_phrase(int row, double now_s);
+    // Add a custom phrase as an app call (M16.3): through
+    // the panel's store, so the phrase is persisted
+    // write-through and the panel grows by one row. The app
+    // emits one kCustomPhraseAdded carrying the phrase and
+    // the new phrase's custom index. Refuses on an invalid
+    // app, with no canned phrases panel wired, with no
+    // store wired to the panel, or when the panel refuses
+    // (empty, too long, a newline, a duplicate of a fixed
+    // or a custom phrase, or the list full) — the list
+    // untouched, last_error from the panel. Does NOT
+    // require a session running: the phrase list is a
+    // preference that survives logout, the way the
+    // name-tag options do. Not a clock call: it never
+    // moves the app's clock floor.
+    bool add_custom_phrase(const std::string& text);
+    // Rename a custom phrase by its custom index
+    // (0..custom_phrase_count()-1) as an app call
+    // (M16.3): through the panel's store, persisted
+    // write-through. The app emits one
+    // kCustomPhraseRenamed carrying the new phrase and
+    // the index. Refuses on an invalid app, with no panel
+    // or store wired, a bad index, or a new text the add
+    // would refuse — the list untouched, last_error from
+    // the panel. Renaming to the text already held is a
+    // no-op success with no event, the way a scope set
+    // that changes nothing is. Does NOT require a session
+    // running, and is not a clock call.
+    bool rename_custom_phrase(int index, const std::string& text);
+    // Remove a custom phrase by its custom index as an app
+    // call (M16.3): through the panel's store, persisted
+    // write-through, and the panel shrinks by one row. The
+    // app emits one kCustomPhraseRemoved carrying the
+    // removed phrase and the index. Refuses on an invalid
+    // app, with no panel or store wired, or a bad index —
+    // the list untouched, last_error from the panel. Does
+    // NOT require a session running, and is not a clock
+    // call.
+    bool remove_custom_phrase(int index);
+    // The custom phrases the wired panel holds (M16.3):
+    // the store's list, or empty when no panel is wired
+    // or the panel has no store. A read-only call: it
+    // never requires a session running.
+    std::vector<std::string> custom_phrases() const {
+        if (phrases_ == nullptr || phrases_->custom_store() == nullptr) {
+            return {};
+        }
+        return phrases_->custom_store()->phrases();
+    }
     // Switch the phrase target (M15.3): the draft or the
     // direct send, as an app call — the target the next
     // use_canned_phrase goes to. The app emits one

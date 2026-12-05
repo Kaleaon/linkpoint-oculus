@@ -52,19 +52,20 @@ waits on linkpoint-base.
   See docs/M16-NAMETAG-PANEL.md. Harness 8649 checks, 0
   failures (30 new). The Filament leg drawing the tags
   stays Windows-gated.
-- [ ] **M16.3 custom canned phrases**: the follow-up
-  the M10.3 doc left open — the phrase table is fixed
-  in M10.3; a custom-phrase store (the M6.2 pattern
-  for persistence) holds the wearer's own phrases,
-  which the M10.3 panel merges with the fixed eight —
-  added, renamed, and removed as app calls through the
-  panel, persisted write-through, so a wearer's quick
-  replies survive a relaunch the way the mic's mute
-  does after M16.1. Sending a phrase to the grid still
-  waits on the `lp_*` chat surface. The Filament leg
-  drawing the panel stays Windows-gated; what the
-  edit UI looks like is Joe's call when work reaches
-  it.
+- [x] **M16.3 custom canned phrases** (Dec 5, 2026):
+  the follow-up the M10.3 doc left open — the phrase
+  table is fixed in M10.3; a custom-phrase store (the
+  M6.2 pattern for persistence) holds the wearer's own
+  phrases, which the M10.3 panel merges with the fixed
+  eight — added, renamed, and removed as app calls
+  through the panel, persisted write-through, so a
+  wearer's quick replies survive a relaunch the way the
+  mic's mute does after M16.1. Sending a phrase to the
+  grid still waits on the `lp_*` chat surface. The
+  Filament leg drawing the panel stays Windows-gated;
+  what the edit UI looks like is Joe's call when work
+  reaches it. See docs/M16-CUSTOM-PHRASES.md. Harness
+  8804 checks, 0 failures (155 new).
 - [ ] **M16.4 toast queue expiry owned by the app**:
   `tick()` ticks the wired M12.4 notifier's toast queue
   once per frame, so an expired toast leaves the queue

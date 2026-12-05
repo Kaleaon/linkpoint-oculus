@@ -219,6 +219,7 @@
 #include "linkpoint_oculus/xr_mic.h"
 #include "linkpoint_oculus/xr_mic_store.h"
 #include "linkpoint_oculus/xr_canned_phrases.h"
+#include "linkpoint_oculus/xr_custom_phrases.h"
 #include "linkpoint_oculus/xr_help_panel.h"
 #include "linkpoint_oculus/xr_chat_filter.h"
 #include "linkpoint_oculus/xr_session_summary.h"
@@ -29580,6 +29581,521 @@ int main(int argc, char** argv) {
         }
         std::filesystem::remove(nametag_file);
         std::filesystem::remove_all(nametag_tmp);
+    }
+
+    // --- M16.3 custom canned phrases ------------------------------------
+    // The wearer's own quick replies: a CustomPhrasesStore
+    // (custom_phrases.txt on the M6.2 pattern) holds up to
+    // eight phrases, persisted write-through, and the M10.3
+    // panel merges them after the fixed eight — added,
+    // renamed, and removed as app calls through the panel —
+    // so a wearer's quick replies survive a relaunch the
+    // way the mic's mute does after M16.1.
+    {
+        const std::filesystem::path custom_tmp =
+            unique_harness_dir("lpoculus_customphrases_harness");
+        std::filesystem::remove_all(custom_tmp);
+        std::filesystem::create_directories(custom_tmp);
+        const std::string custom_file =
+            (custom_tmp / "custom_phrases.txt").string();
+        auto read_file = [](const std::string& path) {
+            std::ifstream in(path);
+            std::string content;
+            std::string line;
+            while (std::getline(in, line)) content += line + "\n";
+            return content;
+        };
+        auto write_file = [](const std::string& path,
+                             const std::string& content) {
+            std::ofstream out(path, std::ios::trunc);
+            out << content;
+        };
+
+        // The caps, and the default path.
+        check(kMaxCustomPhrases == 8, "customphrases: cap is 8");
+        check(kMaxCustomPhraseBytes == 128,
+              "customphrases: byte cap is 128");
+        check(CustomPhrasesStore::default_custom_phrases_path().find(
+                  "custom_phrases.txt") != std::string::npos,
+              "customphrases: default path named");
+
+        // The store alone: add / rename / remove, and the
+        // refusals that keep the list clean.
+        {
+            CustomPhrasesStore store;
+            check(store.count() == 0, "customphrases: fresh list empty");
+            check(store.file_path().empty(),
+                  "customphrases: in-memory has no path");
+            check(!store.save(),
+                  "customphrases: in-memory save refuses");
+            check(store.add_phrase("On my way"),
+                  "customphrases: add runs");
+            check(store.count() == 1 &&
+                      store.phrase_at(0) == "On my way",
+                  "customphrases: add lands");
+            check(store.phrase_at(1).empty(),
+                  "customphrases: phrase_at past the end empty");
+            check(store.phrase_at(-1).empty(),
+                  "customphrases: phrase_at -1 empty");
+            check(!store.add_phrase(""),
+                  "customphrases: empty phrase refused");
+            check(!store.add_phrase(std::string(129, 'x')),
+                  "customphrases: 129-byte phrase refused");
+            check(store.add_phrase(std::string(128, 'x')),
+                  "customphrases: 128-byte phrase fits");
+            check(!store.add_phrase("a\nb"),
+                  "customphrases: newline phrase refused");
+            check(!store.add_phrase("a\rb"),
+                  "customphrases: carriage-return phrase refused");
+            check(!store.add_phrase("On my way"),
+                  "customphrases: duplicate refused");
+            check(store.count() == 2,
+                  "customphrases: refusals leave the list");
+            check(store.rename_phrase(0, "See you soon"),
+                  "customphrases: rename runs");
+            check(store.phrase_at(0) == "See you soon",
+                  "customphrases: rename lands");
+            check(!store.rename_phrase(-1, "Nope"),
+                  "customphrases: rename -1 refused");
+            check(!store.rename_phrase(2, "Nope"),
+                  "customphrases: rename past the end refused");
+            check(!store.rename_phrase(0, ""),
+                  "customphrases: rename to empty refused");
+            check(!store.rename_phrase(0, std::string(128, 'x')),
+                  "customphrases: rename to duplicate refused");
+            check(store.rename_phrase(0, "See you soon"),
+                  "customphrases: rename to same text succeeds");
+            check(store.phrase_at(0) == "See you soon" &&
+                      store.count() == 2,
+                  "customphrases: no-op rename leaves the list");
+            check(!store.remove_phrase(-1),
+                  "customphrases: remove -1 refused");
+            check(!store.remove_phrase(2),
+                  "customphrases: remove past the end refused");
+            check(store.remove_phrase(0),
+                  "customphrases: remove runs");
+            check(store.count() == 1 &&
+                      store.phrase_at(0) == std::string(128, 'x'),
+                  "customphrases: remove shifts the list");
+        }
+
+        // The count cap: eight phrases, the ninth refused.
+        {
+            CustomPhrasesStore store;
+            for (int i = 0; i < 8; ++i) {
+                check(store.add_phrase("P" + std::to_string(i)),
+                      "customphrases: fill to eight");
+            }
+            check(store.count() == 8,
+                  "customphrases: eight stored");
+            check(!store.add_phrase("P8"),
+                  "customphrases: ninth phrase refused");
+            check(store.count() == 8,
+                  "customphrases: refused ninth leaves the list");
+            check(store.remove_phrase(7),
+                  "customphrases: room after a remove");
+            check(store.add_phrase("P8"),
+                  "customphrases: add fits after a remove");
+        }
+
+        // The file: exact lines, reload in order, and a
+        // missing file starting empty.
+        {
+            CustomPhrasesStore store(custom_file);
+            check(store.count() == 0,
+                  "customphrases: missing file starts empty");
+            check(store.add_phrase("On my way"),
+                  "customphrases: file add runs");
+            check(store.add_phrase("See you soon"),
+                  "customphrases: file second add runs");
+            check(read_file(custom_file) ==
+                      "phrase=On my way\nphrase=See you soon\n",
+                  "customphrases: file holds the phrases");
+            CustomPhrasesStore reloaded(custom_file);
+            check(reloaded.count() == 2 &&
+                      reloaded.phrase_at(0) == "On my way" &&
+                      reloaded.phrase_at(1) == "See you soon",
+                  "customphrases: reload reads the phrases");
+            const std::string before = read_file(custom_file);
+            check(reloaded.rename_phrase(0, "On my way"),
+                  "customphrases: no-op rename succeeds");
+            check(read_file(custom_file) == before,
+                  "customphrases: no-op rename leaves the file");
+            check(reloaded.remove_phrase(0),
+                  "customphrases: file remove runs");
+            check(read_file(custom_file) == "phrase=See you soon\n",
+                  "customphrases: file remove rewrites");
+        }
+
+        // Load robustness: malformed lines ignored, a
+        // duplicate ignored, an over-long phrase ignored,
+        // '=' inside a phrase loads whole, CRLF stripped,
+        // and a file past the cap loads only the first
+        // eight.
+        {
+            write_file(custom_file,
+                       "not a key value line\n"
+                       "phrase=\n"
+                       "phrase=First\n"
+                       "unknown=zzz\n"
+                       "phrase=Second\n"
+                       "phrase=First\n"
+                       "phrase=" +
+                           std::string(129, 'x') +
+                           "\n"
+                           "phrase=Third\n");
+            CustomPhrasesStore loaded(custom_file);
+            check(loaded.count() == 3 &&
+                      loaded.phrase_at(0) == "First" &&
+                      loaded.phrase_at(1) == "Second" &&
+                      loaded.phrase_at(2) == "Third",
+                  "customphrases: load keeps only the good lines");
+            write_file(custom_file, "phrase=Hi\r\nphrase=There\r\n");
+            CustomPhrasesStore crlf(custom_file);
+            check(crlf.count() == 2 && crlf.phrase_at(0) == "Hi" &&
+                      crlf.phrase_at(1) == "There",
+                  "customphrases: CRLF lines load clean");
+            write_file(custom_file, "phrase=a=b\n");
+            CustomPhrasesStore equals(custom_file);
+            check(equals.count() == 1 && equals.phrase_at(0) == "a=b",
+                  "customphrases: '=' inside a phrase loads whole");
+            std::string nine;
+            for (int i = 0; i < 9; ++i) {
+                nine += "phrase=Q" + std::to_string(i) + "\n";
+            }
+            write_file(custom_file, nine);
+            CustomPhrasesStore capped(custom_file);
+            check(capped.count() == 8 &&
+                      capped.phrase_at(7) == "Q7",
+                  "customphrases: file past the cap loads eight");
+        }
+
+        // The panel merge: the fixed eight, then the custom
+        // phrases in store order, then Close — the panel
+        // grows, and the custom rows click like fixed rows.
+        {
+            std::filesystem::remove(custom_file);
+            CustomPhrasesStore store(custom_file);
+            VrKeyboard kb;
+            ChatLog log;
+            CannedPhrasesPanel panel(&kb, &log, "me", "Me", &store);
+            check(panel.is_valid(),
+                  "customphrases: merged panel valid");
+            check(panel.custom_store() == &store,
+                  "customphrases: panel keeps the store");
+            check(panel.custom_phrase_count() == 0,
+                  "customphrases: merged panel starts with none");
+            check(panel.phrase_row_count() == 8,
+                  "customphrases: phrase rows start at eight");
+            check(panel.row_count() == 9,
+                  "customphrases: row count starts at nine");
+            check(panel.summary_line() ==
+                      "Canned phrases: 8 phrases (to draft)",
+                  "customphrases: summary without customs");
+            check(panel.add_custom_phrase("On my way"),
+                  "customphrases: panel add runs");
+            check(panel.add_custom_phrase("See you soon"),
+                  "customphrases: panel second add runs");
+            check(panel.custom_phrase_count() == 2,
+                  "customphrases: panel holds two customs");
+            check(panel.phrase_row_count() == 10,
+                  "customphrases: phrase rows grow to ten");
+            check(panel.row_count() == 11,
+                  "customphrases: row count grows to eleven");
+            check(panel.panel().height_m == 1.1,
+                  "customphrases: panel height grows to 1.1 m");
+            check(panel.row_kind(7) == CannedPhraseRowKind::kPhrase,
+                  "customphrases: row 7 still a phrase");
+            check(panel.row_kind(8) == CannedPhraseRowKind::kPhrase,
+                  "customphrases: row 8 is a custom phrase");
+            check(panel.row_kind(9) == CannedPhraseRowKind::kPhrase,
+                  "customphrases: row 9 is a custom phrase");
+            check(panel.row_kind(10) == CannedPhraseRowKind::kClose,
+                  "customphrases: row 10 is Close");
+            check(panel.row_kind(11) == CannedPhraseRowKind::kInvalid,
+                  "customphrases: row 11 invalid");
+            check(panel.row_label(8) == "On my way",
+                  "customphrases: custom row 8 label");
+            check(panel.row_label(9) == "See you soon",
+                  "customphrases: custom row 9 label");
+            check(panel.row_label(10) == "Close",
+                  "customphrases: Close row label moved");
+            check(panel.phrase_at_row(0) == "Hello!",
+                  "customphrases: phrase_at_row fixed row");
+            check(panel.phrase_at_row(8) == "On my way",
+                  "customphrases: phrase_at_row custom row");
+            check(panel.phrase_at_row(10).empty(),
+                  "customphrases: phrase_at_row Close empty");
+            check(panel.row_at(1.0) == 0,
+                  "customphrases: v 1.0 is row 0");
+            check(panel.row_at(0.0) == 10,
+                  "customphrases: v 0.0 is Close");
+            check(panel.row_at(0.5) == 5,
+                  "customphrases: v 0.5 is row 5");
+            check(panel.row_at(1.0 - 8.5 / 11.0) == 8,
+                  "customphrases: custom row 8 centre");
+            check(panel.row_at(1.0 - 8.0 / 11.0) == 8,
+                  "customphrases: boundary above row 8 is row 8");
+            check(panel.summary_line() ==
+                      "Canned phrases: 8 phrases + 2 custom (to draft)",
+                  "customphrases: summary with customs");
+            check(read_file(custom_file).find("phrase=On my way") !=
+                      std::string::npos,
+                  "customphrases: panel add reaches the file");
+
+            // A custom row clicks into the draft with the
+            // space separator, exactly like a fixed row.
+            check(panel.handle_click(0.5, 1.0 - 8.5 / 11.0, 100.0),
+                  "customphrases: custom click runs");
+            check(kb.text() == "On my way",
+                  "customphrases: custom phrase lands in the draft");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          CannedPhraseEventKind::kPhraseInserted &&
+                      panel.events()[0].text == "On my way",
+                  "customphrases: custom click emits inserted");
+            check(panel.handle_click(0.5, 1.0 - 9.5 / 11.0, 101.0),
+                  "customphrases: second custom click runs");
+            check(kb.text() == "On my way See you soon",
+                  "customphrases: customs join with a space");
+
+            // A custom row sends direct too, as a local
+            // echo with the wearer's identity.
+            check(panel.set_target(PhraseTarget::kSendDirect),
+                  "customphrases: target switch runs");
+            check(panel.handle_click(0.5, 1.0 - 8.5 / 11.0, 102.0),
+                  "customphrases: custom direct click runs");
+            check(log.count() == 1 &&
+                      log.messages()[0].text == "On my way" &&
+                      log.messages()[0].from_self &&
+                      log.unread_count() == 1,
+                  "customphrases: custom direct send is an echo");
+            check(panel.summary_line() ==
+                      "Canned phrases: 8 phrases + 2 custom "
+                      "(direct send)",
+                  "customphrases: summary follows the target");
+
+            // The Close row moved with the customs, and a
+            // panel add of a fixed phrase is refused.
+            check(panel.handle_click(0.5, 1.0 - 10.5 / 11.0, 103.0),
+                  "customphrases: moved Close click runs");
+            check(!panel.visible(),
+                  "customphrases: moved Close hides the panel");
+            panel.set_visible(true);
+            check(!panel.add_custom_phrase("Hello!"),
+                  "customphrases: fixed duplicate refused");
+            check(panel.custom_phrase_count() == 2,
+                  "customphrases: refused add leaves the list");
+
+            // Rename and remove through the panel: the rows
+            // shift, the panel shrinks, the file follows.
+            check(panel.rename_custom_phrase(0, "On my way!"),
+                  "customphrases: panel rename runs");
+            check(panel.row_label(8) == "On my way!",
+                  "customphrases: rename shows in the rows");
+            check(!panel.rename_custom_phrase(0, "LOL"),
+                  "customphrases: rename to a fixed phrase refused");
+            check(panel.row_label(8) == "On my way!",
+                  "customphrases: refused rename leaves the row");
+            check(panel.remove_custom_phrase(0),
+                  "customphrases: panel remove runs");
+            check(panel.custom_phrase_count() == 1,
+                  "customphrases: panel remove leaves one");
+            check(panel.row_count() == 10,
+                  "customphrases: row count shrinks to ten");
+            check(panel.panel().height_m == 1.0,
+                  "customphrases: panel height shrinks to 1.0 m");
+            check(panel.row_label(8) == "See you soon",
+                  "customphrases: rows shift after a remove");
+            check(!panel.remove_custom_phrase(1),
+                  "customphrases: panel remove past the end refused");
+            check(read_file(custom_file) == "phrase=See you soon\n",
+                  "customphrases: panel edits reach the file");
+        }
+
+        // No store wired: the panel is the fixed eight +
+        // Close, and the custom calls refuse.
+        {
+            VrKeyboard kb;
+            CannedPhrasesPanel panel(&kb);
+            check(panel.row_count() == 9,
+                  "customphrases: storeless panel has nine rows");
+            check(panel.custom_phrase_count() == 0,
+                  "customphrases: storeless panel has no customs");
+            check(panel.custom_store() == nullptr,
+                  "customphrases: storeless panel keeps null");
+            check(!panel.add_custom_phrase("On my way"),
+                  "customphrases: storeless add refused");
+            check(!panel.rename_custom_phrase(0, "Nope"),
+                  "customphrases: storeless rename refused");
+            check(!panel.remove_custom_phrase(0),
+                  "customphrases: storeless remove refused");
+            CannedPhrasesPanel invalid(nullptr, nullptr, "", "");
+            check(!invalid.is_valid(),
+                  "customphrases: invalid panel stays invalid");
+            check(!invalid.add_custom_phrase("On my way"),
+                  "customphrases: invalid panel add refused");
+        }
+
+        // The app calls: add / rename / remove through the
+        // panel, no session required, the events carrying
+        // the phrase and the custom index — and a use of a
+        // custom row, which does require a session.
+        {
+            auto custom_events_are = [](const VrApp& app,
+                                        std::vector<VrAppEvent> want) {
+                if (app.events().size() != want.size()) return false;
+                for (size_t i = 0; i < want.size(); ++i) {
+                    const VrAppEvent& got = app.events()[i];
+                    const VrAppEvent& exp = want[i];
+                    if (got.kind != exp.kind || got.text != exp.text ||
+                        got.count != exp.count) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            auto custom_added = [](const std::string& text,
+                                   std::size_t index) {
+                VrAppEvent e;
+                e.kind = VrAppEventKind::kCustomPhraseAdded;
+                e.text = text;
+                e.count = index;
+                return e;
+            };
+            auto custom_renamed = [](const std::string& text,
+                                     std::size_t index) {
+                VrAppEvent e;
+                e.kind = VrAppEventKind::kCustomPhraseRenamed;
+                e.text = text;
+                e.count = index;
+                return e;
+            };
+            auto custom_removed = [](const std::string& text,
+                                     std::size_t index) {
+                VrAppEvent e;
+                e.kind = VrAppEventKind::kCustomPhraseRemoved;
+                e.text = text;
+                e.count = index;
+                return e;
+            };
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kCustomPhraseAdded)) ==
+                      "custom-phrase-added",
+                  "customphrases: added event name");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kCustomPhraseRenamed)) ==
+                      "custom-phrase-renamed",
+                  "customphrases: renamed event name");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kCustomPhraseRemoved)) ==
+                      "custom-phrase-removed",
+                  "customphrases: removed event name");
+
+            std::filesystem::remove(custom_file);
+            CustomPhrasesStore store(custom_file);
+            VrKeyboard kb;
+            ChatLog log;
+            CannedPhrasesPanel panel(&kb, &log, "me", "Me", &store);
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, &panel);
+            check(app.is_valid(), "customphrases: wired app valid");
+            check(app.custom_phrases().empty(),
+                  "customphrases: app starts with no customs");
+
+            // Add / rename / remove before any session: the
+            // list is a preference, not in-world state.
+            check(app.add_custom_phrase("On my way"),
+                  "customphrases: app add runs");
+            check(custom_events_are(app, {custom_added("On my way", 0)}),
+                  "customphrases: app add emits added");
+            check(app.custom_phrases() ==
+                      std::vector<std::string>{"On my way"},
+                  "customphrases: app add shows in the reads");
+            check(panel.row_count() == 10,
+                  "customphrases: app add grows the panel");
+            check(app.canned_phrases_summary_line() ==
+                      "Canned phrases: 8 phrases + 1 custom (to draft)",
+                  "customphrases: app add shows in the summary");
+            check(!app.add_custom_phrase("Hello!"),
+                  "customphrases: app add of a fixed phrase refused");
+            check(!app.add_custom_phrase(""),
+                  "customphrases: app add of an empty phrase refused");
+            check(app.rename_custom_phrase(0, "On my way!"),
+                  "customphrases: app rename runs");
+            check(custom_events_are(
+                      app, {custom_renamed("On my way!", 0)}),
+                  "customphrases: app rename emits renamed");
+            check(app.rename_custom_phrase(0, "On my way!"),
+                  "customphrases: app rename to same text succeeds");
+            check(app.events().empty(),
+                  "customphrases: no-op rename emits nothing");
+            check(!app.rename_custom_phrase(1, "Nope"),
+                  "customphrases: app rename past the end refused");
+            check(app.add_custom_phrase("See you soon"),
+                  "customphrases: app second add runs");
+            check(app.remove_custom_phrase(0),
+                  "customphrases: app remove runs");
+            check(custom_events_are(
+                      app, {custom_removed("On my way!", 0)}),
+                  "customphrases: app remove emits removed");
+            check(app.custom_phrases() ==
+                      std::vector<std::string>{"See you soon"},
+                  "customphrases: app remove leaves the second");
+            check(!app.remove_custom_phrase(1),
+                  "customphrases: app remove past the end refused");
+
+            // A use of a custom row needs the session: row
+            // 8 is the custom phrase now, row 9 is Close.
+            check(app.start_session(100.0),
+                  "customphrases: session start runs");
+            check(app.add_custom_phrase("On my way"),
+                  "customphrases: app add in-session runs");
+            check(app.use_canned_phrase(8, 101.0),
+                  "customphrases: use of a custom row runs");
+            check(kb.text() == "See you soon",
+                  "customphrases: custom row 8 is See you soon");
+            check(app.use_canned_phrase(9, 102.0),
+                  "customphrases: use of the second custom runs");
+            check(kb.text() == "See you soon On my way",
+                  "customphrases: customs join in the draft");
+            check(!app.use_canned_phrase(10, 103.0),
+                  "customphrases: Close row refuses through the app");
+            check(!app.use_canned_phrase(11, 103.0),
+                  "customphrases: row past the end refuses");
+
+            // A stop never touches the list: the phrases
+            // survive logout, and the next session uses
+            // them again.
+            check(app.stop_session(104.0),
+                  "customphrases: stop runs");
+            check(app.custom_phrases() ==
+                      std::vector<std::string>{"See you soon",
+                                               "On my way"},
+                  "customphrases: phrases survive logout");
+            check(app.start_session(105.0),
+                  "customphrases: next session starts");
+            check(app.use_canned_phrase(8, 106.0),
+                  "customphrases: custom use works next session");
+
+            // No panel wired: the custom calls refuse.
+            VrApp unwired(&session, &idle);
+            check(!unwired.add_custom_phrase("On my way"),
+                  "customphrases: unwired app add refused");
+            check(!unwired.rename_custom_phrase(0, "Nope"),
+                  "customphrases: unwired app rename refused");
+            check(!unwired.remove_custom_phrase(0),
+                  "customphrases: unwired app remove refused");
+            check(unwired.custom_phrases().empty(),
+                  "customphrases: unwired app reads empty");
+        }
+        std::filesystem::remove(custom_file);
+        std::filesystem::remove_all(custom_tmp);
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

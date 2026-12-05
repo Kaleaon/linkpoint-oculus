@@ -427,9 +427,13 @@ still drives by hand. Full queue in docs/M16-APP.md.
   exactly like an app call — harness 8649 checks, 0
   failures (30 new) — see
   docs/M16-NAMETAG-PANEL.md).
-- [ ] M16.3 custom canned phrases (the M10.3
-  follow-up: the wearer's own phrases, persisted on
-  the M6.2 pattern, merged with the fixed eight).
+- [x] M16.3 custom canned phrases (Dec 5, 2026 — the
+  M10.3 follow-up: the wearer's own phrases in a
+  `CustomPhrasesStore` on the M6.2 pattern, merged with
+  the fixed eight on the M10.3 panel, added / renamed /
+  removed as app calls through the panel, persisted
+  write-through — harness 8804 checks, 0 failures
+  (155 new) — see docs/M16-CUSTOM-PHRASES.md).
 - [ ] M16.4 toast queue expiry owned by the app
   (`tick()` ticks the wired notifier's queue once per
   frame).

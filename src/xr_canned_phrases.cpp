@@ -16,8 +16,6 @@ const char* kPhrases[] = {
     "LOL",    "Yes",       "No",        "Goodbye!",
 };
 constexpr int kPhraseCount = 8;
-// Close is the last row, after the eight phrases.
-constexpr int kCloseRow = 8;
 }  // namespace
 
 int canned_phrase_count() { return kPhraseCount; }
@@ -86,9 +84,11 @@ bool CannedPhrasesPanel::valid_identity(const std::string& agent_id,
 CannedPhrasesPanel::CannedPhrasesPanel(VrKeyboard* keyboard, ChatLog* log,
                                        const std::string& agent_id,
                                        const std::string& display_name,
-                                       const UiPanel& panel)
+                                       const UiPanel& panel,
+                                       CustomPhrasesStore* custom_store)
     : keyboard_(keyboard),
       log_(log),
+      custom_store_(custom_store),
       agent_id_(agent_id),
       display_name_(display_name),
       panel_(panel) {
@@ -99,27 +99,32 @@ CannedPhrasesPanel::CannedPhrasesPanel(VrKeyboard* keyboard, ChatLog* log,
     valid_ = valid_ui_panel(panel_) &&
              (keyboard_ != nullptr ||
               (log_ != nullptr && valid_identity(agent_id_, display_name_)));
+    // A wired store grows the panel past the fixed nine
+    // rows, so the height is set from the live row count
+    // before the first click.
+    refresh();
 }
 
 CannedPhrasesPanel::CannedPhrasesPanel(VrKeyboard* keyboard, ChatLog* log,
                                        const std::string& agent_id,
-                                       const std::string& display_name)
+                                       const std::string& display_name,
+                                       CustomPhrasesStore* custom_store)
     : CannedPhrasesPanel(keyboard, log, agent_id, display_name,
-                         default_canned_phrases_panel()) {}
+                         default_canned_phrases_panel(), custom_store) {}
 
 CannedPhrasesPanel::CannedPhrasesPanel(VrKeyboard* keyboard)
     : CannedPhrasesPanel(keyboard, nullptr, "", "",
-                         default_canned_phrases_panel()) {}
+                         default_canned_phrases_panel(), nullptr) {}
 
 int CannedPhrasesPanel::row_count() const {
-    return valid_ ? kCannedPhraseRowCount : 0;
+    return valid_ ? phrase_row_count() + 1 : 0;
 }
 
 CannedPhraseRowKind CannedPhrasesPanel::row_kind(int row) const {
-    if (!valid_ || row < 0 || row >= kCannedPhraseRowCount) {
+    if (!valid_ || row < 0 || row >= row_count()) {
         return CannedPhraseRowKind::kInvalid;
     }
-    if (row < kPhraseCount) {
+    if (row < phrase_row_count()) {
         return CannedPhraseRowKind::kPhrase;
     }
     return CannedPhraseRowKind::kClose;
@@ -128,6 +133,14 @@ CannedPhraseRowKind CannedPhrasesPanel::row_kind(int row) const {
 std::string CannedPhrasesPanel::phrase_for_row(int row) {
     const char* text = canned_phrase_text(row);
     return text == nullptr ? "" : text;
+}
+
+std::string CannedPhrasesPanel::phrase_at_row(int row) const {
+    if (!valid_ || row < 0 || row >= phrase_row_count()) return "";
+    if (row < kPhraseCount) return phrase_for_row(row);
+    return custom_store_ != nullptr
+               ? custom_store_->phrase_at(row - kPhraseCount)
+               : "";
 }
 
 int CannedPhrasesPanel::row_at(double v) const {
@@ -141,21 +154,27 @@ int CannedPhrasesPanel::row_at(double v) const {
     // +1e-9 is load-bearing: 1.0 - 0.8 is 0.19999999999999996
     // in binary floating point, so (1.0 - v) * count lands
     // just under the integer on an exact decimal boundary.
-    int row = static_cast<int>((1.0 - v) * kCannedPhraseRowCount + 1e-9);
-    if (row >= kCannedPhraseRowCount) {
-        row = kCannedPhraseRowCount - 1;
+    int row = static_cast<int>((1.0 - v) * row_count() + 1e-9);
+    if (row >= row_count()) {
+        row = row_count() - 1;
     }
     return row;
 }
 
 std::string CannedPhrasesPanel::row_label(int row) const {
-    if (!valid_ || row < 0 || row >= kCannedPhraseRowCount) {
+    if (!valid_ || row < 0 || row >= row_count()) {
         return "";
     }
-    if (row == kCloseRow) {
+    if (row == phrase_row_count()) {
         return "Close";
     }
-    return phrase_for_row(row);
+    return phrase_at_row(row);
+}
+
+void CannedPhrasesPanel::refresh() {
+    if (!valid_) return;
+    panel_.height_m =
+        static_cast<double>(row_count()) * kCannedPhraseRowHeightM;
 }
 
 bool CannedPhrasesPanel::set_target(PhraseTarget target) {
@@ -165,6 +184,72 @@ bool CannedPhrasesPanel::set_target(PhraseTarget target) {
         return false;
     }
     target_ = target;
+    return true;
+}
+
+bool CannedPhrasesPanel::add_custom_phrase(const std::string& text) {
+    if (!valid_) {
+        last_error_ = "invalid canned phrases panel";
+        return false;
+    }
+    if (custom_store_ == nullptr) {
+        last_error_ = "no custom phrase store";
+        return false;
+    }
+    // The merged panel never shows the same reply twice:
+    // a phrase already in the fixed eight is refused here,
+    // the store refuses one already in the custom list.
+    for (int i = 0; i < kPhraseCount; ++i) {
+        if (text == canned_phrase_text(i)) {
+            last_error_ = "phrase is already a fixed quick reply";
+            return false;
+        }
+    }
+    if (!custom_store_->add_phrase(text)) {
+        last_error_ = custom_store_->last_error();
+        return false;
+    }
+    refresh();
+    return true;
+}
+
+bool CannedPhrasesPanel::rename_custom_phrase(int index,
+                                              const std::string& text) {
+    if (!valid_) {
+        last_error_ = "invalid canned phrases panel";
+        return false;
+    }
+    if (custom_store_ == nullptr) {
+        last_error_ = "no custom phrase store";
+        return false;
+    }
+    for (int i = 0; i < kPhraseCount; ++i) {
+        if (text == canned_phrase_text(i)) {
+            last_error_ = "phrase is already a fixed quick reply";
+            return false;
+        }
+    }
+    if (!custom_store_->rename_phrase(index, text)) {
+        last_error_ = custom_store_->last_error();
+        return false;
+    }
+    return true;
+}
+
+bool CannedPhrasesPanel::remove_custom_phrase(int index) {
+    if (!valid_) {
+        last_error_ = "invalid canned phrases panel";
+        return false;
+    }
+    if (custom_store_ == nullptr) {
+        last_error_ = "no custom phrase store";
+        return false;
+    }
+    if (!custom_store_->remove_phrase(index)) {
+        last_error_ = custom_store_->last_error();
+        return false;
+    }
+    refresh();
     return true;
 }
 
@@ -195,13 +280,13 @@ bool CannedPhrasesPanel::handle_click(double u, double v, double now_s) {
         last_error_ = "click is outside the panel";
         return false;
     }
-    if (row == kCloseRow) {
+    if (row == phrase_row_count()) {
         visible_ = false;
         events_.push_back(CannedPhraseEvent{
             CannedPhraseEventKind::kClosed, "", now_s});
         return true;
     }
-    const std::string phrase = phrase_for_row(row);
+    const std::string phrase = phrase_at_row(row);
     if (target_ == PhraseTarget::kDraft) {
         if (keyboard_ == nullptr) {
             last_error_ = "no keyboard for draft insert";
@@ -260,10 +345,17 @@ std::string CannedPhrasesPanel::summary_line() const {
     if (!valid_) {
         return "canned phrases panel: invalid";
     }
-    char buffer[64];
-    std::snprintf(buffer, sizeof(buffer),
-                  "Canned phrases: %d phrases (%s)", kPhraseCount,
-                  phrase_target_name(target_));
+    char buffer[80];
+    if (custom_phrase_count() == 0) {
+        std::snprintf(buffer, sizeof(buffer),
+                      "Canned phrases: %d phrases (%s)", kPhraseCount,
+                      phrase_target_name(target_));
+    } else {
+        std::snprintf(buffer, sizeof(buffer),
+                      "Canned phrases: %d phrases + %d custom (%s)",
+                      kPhraseCount, custom_phrase_count(),
+                      phrase_target_name(target_));
+    }
     return std::string(buffer);
 }
 
