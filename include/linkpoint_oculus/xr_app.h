@@ -46,16 +46,37 @@
 //     have advanced, so the login, idle, and voice lines
 //     are the frame's own; a block refusal keeps the last
 //     good block rather than blanking the mirror.
+//   * note_message / note_gesture / note_teleport — the
+//     app forwards the session's events to the wired
+//     SessionSummary (M13.1): one chat message (sent when
+//     from_self, received otherwise), one gesture played,
+//     one genuine new teleport (back / forward history
+//     navigation is never forwarded). The summary counts
+//     them because a live read would undercount — the M4
+//     log caps and prunes, the gesture player holds only
+//     the gesture playing now, the teleport history is a
+//     capped back-stack. A successful stop_session
+//     snapshots the summary's block while the clock is
+//     still running and keeps it as
+//     stopped_summary_block() — the post-logout block for
+//     the mirror window — then resets the counters, so
+//     the next session starts at 0; start_session resets
+//     them too and clears the stopped block.
 // The subsystems are the app's, held as non-owning
 // pointers: the play-time session and the idle tracker are
 // required (a null either one makes an invalid app — every
 // mutating call refuses), the resumer, the panel manager,
-// and the mirror status are optional (each unwired part is
-// simply skipped: no resumer means no retries and no
-// password to zero, no panel manager means no panel to
-// close, no status means no block). The app never owns a
-// subsystem and never outlives them — the caller keeps
-// them alive for the app's lifetime.
+// the mirror status, and the session summary are optional
+// (each unwired part is simply skipped: no resumer means
+// no retries and no password to zero, no panel manager
+// means no panel to close, no status means no block, no
+// summary means no counts and no post-logout block). A
+// wired summary must be built on the play-time session's
+// own clock — the app's time line is that clock's — so a
+// summary on any other clock (or on no clock) makes an
+// invalid app too. The app never owns a subsystem and never
+// outlives them — the caller keeps them alive for the app's
+// lifetime.
 // The clock is the codebase's double now_s (monotonic
 // caller clock, seconds): every mutating call refuses a
 // non-finite or negative time, a time earlier than the
@@ -95,6 +116,7 @@
 #include "linkpoint_oculus/xr_panel_manager.h"
 #include "linkpoint_oculus/xr_play_time_session.h"
 #include "linkpoint_oculus/xr_session_resume.h"
+#include "linkpoint_oculus/xr_session_summary.h"
 
 namespace lpoculus {
 
@@ -141,22 +163,29 @@ struct VrAppHooks {
 // Owns the in-world session lifecycle and the per-frame
 // heartbeat over the subsystems the caller hands it.
 // The play-time session and the idle tracker are
-// required; the resumer, the panel manager, and the
-// mirror status are optional (null means unwired).
+// required; the resumer, the panel manager, the mirror
+// status, and the session summary are optional (null
+// means unwired). A wired summary must be built on the
+// play-time session's own clock (see the file comment).
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
           SessionResumer* resumer = nullptr,
           PanelManager* panels = nullptr,
           MirrorStatus* status = nullptr,
-          const VrAppHooks& hooks = VrAppHooks())
+          const VrAppHooks& hooks = VrAppHooks(),
+          SessionSummary* summary = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
           panels_(panels),
           status_(status),
           hooks_(hooks),
-          valid_(play_time != nullptr && idle != nullptr) {}
+          summary_(summary),
+          valid_(play_time != nullptr && idle != nullptr &&
+                 (summary == nullptr ||
+                  (summary->is_valid() &&
+                   summary->clock() == play_time->clock()))) {}
 
     // True when the app was built on a live play-time
     // session and idle tracker. False apps refuse every
@@ -178,8 +207,10 @@ public:
     // last_error set, no event. An idle reset refusal (only
     // reachable when something outside the app drove the
     // idle clock) also refuses, before the play-time
-    // session starts. On success emits one
-    // kSessionStarted.
+    // session starts. On success resets the session
+    // summary's counters (M13.1 — a new session starts at
+    // 0) and clears the stopped summary block from the
+    // last session, and emits one kSessionStarted.
     bool start_session(double now_s);
 
     // Stop the running session at now_s, in the M7.4
@@ -191,10 +222,15 @@ public:
     // diagnostics flush (when the hook is wired — the
     // request runs on the background thread, never here).
     // A successful stop also clears the cached status
-    // block (M12.7). Refuses on an invalid app, a bad /
+    // block (M12.7) and snapshots the session summary's
+    // block (M13.1 — built while the clock is still
+    // running, so the time line reads the live elapsed)
+    // as the stopped summary block, then resets the
+    // summary's counters. Refuses on an invalid app, a bad /
     // backwards clock, or no session running — the
     // subsystems untouched, last_error set, no event, and
-    // no flush requested, and the cached block untouched.
+    // no flush requested, and the cached block and the
+    // stopped summary block untouched.
     // See the header comment for the one partial case (a
     // play-time refusal after the panel closed). On
     // success emits kSessionStopped, then
@@ -245,6 +281,58 @@ public:
     // after the session stops. A read-only call.
     double status_block_time_s() const { return cached_status_time_s_; }
 
+    // Forward one chat message to the session summary
+    // (M13.1): sent when from_self is true, received
+    // otherwise. Refuses on an invalid app, with no
+    // summary wired, or with no session running — the
+    // counters untouched, last_error set. A forward is
+    // not a clock call: it never moves the app's clock
+    // floor, and it emits no app event.
+    bool note_message(bool from_self);
+    // Forward one gesture played to the session summary.
+    // Refuses on an invalid app, with no summary wired,
+    // with no session running, or on an invalid kind —
+    // the counters untouched, last_error set. Not a clock
+    // call: it never moves the app's clock floor, and it
+    // emits no app event.
+    bool note_gesture(GestureKind kind);
+    // Forward one genuine new teleport to the session
+    // summary. Back / forward history navigation is not a
+    // new teleport — the app never calls this for it.
+    // Refuses on an invalid app, with no summary wired,
+    // or with no session running — the counters untouched,
+    // last_error set. Not a clock call: it never moves
+    // the app's clock floor, and it emits no app event.
+    bool note_teleport();
+
+    // The session summary block at now_s, read live from
+    // the wired summary — the five lines in order (see
+    // xr_session_summary.h), the time read live from the
+    // play-time clock. "" when no summary is wired or the
+    // block refuses the clock (last_error set from the
+    // summary's own error). A read-only call: it never
+    // moves the app's clock floor, and it never moves the
+    // stopped summary block.
+    std::string summary_block(double now_s) const;
+
+    // The block snapshotted at the last successful stop
+    // (M13.1) — what the mirror window prints at logout,
+    // so the post-logout block is the session that just
+    // ended, not a live read after the clock stopped.
+    // "" before any stop, while no summary is wired, or
+    // after the next session starts (start_session clears
+    // it). A read-only call.
+    const std::string& stopped_summary_block() const {
+        return stopped_summary_block_;
+    }
+
+    // The now_s the stopped block was snapshotted at, or
+    // -1 before any stop, while no summary is wired, or
+    // after the next session starts. A read-only call.
+    double summary_block_time_s() const {
+        return stopped_summary_time_s_;
+    }
+
     // The subsystems this app drives (non-owning; null
     // where unwired).
     PlayTimeSession* play_time() const { return play_time_; }
@@ -252,6 +340,7 @@ public:
     SessionResumer* resumer() const { return resumer_; }
     PanelManager* panels() const { return panels_; }
     MirrorStatus* status() const { return status_; }
+    SessionSummary* summary() const { return summary_; }
 
     // The latest session time any mutating call has seen;
     // the backwards-clock floor for the next call (-1
@@ -293,10 +382,13 @@ private:
     PanelManager* panels_ = nullptr;
     MirrorStatus* status_ = nullptr;
     VrAppHooks hooks_;
+    SessionSummary* summary_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;
     double cached_status_time_s_ = -1.0;
+    std::string stopped_summary_block_;
+    double stopped_summary_time_s_ = -1.0;
     std::vector<VrAppEvent> events_;
     mutable std::string last_error_;
 };

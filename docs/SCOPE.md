@@ -143,6 +143,33 @@ M11 is complete. M12 is the queue that finishes the wiring job: the VrApp object
   block is Windows-gated. **The M12 queue is now
   complete.**
 
+## In scope for M13 (the app owns the session)
+
+M12 is complete. M13 finishes the wiring job: the app
+owns the remaining session wiring — the pieces the app
+still does not drive and main.cpp (or the Win32 leg)
+still would have to join by hand. Full queue in
+docs/M13-APP.md.
+
+- [x] M13.1 session summary at logout (Dec 4, 2026):
+  `VrApp` owns the M10.6 session summary — it forwards
+  the session's events (chat messages, gestures played,
+  genuine new teleports) to the summary, and a
+  successful stop snapshots the summary's block while
+  the clock is still running and keeps it as the
+  post-logout block for the mirror window, then resets
+  the counters so the next session starts at 0 —
+  `include/linkpoint_oculus/xr_app.h` +
+  `src/xr_app.cpp`, harness 7112 checks, 0 failures (75 new)
+  — see docs/M13-SESSION-SUMMARY.md. Pure shell lifecycle on
+  subsystems that already exist. The Win32 leg printing
+  the stopped block at logout is Windows-gated.
+- [ ] M13.2 friends panel → avatar details open chain.
+- [ ] M13.3 panel registration owned by the app.
+- [ ] M13.4 VrApp startup: onboarding gate before first session.
+- [ ] M13.5 per-frame chat-toast polling.
+- [ ] M13.6 keyboard openings owned by the app.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

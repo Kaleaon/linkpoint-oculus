@@ -22659,6 +22659,260 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M13.1 session summary at logout --------------------------
+    // The app owns the M10.6 session summary: it forwards the
+    // session's events (chat messages, gestures played,
+    // genuine new teleports) to the summary, and a
+    // successful stop snapshots the summary's block while
+    // the clock is still running and keeps it as the
+    // post-logout block for the mirror window, then resets
+    // the counters — so the next session starts at 0 and
+    // the mirror never prints the old session's numbers
+    // as this one's. A live summary_block() read never
+    // moves the stopped block, and a refused stop leaves
+    // both the stopped block and the counters alone.
+    {
+        // A wired app: notes count only while a session
+        // runs, the stop snapshots the block and resets
+        // the counters, the next session starts clean.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), &summary);
+            check(app.is_valid(), "sessum: wired app valid");
+            check(app.summary() == &summary,
+                  "sessum: wired app holds the summary");
+            check(app.stopped_summary_block().empty(),
+                  "sessum: stopped block empty before start");
+            check(app.summary_block_time_s() == -1.0,
+                  "sessum: stopped time -1 before start");
+            // A live read before the session reads the
+            // zeroed summary and does not touch the
+            // stopped block.
+            check(app.summary_block(100.0).find(
+                      "Session summary") != std::string::npos,
+                  "sessum: live block names the session");
+            check(app.summary_block(100.0).find(
+                      "In-world: 0:00:00 (total 0:00:00)") !=
+                      std::string::npos,
+                  "sessum: live block reads zero time");
+            check(app.summary_block(100.0).find(
+                      "Messages: 0 sent, 0 received") !=
+                      std::string::npos,
+                  "sessum: live block reads zero messages");
+            check(app.summary_block(100.0).find(
+                      "Gestures played: 0") != std::string::npos,
+                  "sessum: live block reads zero gestures");
+            check(app.summary_block(100.0).find("Teleports: 0") !=
+                      std::string::npos,
+                  "sessum: live block reads zero teleports");
+            check(app.stopped_summary_block().empty(),
+                  "sessum: live read leaves stopped empty");
+            // Nothing counts before the session starts.
+            check(!app.note_message(false),
+                  "sessum: message refused before start");
+            check(!app.note_gesture(GestureKind::kWave),
+                  "sessum: gesture refused before start");
+            check(!app.note_teleport(),
+                  "sessum: teleport refused before start");
+            check(summary.messages_received() == 0 &&
+                      summary.gestures_played() == 0 &&
+                      summary.teleports() == 0,
+                  "sessum: refused notes leave counters at 0");
+            check(app.start_session(100.0), "sessum: start runs");
+            check(app.stopped_summary_block().empty(),
+                  "sessum: start leaves stopped empty");
+            check(app.summary_block_time_s() == -1.0,
+                  "sessum: start leaves stopped time -1");
+            check(app.note_message(false),
+                  "sessum: received message notes");
+            check(app.note_message(true),
+                  "sessum: sent message notes");
+            check(app.note_gesture(GestureKind::kWave),
+                  "sessum: gesture notes");
+            check(!app.note_gesture(GestureKind::kInvalid),
+                  "sessum: invalid gesture refused");
+            check(summary.gestures_played() == 1,
+                  "sessum: refused gesture leaves the count");
+            check(app.note_teleport(), "sessum: teleport notes");
+            check(summary.messages_sent() == 1 &&
+                      summary.messages_received() == 1 &&
+                      summary.gestures_played() == 1 &&
+                      summary.teleports() == 1,
+                  "sessum: counters read 1 each");
+            check(app.summary_block(200.0).find(
+                      "In-world: 0:01:40 (total 0:01:40)") !=
+                      std::string::npos,
+                  "sessum: live block reads 100 s in-world");
+            check(app.summary_block(200.0).find(
+                      "Messages: 1 sent, 1 received") !=
+                      std::string::npos,
+                  "sessum: live block reads 1 and 1 messages");
+            check(app.summary_block(200.0).find(
+                      "Gestures played: 1") != std::string::npos,
+                  "sessum: live block reads 1 gesture");
+            check(app.summary_block(200.0).find("Teleports: 1") !=
+                      std::string::npos,
+                  "sessum: live block reads 1 teleport");
+            check(app.stopped_summary_block().empty(),
+                  "sessum: live read leaves stopped empty mid-session");
+            check(app.tick(210.0, true), "sessum: tick runs");
+            check(app.stopped_summary_block().empty(),
+                  "sessum: tick leaves stopped empty");
+            check(app.note_message(false),
+                  "sessum: second received message notes");
+            const std::string live_before_stop =
+                app.summary_block(300.0);
+            check(live_before_stop.find(
+                      "In-world: 0:03:20 (total 0:03:20)") !=
+                      std::string::npos,
+                  "sessum: live block reads 200 s at stop time");
+            check(live_before_stop.find(
+                      "Messages: 1 sent, 2 received") !=
+                      std::string::npos,
+                  "sessum: live block reads 1 sent 2 received");
+            check(app.stop_session(300.0), "sessum: stop runs");
+            check(app.stopped_summary_block() == live_before_stop,
+                  "sessum: stop snapshots the live block");
+            check(app.summary_block_time_s() == 300.0,
+                  "sessum: stopped time is the stop time");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStopped,
+                  "sessum: stop emits only session-stopped");
+            // The counters reset at the stop, so the next
+            // session starts at 0 — while the snapshot
+            // keeps the finished session's numbers.
+            check(summary.messages_sent() == 0 &&
+                      summary.messages_received() == 0 &&
+                      summary.gestures_played() == 0 &&
+                      summary.teleports() == 0,
+                  "sessum: stop resets the counters");
+            check(app.summary_block(300.0).find(
+                      "In-world: 0:03:20 (total 0:03:20)") !=
+                      std::string::npos,
+                  "sessum: live block keeps the time after stop");
+            check(app.summary_block(300.0).find(
+                      "Messages: 0 sent, 0 received") !=
+                      std::string::npos,
+                  "sessum: live block reads zero counts after stop");
+            check(!app.note_message(false),
+                  "sessum: message refused after stop");
+            // A refused stop leaves the stopped block
+            // (and its time) alone.
+            check(!app.stop_session(400.0),
+                  "sessum: stop refused with no session");
+            check(app.stopped_summary_block() == live_before_stop,
+                  "sessum: refused stop leaves the stopped block");
+            check(app.summary_block_time_s() == 300.0,
+                  "sessum: refused stop leaves the stopped time");
+            // A second session starts clean and snapshots
+            // only its own numbers.
+            check(app.start_session(400.0),
+                  "sessum: second session starts");
+            check(app.stopped_summary_block().empty(),
+                  "sessum: second start clears the stopped block");
+            check(app.summary_block_time_s() == -1.0,
+                  "sessum: second start clears the stopped time");
+            check(app.note_message(true),
+                  "sessum: second session message notes");
+            check(app.stop_session(500.0),
+                  "sessum: second session stops");
+            check(app.stopped_summary_block().find(
+                      "In-world: 0:01:40 (total 0:05:00)") !=
+                      std::string::npos,
+                  "sessum: second block reads its own 100 s, total 300 s");
+            check(app.stopped_summary_block().find(
+                      "Messages: 1 sent, 0 received") !=
+                      std::string::npos,
+                  "sessum: second block reads only its own message");
+            check(app.stopped_summary_block().find(
+                      "Gestures played: 0") != std::string::npos,
+                  "sessum: second block reads zero gestures");
+            check(app.stopped_summary_block().find("Teleports: 0") !=
+                      std::string::npos,
+                  "sessum: second block reads zero teleports");
+            check(app.summary_block_time_s() == 500.0,
+                  "sessum: second stopped time is the stop time");
+        }
+
+        // An unwired app runs fine and never assembles a
+        // summary: notes refuse, both reads stay empty.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.is_valid(), "sessum: unwired app valid");
+            check(app.summary() == nullptr,
+                  "sessum: unwired app holds no summary");
+            check(!app.note_message(false),
+                  "sessum: unwired message refused");
+            check(!app.note_gesture(GestureKind::kWave),
+                  "sessum: unwired gesture refused");
+            check(!app.note_teleport(),
+                  "sessum: unwired teleport refused");
+            check(app.summary_block(150.0).empty(),
+                  "sessum: unwired live block empty");
+            check(app.start_session(100.0),
+                  "sessum: unwired start runs");
+            check(app.tick(101.0, true),
+                  "sessum: unwired tick runs");
+            check(!app.note_message(true),
+                  "sessum: unwired message refused in session");
+            check(app.stop_session(200.0),
+                  "sessum: unwired stop runs");
+            check(app.stopped_summary_block().empty(),
+                  "sessum: unwired stopped block empty");
+            check(app.summary_block_time_s() == -1.0,
+                  "sessum: unwired stopped time -1");
+        }
+
+        // A summary built on another clock mis-wires the
+        // app: the time line would read the wrong clock,
+        // so the app is invalid and refuses every
+        // mutating call.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionClock other_clock;
+            SessionSummary other_summary(&other_clock);
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), &other_summary);
+            check(!app.is_valid(),
+                  "sessum: other-clock summary invalidates the app");
+            check(!app.start_session(100.0),
+                  "sessum: mis-wired start refused");
+            check(!app.note_message(false),
+                  "sessum: mis-wired note refused");
+        }
+
+        // An invalid app (null play-time) with a summary
+        // refuses every mutating call, so no note can
+        // land from it.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app(nullptr, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), &summary);
+            check(!app.is_valid(), "sessum: null play-time invalid");
+            check(!app.start_session(100.0),
+                  "sessum: invalid start refused");
+            check(!app.note_message(false),
+                  "sessum: invalid note refused");
+            check(!app.note_gesture(GestureKind::kWave),
+                  "sessum: invalid gesture note refused");
+            check(!app.note_teleport(),
+                  "sessum: invalid teleport note refused");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

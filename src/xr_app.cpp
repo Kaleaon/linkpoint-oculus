@@ -35,7 +35,7 @@ void VrApp::forward_idle_events() {
 bool VrApp::start_session(double now_s) {
     events_.clear();
     if (!valid_) {
-        last_error_ = "VrApp: invalid app (null play-time or idle)";
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
         return false;
     }
     if (!valid_now(now_s)) return false;
@@ -56,6 +56,15 @@ bool VrApp::start_session(double now_s) {
         last_error_ = play_time_->last_error();
         return false;
     }
+    // M13.1: a new session starts at 0 — reset the
+    // summary counters and clear the stopped block from
+    // the last session, so the mirror window never prints
+    // the old session's numbers as this one's. The reset
+    // runs only after the play-time start succeeded, so a
+    // refused start leaves the counters alone.
+    if (summary_ != nullptr) (void)summary_->reset();
+    stopped_summary_block_.clear();
+    stopped_summary_time_s_ = -1.0;
     last_now_s_ = now_s;
     events_.push_back(VrAppEvent{VrAppEventKind::kSessionStarted, 0.0});
     return true;
@@ -64,7 +73,7 @@ bool VrApp::start_session(double now_s) {
 bool VrApp::stop_session(double now_s) {
     events_.clear();
     if (!valid_) {
-        last_error_ = "VrApp: invalid app (null play-time or idle)";
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
         return false;
     }
     if (!valid_now(now_s)) return false;
@@ -72,6 +81,13 @@ bool VrApp::stop_session(double now_s) {
         last_error_ = "VrApp: no session running";
         return false;
     }
+    // M13.1: snapshot the summary block while the clock
+    // is still running, so the time line reads the live
+    // elapsed. The snapshot is published only if the stop
+    // succeeds — a refused stop discards it, and the
+    // counters and the stopped block stay untouched.
+    const std::string summary_snapshot =
+        summary_ != nullptr ? summary_->block(now_s) : "";
     // M7.4 teardown order: close the open panel, stop the
     // play-time session, stop the resumer, request the
     // M1 diagnostics flush (M12.6). The panel close is
@@ -99,6 +115,13 @@ bool VrApp::stop_session(double now_s) {
     // in-session block after logout.
     cached_status_block_.clear();
     cached_status_time_s_ = -1.0;
+    // M13.1: publish the snapshot as the post-logout
+    // block and reset the counters, so the next session
+    // starts at 0. An unwired app publishes an empty
+    // block with time -1.
+    stopped_summary_block_ = summary_snapshot;
+    stopped_summary_time_s_ = summary_ != nullptr ? now_s : -1.0;
+    if (summary_ != nullptr) (void)summary_->reset();
     last_now_s_ = now_s;
     events_.push_back(VrAppEvent{VrAppEventKind::kSessionStopped, 0.0});
     if (flush_requested) {
@@ -111,7 +134,7 @@ bool VrApp::stop_session(double now_s) {
 bool VrApp::tick(double now_s, bool had_input) {
     events_.clear();
     if (!valid_) {
-        last_error_ = "VrApp: invalid app (null play-time or idle)";
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
         return false;
     }
     if (!valid_now(now_s)) return false;
@@ -159,6 +182,79 @@ std::string VrApp::status_block(double now_s) const {
     if (status_ == nullptr) return "";
     std::string block = status_->block(now_s);
     if (block.empty()) last_error_ = status_->last_error();
+    return block;
+}
+
+bool VrApp::note_message(bool from_self) {
+    if (!valid_) {
+        last_error_ =
+            "VrApp: invalid app (null play-time or idle, or mis-wired "
+            "summary)";
+        return false;
+    }
+    if (summary_ == nullptr) {
+        last_error_ = "VrApp: no session summary wired";
+        return false;
+    }
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    if (!summary_->note_message(from_self)) {
+        last_error_ = summary_->last_error();
+        return false;
+    }
+    return true;
+}
+
+bool VrApp::note_gesture(GestureKind kind) {
+    if (!valid_) {
+        last_error_ =
+            "VrApp: invalid app (null play-time or idle, or mis-wired "
+            "summary)";
+        return false;
+    }
+    if (summary_ == nullptr) {
+        last_error_ = "VrApp: no session summary wired";
+        return false;
+    }
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    if (!summary_->note_gesture(kind)) {
+        last_error_ = summary_->last_error();
+        return false;
+    }
+    return true;
+}
+
+bool VrApp::note_teleport() {
+    if (!valid_) {
+        last_error_ =
+            "VrApp: invalid app (null play-time or idle, or mis-wired "
+            "summary)";
+        return false;
+    }
+    if (summary_ == nullptr) {
+        last_error_ = "VrApp: no session summary wired";
+        return false;
+    }
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    if (!summary_->note_teleport()) {
+        last_error_ = summary_->last_error();
+        return false;
+    }
+    return true;
+}
+
+std::string VrApp::summary_block(double now_s) const {
+    if (summary_ == nullptr) return "";
+    std::string block = summary_->block(now_s);
+    if (block.empty()) last_error_ = summary_->last_error();
     return block;
 }
 
