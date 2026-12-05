@@ -246,7 +246,7 @@ still does not drive and main.cpp (or the Win32 leg)
 still would have to join by hand. Full queue in
 docs/M14-APP.md.
 
-- [ ] M14.1 chat-toast resync at session start
+- [x] M14.1 chat-toast resync at session start
   (Dec 5, 2026): `start_session` resyncs the wired
   M12.4 notifier, so the toast stream starts fresh at
   the log's current end — a log that already holds
