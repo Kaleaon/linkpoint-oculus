@@ -84,6 +84,17 @@
 //     when the app clock catches up. Local typing needs
 //     no prune: it is a query off the last keystroke, and
 //     the wearer going quiet reads idle on the next read.
+//     A tick also ticks the wired M12.4 notifier's toast
+//     queue (M16.4 — one tick() per successful tick, after
+//     the session check, so an expired toast leaves the
+//     queue on a frame instead of waiting for the frame
+//     loop to prune it by hand); a refused queue tick
+//     never fails a frame, the way a refused notifier poll
+//     never does — the queue keeps its toasts and the
+//     expiry surfaces when the app clock catches up. The
+//     queue's tick emits no events, so there is nothing
+//     to forward: an expiry is silent, the toast simply
+//     stops being visible.
 //   * status_block(now) — the mirror window's block, read
 //     live from the wired MirrorStatus (M7.3 + the M11.6
 //     voice line); "" when no status is wired. A live

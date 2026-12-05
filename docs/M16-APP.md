@@ -66,17 +66,19 @@ waits on linkpoint-base.
   what the edit UI looks like is Joe's call when work
   reaches it. See docs/M16-CUSTOM-PHRASES.md. Harness
   8804 checks, 0 failures (155 new).
-- [ ] **M16.4 toast queue expiry owned by the app**:
-  `tick()` ticks the wired M12.4 notifier's toast queue
-  once per frame, so an expired toast leaves the queue
-  on a frame instead of waiting for the frame loop to
-  remember to prune it by hand — the queue's own
-  `tick()` already prunes, and the notifier already
-  exposes the queue (`toasts()`); the app is the one
-  caller that ticks every frame already. A refused
-  queue tick never fails a frame, the way a refused
-  notifier poll never does. Pure shell lifecycle on a
-  subsystem that already exists.
+- [x] **M16.4 toast queue expiry owned by the app**
+  (Dec 5, 2026): `tick()` ticks the wired M12.4
+  notifier's toast queue once per frame, so an expired
+  toast leaves the queue on a frame instead of waiting
+  for the frame loop to remember to prune it by hand —
+  the queue's own `tick()` already prunes, and the
+  notifier already exposes the queue (`toasts()`); the
+  app is the one caller that ticks every frame already.
+  A refused queue tick never fails a frame, the way a
+  refused notifier poll never does. Pure shell
+  lifecycle on a subsystem that already exists. See
+  docs/M16-TOAST-EXPIRY.md. Harness 8840 checks, 0
+  failures (36 new).
 - [ ] **M16.5 chat log retention prune owned by the
   app**: `tick()` prunes the wired M12.4 notifier's
   chat log once per frame, so the M4 retention window

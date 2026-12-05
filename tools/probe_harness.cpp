@@ -24376,7 +24376,14 @@ int main(int argc, char** argv) {
                   "apprsy: restart clears the latch");
             check(app.tick(107.0, false),
                   "apprsy: restart tick runs");
-            check(toasts.count() == 3,
+            // M16.4: the restart tick also ticks the toast
+            // queue, so the "Alice: one" toast posted at
+            // 101 (lifetime 5 s, expired at 106) is gone
+            // — the restart tick holds the two survivors
+            // posted at 104, and posts nothing new.
+            check(toasts.count() == 2 &&
+                      toasts.visible()[0].text == "Bob: two" &&
+                      toasts.visible()[1].text == "Carol: three",
                   "apprsy: restart tick posts nothing new");
             check(app.events().empty(),
                   "apprsy: restart tick emits nothing");
@@ -30096,6 +30103,168 @@ int main(int argc, char** argv) {
         }
         std::filesystem::remove(custom_file);
         std::filesystem::remove_all(custom_tmp);
+    }
+
+    // --- M16.4 toast queue expiry owned by the app ----------------------
+    // tick() ticks the wired notifier's toast queue once per
+    // frame, so an expired toast leaves the queue on a frame
+    // instead of waiting for the frame loop to prune it by
+    // hand. A refused queue tick never fails a frame, the
+    // way a refused notifier poll never does — the queue
+    // keeps its toasts and the expiry surfaces when the
+    // app clock catches up.
+    {
+        auto post = [](ChatLog& log, const std::string& agent,
+                       const std::string& name, const std::string& text,
+                       double t, bool self = false) {
+            ChatMessage message;
+            message.agent_id = agent;
+            message.display_name = name;
+            message.text = text;
+            message.from_self = self;
+            return log.post(message, t);
+        };
+
+        // A toast posted by hand expires on a frame, at the
+        // exact boundary — and the expiry emits no app
+        // event: the toast simply stops being visible.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "apptoastexp: hand-post start runs");
+            check(toasts.post(ToastKind::kInfo, "Direct", 101.0),
+                  "apptoastexp: hand post runs");
+            check(toasts.count() == 1,
+                  "apptoastexp: hand post visible");
+            check(app.tick(102.0, false),
+                  "apptoastexp: tick before expiry runs");
+            check(toasts.count() == 1,
+                  "apptoastexp: toast lives before expiry");
+            check(app.tick(105.9, false),
+                  "apptoastexp: tick just before expiry runs");
+            check(toasts.count() == 1,
+                  "apptoastexp: toast lives just before expiry");
+            check(app.tick(105.9, false),
+                  "apptoastexp: second tick at the same time runs");
+            check(toasts.count() == 1,
+                  "apptoastexp: second tick at the same time drops "
+                  "nothing");
+            check(app.tick(106.0, false),
+                  "apptoastexp: tick at expiry runs");
+            check(toasts.count() == 0,
+                  "apptoastexp: toast gone at its lifetime");
+            check(toasts.visible().empty(),
+                  "apptoastexp: visible empty at expiry");
+            check(app.events().empty(),
+                  "apptoastexp: expiry emits no event");
+        }
+
+        // A toast the poll posted expires the same way — the
+        // poll posts at the tick's time, so the expiry is
+        // five seconds after that tick, not after the
+        // message's stamp.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "apptoastexp: poll-post start runs");
+            check(post(log, "a", "Alice", "hi", 101.0),
+                  "apptoastexp: poll-post log posts");
+            check(app.tick(102.0, false),
+                  "apptoastexp: poll-post tick runs");
+            check(toasts.count() == 1 &&
+                      toasts.visible()[0].text == "Alice: hi",
+                  "apptoastexp: poll posts the toast");
+            check(app.tick(106.9, false),
+                  "apptoastexp: tick just before poll expiry runs");
+            check(toasts.count() == 1,
+                  "apptoastexp: polled toast lives before expiry");
+            check(app.tick(107.0, false),
+                  "apptoastexp: tick at poll expiry runs");
+            check(toasts.count() == 0,
+                  "apptoastexp: polled toast gone at its lifetime");
+            check(app.events().empty(),
+                  "apptoastexp: poll expiry emits no event");
+        }
+
+        // A refused queue tick never fails a frame: the
+        // queue driven past the app clock by hand refuses
+        // the tick, the frame still runs, the toast stays,
+        // and the expiry surfaces once the app clock
+        // catches up.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "apptoastexp: refused-tick start runs");
+            check(toasts.post(ToastKind::kInfo, "Future", 200.0),
+                  "apptoastexp: future post runs");
+            check(app.tick(103.0, false),
+                  "apptoastexp: tick behind the queue clock runs");
+            check(toasts.count() == 1,
+                  "apptoastexp: refused tick keeps the toast");
+            check(app.events().empty(),
+                  "apptoastexp: refused tick emits nothing");
+            check(app.tick(201.0, false),
+                  "apptoastexp: tick past the queue clock runs");
+            check(toasts.count() == 1,
+                  "apptoastexp: toast lives once the clock catches "
+                  "up");
+            check(app.tick(205.0, false),
+                  "apptoastexp: tick at the caught-up expiry runs");
+            check(toasts.count() == 0,
+                  "apptoastexp: expiry surfaces when the clock "
+                  "catches up");
+        }
+
+        // The app tick really ticks the queue: with no new
+        // messages the poll posts nothing, so only the
+        // queue tick can have moved the queue's clock — a
+        // post behind it refuses.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "apptoastexp: clock-proof start runs");
+            check(app.tick(110.0, false),
+                  "apptoastexp: clock-proof tick runs");
+            check(!toasts.post(ToastKind::kInfo, "Late", 109.0),
+                  "apptoastexp: post behind the ticked clock "
+                  "refused");
+            check(toasts.post(ToastKind::kInfo, "On time", 110.0),
+                  "apptoastexp: post at the ticked clock runs");
+            check(toasts.count() == 1,
+                  "apptoastexp: on-time post visible");
+        }
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");

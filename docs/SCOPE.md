@@ -434,9 +434,12 @@ still drives by hand. Full queue in docs/M16-APP.md.
   removed as app calls through the panel, persisted
   write-through — harness 8804 checks, 0 failures
   (155 new) — see docs/M16-CUSTOM-PHRASES.md).
-- [ ] M16.4 toast queue expiry owned by the app
-  (`tick()` ticks the wired notifier's queue once per
-  frame).
+- [x] M16.4 toast queue expiry owned by the app
+  (Dec 5, 2026 — `tick()` ticks the wired notifier's
+  queue once per frame, so an expired toast leaves on a
+  frame; a refused queue tick never fails a frame —
+  harness 8840 checks, 0 failures (36 new) — see
+  docs/M16-TOAST-EXPIRY.md).
 - [ ] M16.5 chat log retention prune owned by the app
   (`tick()` prunes the wired notifier's log once per
   frame).

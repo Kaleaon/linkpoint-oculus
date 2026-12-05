@@ -480,6 +480,21 @@ bool VrApp::tick(double now_s, bool had_input) {
     // still forwarded below.
     if (notifier_ != nullptr) (void)notifier_->poll(now_s);
     forward_toast_events();
+    // M16.4: tick the notifier's toast queue once per
+    // frame, so an expired toast leaves the queue on a
+    // frame instead of waiting for the frame loop to
+    // prune it by hand. A refused queue tick never fails
+    // a frame — the queue keeps its toasts and the expiry
+    // surfaces when the app clock catches up (reachable
+    // only when something drove the queue past the app
+    // clock by hand); the queue's own tick is harmless
+    // when the frame loop also ticks it — a second tick
+    // at the same time drops nothing. The queue's tick
+    // emits no events, so there is nothing to forward.
+    // The notifier is only valid with a queue wired, so
+    // toasts() is non-null here; the check is defensive.
+    if (notifier_ != nullptr && notifier_->toasts() != nullptr)
+        (void)notifier_->toasts()->tick(now_s);
     // M14.6: advance the wired gesture player once per
     // frame, so a one-shot gesture finishes on a frame
     // and the finish is forwarded as the app's own event.
