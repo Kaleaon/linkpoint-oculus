@@ -28834,6 +28834,258 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M15.6 diagnostics auto-send owned by the app -----------------------
+    // The app owns the M1 auto-send toggle:
+    // set_diagnostics_auto_send() moves both halves of the
+    // toggle in one call — the persisted choice (the
+    // DiagnosticsPrefs, write-through) and the live
+    // reporter flag — so the mirror window's checkbox and
+    // the reporter agree in the same call instead of at
+    // the next launch, and startup() applies the persisted
+    // value to the reporter too. The toggle needs no
+    // session running — it is process state, like the
+    // mic's mute — and it is not a clock call: neither
+    // half keeps time, so a set never moves the app's
+    // clock floor. A stop never touches it. Neither half
+    // emits events, so the set emits none either.
+    {
+        const std::string prefs_file =
+            (diag_tmp / "appdiag_prefs.txt").string();
+        auto read_file = [](const std::string& path) {
+            std::ifstream in(path);
+            std::string content;
+            std::string line;
+            while (std::getline(in, line)) content += line + "\n";
+            return content;
+        };
+        auto make_app = [](PlayTimeSession* session, IdleTracker* idle,
+                           DiagnosticsPrefs* prefs,
+                           DiagnosticsReporter* reporter) {
+            return VrApp(session, idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, prefs, reporter);
+        };
+
+        // The wired case: a fresh app keeps both halves,
+        // the toggle reads ON by default, one call turns
+        // it off in the prefs, in the reporter, and on
+        // disk — and back on again the same way.
+        {
+            std::filesystem::remove(prefs_file);
+            DiagnosticsPrefs prefs(prefs_file);
+            DiagnosticsReporter reporter(
+                HttpPostFn(), "https://example.invalid/report",
+                "windows", "0.1.0");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &prefs, &reporter);
+            check(app.is_valid(), "appdiag: wired app valid");
+            check(app.diagnostics_prefs() == &prefs,
+                  "appdiag: prefs kept");
+            check(app.diagnostics_reporter() == &reporter,
+                  "appdiag: reporter kept");
+            check(app.diagnostics_auto_send(),
+                  "appdiag: toggle starts ON");
+            check(reporter.enabled(),
+                  "appdiag: reporter starts enabled");
+            check(app.set_diagnostics_auto_send(false),
+                  "appdiag: no-session set off runs");
+            check(!app.diagnostics_auto_send(),
+                  "appdiag: toggle reads off");
+            check(!prefs.auto_send(), "appdiag: prefs reads off");
+            check(!reporter.enabled(),
+                  "appdiag: reporter reads off");
+            check(read_file(prefs_file) == "auto_send=0\n",
+                  "appdiag: off persisted on disk");
+            check(app.events().empty(),
+                  "appdiag: set emits nothing");
+            check(near(app.last_seen_s(), -1.0),
+                  "appdiag: set moves no clock");
+            check(app.set_diagnostics_auto_send(true),
+                  "appdiag: set on runs");
+            check(app.diagnostics_auto_send(),
+                  "appdiag: toggle reads on");
+            check(reporter.enabled(),
+                  "appdiag: reporter reads on");
+            check(read_file(prefs_file) == "auto_send=1\n",
+                  "appdiag: on persisted on disk");
+            // A fresh prefs object over the same file
+            // reads the choice back — write-through, not
+            // memory-only.
+            {
+                DiagnosticsPrefs reloaded(prefs_file);
+                check(reloaded.auto_send(),
+                      "appdiag: on survives reload");
+            }
+            // The set moved no clock: a session starts at
+            // 0.0 after the toggles.
+            check(app.start_session(0.0),
+                  "appdiag: start at 0 after toggles runs");
+            check(app.set_diagnostics_auto_send(false),
+                  "appdiag: in-session set runs");
+            check(app.stop_session(1.0), "appdiag: stop runs");
+            check(!app.diagnostics_auto_send(),
+                  "appdiag: stop leaves the toggle off");
+            check(app.set_diagnostics_auto_send(true),
+                  "appdiag: post-stop set runs");
+        }
+
+        // startup() applies the persisted value to the
+        // reporter: a prefs file holding off disables a
+        // reporter that starts enabled, and a prefs file
+        // holding on re-enables one driven off by hand.
+        {
+            {
+                DiagnosticsPrefs writer(prefs_file);
+                writer.set_auto_send(false);
+            }
+            DiagnosticsPrefs prefs(prefs_file);
+            DiagnosticsReporter reporter(
+                HttpPostFn(), "https://example.invalid/report",
+                "windows", "0.1.0");
+            check(reporter.enabled(),
+                  "appdiag: startup reporter starts enabled");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &prefs, &reporter);
+            check(app.startup(), "appdiag: startup runs");
+            check(!reporter.enabled(),
+                  "appdiag: startup applies persisted off");
+            check(!app.diagnostics_auto_send(),
+                  "appdiag: read follows persisted off");
+        }
+        {
+            {
+                DiagnosticsPrefs writer(prefs_file);
+                writer.set_auto_send(true);
+            }
+            DiagnosticsPrefs prefs(prefs_file);
+            DiagnosticsReporter reporter(
+                HttpPostFn(), "https://example.invalid/report",
+                "windows", "0.1.0");
+            reporter.set_enabled(false);  // driven off by hand
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &prefs, &reporter);
+            check(app.startup(), "appdiag: startup runs (on)");
+            check(reporter.enabled(),
+                  "appdiag: startup applies persisted on");
+        }
+
+        // Prefs-only: the set still runs and persists —
+        // the leg applies it at the next launch — and the
+        // read follows the prefs.
+        {
+            DiagnosticsPrefs prefs(prefs_file);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &prefs, nullptr);
+            check(app.is_valid(), "appdiag: prefs-only app valid");
+            check(app.diagnostics_reporter() == nullptr,
+                  "appdiag: prefs-only reporter null");
+            check(app.set_diagnostics_auto_send(false),
+                  "appdiag: prefs-only set runs");
+            check(!app.diagnostics_auto_send(),
+                  "appdiag: prefs-only read follows prefs");
+            check(read_file(prefs_file) == "auto_send=0\n",
+                  "appdiag: prefs-only off persisted");
+            check(app.set_diagnostics_auto_send(true),
+                  "appdiag: prefs-only set on runs");
+        }
+
+        // Reporter-only: the set refuses — the prefs is
+        // the toggle's home, and a reporter-only set
+        // would silently stop persisting — the reporter
+        // is untouched, and the read follows the reporter.
+        {
+            DiagnosticsReporter reporter(
+                HttpPostFn(), "https://example.invalid/report",
+                "windows", "0.1.0");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, nullptr, &reporter);
+            check(app.is_valid(), "appdiag: reporter-only app valid");
+            check(app.diagnostics_prefs() == nullptr,
+                  "appdiag: reporter-only prefs null");
+            check(app.diagnostics_auto_send(),
+                  "appdiag: reporter-only read follows reporter");
+            check(!app.set_diagnostics_auto_send(false),
+                  "appdiag: reporter-only set refuses");
+            check(reporter.enabled(),
+                  "appdiag: reporter-only refusal leaves reporter");
+            check(app.diagnostics_auto_send(),
+                  "appdiag: reporter-only read still on");
+            reporter.set_enabled(false);
+            check(!app.diagnostics_auto_send(),
+                  "appdiag: reporter-only read follows hand drive");
+        }
+
+        // Neither wired: the set refuses and the read is
+        // the default ON (Joe's order).
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, nullptr, nullptr);
+            check(app.is_valid(), "appdiag: unwired app valid");
+            check(app.diagnostics_auto_send(),
+                  "appdiag: unwired read defaults ON");
+            check(!app.set_diagnostics_auto_send(false),
+                  "appdiag: unwired set refuses");
+            check(!app.last_error().empty(),
+                  "appdiag: unwired refusal sets an error");
+            check(app.events().empty(),
+                  "appdiag: unwired refusal emits nothing");
+        }
+
+        // An invalid app refuses the set.
+        {
+            DiagnosticsPrefs prefs(prefs_file);
+            DiagnosticsReporter reporter(
+                HttpPostFn(), "https://example.invalid/report",
+                "windows", "0.1.0");
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(nullptr, &idle, &prefs, &reporter);
+            check(!app.is_valid(), "appdiag: invalid app detected");
+            check(!app.set_diagnostics_auto_send(false),
+                  "appdiag: invalid app set refuses");
+        }
+
+        // The toggle gates capture end to end through the
+        // app call: off means capture() queues nothing,
+        // on means it queues.
+        {
+            DiagnosticsPrefs prefs(prefs_file);
+            DiagnosticsReporter reporter(
+                HttpPostFn(), "https://example.invalid/report",
+                "windows", "0.1.0");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &prefs, &reporter);
+            check(app.set_diagnostics_auto_send(false),
+                  "appdiag: capture set off runs");
+            check(reporter.capture(BugReportKind::kManual, "x")
+                          .empty() &&
+                      reporter.pending_count() == 0,
+                  "appdiag: app-off gates capture");
+            check(app.set_diagnostics_auto_send(true),
+                  "appdiag: capture set on runs");
+            check(!reporter.capture(BugReportKind::kManual, "x")
+                       .empty() &&
+                      reporter.pending_count() == 1,
+                  "appdiag: app-on lets capture queue");
+        }
+        std::filesystem::remove(prefs_file);
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

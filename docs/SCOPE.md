@@ -390,9 +390,15 @@ docs/M15-APP.md.
   harness 8490 checks, 0 failures (78 new) — see
   docs/M15-VOICE-LEVELS.md. The levels themselves
   still wait on the `lp_*` voice surface.)
-- [ ] M15.6 diagnostics auto-send owned by the app (M1
-  toggle as an app call, applied at startup, persisted
-  write-through).
+- [x] M15.6 diagnostics auto-send owned by the app (Dec 5,
+  2026): `VrApp` takes optional trailing
+  `DiagnosticsPrefs*` + `DiagnosticsReporter*` and owns
+  the M1 toggle as an app call — one call moves the
+  persisted choice (write-through) and the live reporter
+  flag, `startup()` applies the persisted value to the
+  reporter too; harness 8542 checks, 0 failures (52
+  new) — see docs/M15-DIAGNOSTICS-AUTO-SEND.md. **The
+  M15 queue is now complete.**
 
 ## Explicitly NOT in M1
 

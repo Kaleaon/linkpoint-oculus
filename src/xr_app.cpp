@@ -232,10 +232,19 @@ bool VrApp::startup() {
         return false;
     }
     // No gate wired: nothing to decide, login proceeds.
-    if (gate_ == nullptr) return true;
-    if (!gate_->startup()) {
+    if (gate_ != nullptr && !gate_->startup()) {
         last_error_ = gate_->last_error();
         return false;
+    }
+    // M15.6: apply the persisted auto-send toggle to the
+    // reporter before returning — the app owns the
+    // application step main() performs before the crash
+    // marker is restored (that restore still precedes any
+    // VrApp, so main()'s ordering stands and this is the
+    // same value re-applied, not a second decision).
+    // With either half unwired there is nothing to apply.
+    if (diag_prefs_ != nullptr && diag_reporter_ != nullptr) {
+        diag_reporter_->set_enabled(diag_prefs_->auto_send());
     }
     return true;
 }
@@ -1257,6 +1266,37 @@ bool VrApp::feed_local_voice_level(double level, double now_s) {
     }
     last_now_s_ = now_s;
     // The meter emits no events, so nothing forwards here.
+    return true;
+}
+
+bool VrApp::set_diagnostics_auto_send(bool enabled) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (diag_prefs_ == nullptr) {
+        last_error_ = "VrApp: no diagnostics prefs wired";
+        return false;
+    }
+    // No session required: the toggle is process state,
+    // not session state — and no clock: neither half
+    // keeps time, so this never moves the app's clock
+    // floor. One call moves both halves: the persisted
+    // choice first (write-through, so a crash right
+    // after the click still leaves the choice on disk),
+    // then the live reporter flag, so the reporter and
+    // the checkbox agree in the same call. With no
+    // reporter wired the choice still persists and the
+    // leg applies it at the next launch. Neither setter
+    // refuses — the prefs' write failure keeps the
+    // in-memory state — so there is no refusal path
+    // past the prefs check, and neither half emits
+    // events, so nothing forwards here.
+    diag_prefs_->set_auto_send(enabled);
+    if (diag_reporter_ != nullptr) {
+        diag_reporter_->set_enabled(enabled);
+    }
     return true;
 }
 

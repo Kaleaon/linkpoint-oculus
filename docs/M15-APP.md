@@ -101,19 +101,26 @@ linkpoint-base.
   failures (78 new) — see docs/M15-VOICE-LEVELS.md.
   The levels themselves still wait on the `lp_*` voice
   surface in linkpoint-base.
-- [ ] **M15.6 diagnostics auto-send owned by the app**:
-  `VrApp` takes an optional trailing
+- [x] **M15.6 diagnostics auto-send owned by the app**
+  (Dec 5, 2026): `VrApp` takes an optional trailing
   `DiagnosticsPrefs*` and owns the M1 auto-send toggle
   — the toggle as an app call, applied to the reporter
   at startup before the crash marker is restored, and
   persisted write-through on every change, so the
   mirror window's auto-send checkbox and the app agree
   on one value and the choice survives a relaunch. The
-  toggle is process state, not session state, so the
-  call does not require a session running. The transport
-  still waits on the ingest endpoint; the Win32 leg
-  wiring the toggle to `flush_reports_async()` is the
-  next chunk.
+  queue text named only the prefs, but the toggle has
+  two halves — the persisted choice and the live
+  reporter flag — and the app call must move both in
+  one call, so the app also takes an optional trailing
+  `DiagnosticsReporter*` (see
+  docs/M15-DIAGNOSTICS-AUTO-SEND.md). The toggle is
+  process state, not session state, so the call does
+  not require a session running. The transport still
+  waits on the ingest endpoint; the Win32 leg wiring
+  the mirror window's checkbox to the app call is the
+  next chunk. Harness 8542 checks, 0 failures (52 new).
+  **The M15 queue is now complete.**
 
 ## Not in M15
 

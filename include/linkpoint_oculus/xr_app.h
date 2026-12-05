@@ -330,6 +330,33 @@
 //     surface in linkpoint-base, and the app never
 //     invents a level: the feed carries the mic's
 //     measured level.
+//   * set_diagnostics_auto_send() — the app owns the M1
+//     diagnostics auto-send toggle (M15.6): the toggle
+//     as an app call, so the mirror window's auto-send
+//     checkbox never drives the prefs or the reporter by
+//     hand. One call moves both halves of the toggle:
+//     the persisted choice (the M1 DiagnosticsPrefs,
+//     write-through on every change, so the choice
+//     survives a relaunch) and the live reporter flag
+//     (DiagnosticsReporter::set_enabled, so the reporter
+//     and the checkbox agree in the same call instead of
+//     at the next launch). startup() applies the
+//     persisted value to the reporter too, so the app is
+//     the owner of the application step main() performs
+//     before the crash marker is restored — that restore
+//     still precedes any VrApp, so main()'s ordering
+//     stands and startup()'s application is the same
+//     value re-applied, not a second decision. Neither
+//     half emits events, so the set emits none either.
+//     The toggle does NOT require a session running —
+//     it is process state, not session state, the way
+//     the mic's mute is — and it is not a clock call:
+//     neither half keeps time, so it takes no now_s and
+//     never moves the app's clock floor. A stop never
+//     touches it: the choice survives logout. The
+//     transport still waits on the ingest endpoint, and
+//     the Win32 leg wiring the checkbox to this call is
+//     the next chunk.
 //   * clear_chat_search() — the app owns the M10.5
 //     filter's clear path (M14.3): one call clears the
 //     filter on the chat panel and, when the keyboard is
@@ -484,6 +511,8 @@
 #include <string>
 #include <vector>
 
+#include "linkpoint_oculus/diagnostics.h"
+#include "linkpoint_oculus/diagnostics_prefs.h"
 #include "linkpoint_oculus/xr_avatar_details.h"
 #include "linkpoint_oculus/xr_canned_phrases.h"
 #include "linkpoint_oculus/xr_chat_panel.h"
@@ -712,8 +741,9 @@ struct VrAppPanels {
 // notifier, the keyboard, the keyboard dispatch, the
 // mic, the chat scope selector, the gesture player,
 // the typing indicator, the name-tag options store,
-// the canned phrases panel, the mute panel, and the
-// voice level meter
+// the canned phrases panel, the mute panel, the voice
+// level meter, the diagnostics prefs, and the
+// diagnostics reporter
 // are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
@@ -770,7 +800,23 @@ struct VrAppPanels {
 // a readout view, not a UiPanel, so it is not in VrAppPanels
 // and there is no fill rule: the caller hands it as the
 // trailing argument, the way the typing indicator is handed
-// (M15.1).
+// (M15.1). A wired diagnostics prefs is always valid —
+// it keeps no invalid state and its setter gates nothing
+// (only the exact "auto_send=0" disables) — so a wired
+// prefs never makes an invalid app, the way a wired mic
+// never does. A wired diagnostics reporter is always valid
+// too — it keeps no invalid state — so a wired reporter
+// never makes an invalid app either. The prefs is the
+// toggle's home: the queue text named only a
+// DiagnosticsPrefs*, but the toggle has two halves — the
+// persisted choice and the live reporter flag — and the
+// app call must move both in one call, or the mirror
+// checkbox and the reporter disagree until the next
+// launch; the reporter is the second trailing argument
+// (see docs/M15-DIAGNOSTICS-AUTO-SEND.md). Neither half
+// is in VrAppPanels: neither is a panel, and there is no
+// fill rule — the caller hands both as trailing
+// arguments, the way the meter is handed (M15.5).
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -792,7 +838,9 @@ public:
           NameTagOptionsStore* nametag_store = nullptr,
           CannedPhrasesPanel* phrases = nullptr,
           MutePanel* mute = nullptr,
-          VoiceLevelMeter* meter = nullptr)
+          VoiceLevelMeter* meter = nullptr,
+          DiagnosticsPrefs* diag_prefs = nullptr,
+          DiagnosticsReporter* diag_reporter = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -818,6 +866,8 @@ public:
           phrases_(phrases != nullptr ? phrases : wired.canned_phrases),
           mute_(mute != nullptr ? mute : wired.mute),
           meter_(meter),
+          diag_prefs_(diag_prefs),
+          diag_reporter_(diag_reporter),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -1608,6 +1658,47 @@ public:
         return meter_ != nullptr ? meter_->loudest_line(now_s) : "";
     }
 
+    // Set the diagnostics auto-send toggle (M15.6): the
+    // app owns the M1 toggle — one call moves both halves:
+    // the persisted choice (the wired DiagnosticsPrefs,
+    // write-through on every change, so the choice
+    // survives a relaunch) and the live reporter flag
+    // (the wired DiagnosticsReporter, so the reporter
+    // and the mirror window's checkbox agree in the same
+    // call instead of at the next launch). The prefs'
+    // setter never refuses — a failed write keeps the
+    // in-memory state — and the reporter's setter never
+    // refuses either, so this refuses only on an invalid
+    // app or with no prefs wired. With prefs wired but
+    // no reporter, the choice still persists and the leg
+    // applies it at the next launch; with a reporter
+    // wired but no prefs, the call refuses — the prefs
+    // is the toggle's home, and a reporter-only set
+    // would silently stop persisting. Neither half emits
+    // events, so this emits none either — a successful
+    // set clears events() and pushes nothing. Does NOT
+    // require a session running: the toggle is process
+    // state, not session state, the way the mic's mute
+    // is, so the wearer toggles before login and the
+    // choice survives logout. Not a clock call: neither
+    // half keeps time, so it takes no now_s and never
+    // moves the app's clock floor. A stop never touches
+    // it.
+    bool set_diagnostics_auto_send(bool enabled);
+
+    // The auto-send toggle now (M15.6): the persisted
+    // choice when prefs are wired — the authority, so a
+    // reporter driven by hand never overrides it — the
+    // reporter's live flag when only a reporter is wired,
+    // true (the default ON, Joe's order) when neither is
+    // wired. A read-only call: it never requires a
+    // session running, and it never sets an error.
+    bool diagnostics_auto_send() const {
+        if (diag_prefs_ != nullptr) return diag_prefs_->auto_send();
+        if (diag_reporter_ != nullptr) return diag_reporter_->enabled();
+        return true;
+    }
+
     // The scope the next message goes to (M14.5), read
     // live from the wired selector — kNearby when no
     // selector is wired. A read-only call: it never
@@ -1740,6 +1831,19 @@ public:
     // wired. The Win32 leg reads the lines through the
     // app, not through this pointer. A read-only call.
     VoiceLevelMeter* voice_meter() const { return meter_; }
+    // The wired diagnostics prefs (M15.6) — the trailing
+    // argument when one was given; null when none is
+    // wired. The Win32 leg reads the toggle through the
+    // app, not through this pointer. A read-only call.
+    DiagnosticsPrefs* diagnostics_prefs() const { return diag_prefs_; }
+    // The wired diagnostics reporter (M15.6) — the
+    // trailing argument when one was given; null when
+    // none is wired. The Win32 leg reads the live flag
+    // through the app, not through this pointer. A
+    // read-only call.
+    DiagnosticsReporter* diagnostics_reporter() const {
+        return diag_reporter_;
+    }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -1911,6 +2015,8 @@ private:
     CannedPhrasesPanel* phrases_ = nullptr;
     MutePanel* mute_ = nullptr;
     VoiceLevelMeter* meter_ = nullptr;
+    DiagnosticsPrefs* diag_prefs_ = nullptr;
+    DiagnosticsReporter* diag_reporter_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;
