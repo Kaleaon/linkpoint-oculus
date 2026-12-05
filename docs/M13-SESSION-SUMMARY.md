@@ -35,9 +35,15 @@ publishes its block at the stop.
   caller stops calling `note_message()` by hand (and
   must not call it for a line the watch will see, or
   the line counts twice) — see
-  docs/M17-SUMMARY-CHAT-WATCH.md. The gesture and
-  teleport notes stay hand-called until their watches
-  land (M17.4 / M17.5).
+  docs/M17-SUMMARY-CHAT-WATCH.md. The gesture note is
+  the same since M17.4: when a player is wired,
+  `play_gesture()` notes the play at call time and the
+  tick notes the panel-driven starts, so the caller
+  stops calling `note_gesture()` by hand (and must not
+  call it for a play the watch will see, or the play
+  counts twice) — see
+  docs/M17-SUMMARY-GESTURE-WATCH.md. The teleport note
+  stays hand-called until its watch lands (M17.5).
 - **Live read.** `summary_block(now_s)` reads the
   summary's block live — the five lines in order, the
   time read live from the play-time clock. "" when no
@@ -115,12 +121,16 @@ and notes refused).
 - The app now watches the chat log (M17.3): `tick()`
   notes newly-seen lines into the summary, so the
   caller stops calling `note_message()` by hand when a
-  notifier is wired. The gesture player and the
-  teleport history are still unwatched: the caller that
-  owns each event calls the matching note. Wiring those
-  call sites into the frame loop is the next chunk
-  (M17.4 / M17.5; the note call sites ride the same
-  per-frame join the chat watch rides).
+  notifier is wired. The app now watches the gesture
+  player too (M17.4): `play_gesture()` notes the play
+  at call time and `tick()` notes the panel-driven
+  starts, so the caller stops calling `note_gesture()`
+  by hand when a player is wired. The teleport history
+  is still unwatched: the caller that owns each event
+  calls the matching note. Wiring that call site into
+  the frame loop is the next chunk (M17.5; the note call
+  site rides the same per-frame join the chat and
+  gesture watches ride).
 - Sending anything in the summary to the grid is out
   of scope — the summary is a mirror-window block,
   not a grid statistic. No `lp_*` surface is involved.

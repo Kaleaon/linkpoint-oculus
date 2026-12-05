@@ -37,12 +37,17 @@ Windows-gated next chunk.
   and reads 0.
 - **Forwarding** — the app calls `note_message(from_self)`
   on every `ChatLog::post()` (sent when the wearer sends,
-  received otherwise), `note_gesture(kind)` on every
-  `GesturePlayer::start()`, and `note_teleport()` on every
-  genuine new teleport (the same place it calls
-  `TeleportHistory::record()`). Back / forward history
-  navigation is not a new teleport and is never counted —
-  the harness proves a `back()` leaves the teleport count
+  received otherwise) — since M17.3 the tick's watch notes
+  the lines itself when a notifier is wired — and since
+  M17.4 the watch notes every `GesturePlayer::start()` too
+  (`play_gesture()` at call time, the tick for the
+  panel-driven starts; `note_gesture(kind)` by hand
+  remains only when no player is wired) — and
+  `note_teleport()` on every genuine new teleport (the
+  same place it calls `TeleportHistory::record()`). Back /
+  forward history navigation is not a new teleport and is
+  never counted — the harness proves a `back()` leaves the
+  teleport count
   alone.
 - **The count survives the log** — a message pruned out of
   the M4 history is still a message the session received:

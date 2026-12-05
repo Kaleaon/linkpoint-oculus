@@ -313,10 +313,11 @@ docs/M14-APP.md.
   driven from the M10.1 picker panel, and `tick()`
   advances the player so a one-shot gesture finishes
   on a frame and the finish is forwarded as the app's
-  own event; `note_gesture()` already forwards the play
-  to the M10.6 summary. A stop ends a gesture still
-  playing. Sending a gesture to the grid still waits
-  on the `lp_*` animation surface — `include/
+  own event; since M17.4 the watch notes the play to
+  the M10.6 summary (`play_gesture()` at call time,
+  `tick()` for the panel-driven starts). A stop ends a
+  gesture still playing. Sending a gesture to the grid
+  still waits on the `lp_*` animation surface — `include/
   linkpoint_oculus/xr_app.h` + `src/xr_app.cpp`, harness
   8063 checks, 0 failures (109 new) — see
   docs/M14-GESTURE-PLAY.md. **The M14 queue is now complete.**
@@ -495,11 +496,18 @@ deferred. Full queue in docs/M17-APP.md.
   queue text's `seen_count()` tail breaks on the resync
   branch — harness 9273 checks, 0 failures (157 new) —
   see docs/M17-SUMMARY-CHAT-WATCH.md).
-- [ ] M17.4 session summary gesture watch owned by
-  the app (the second M13.1 watch: `tick()` notes
-  gestures from the player events it already
-  forwards, so the caller stops calling
-  `note_gesture()` by hand).
+- [x] M17.4 session summary gesture watch owned by
+  the app (Dec 5, 2026 — the second M13.1 watch:
+  `tick()` notes gestures from the player events it
+  already forwards, so the caller stops calling
+  `note_gesture()` by hand; the watch has two halves
+  because the queue text's sketch breaks on
+  panel-driven starts, which never reach the app's
+  forwarded events — `play_gesture()` notes at call
+  time and `tick()` notes the panel-driven starts from
+  the player's leftover events — harness 9357 checks,
+  0 failures (84 new) — see
+  docs/M17-SUMMARY-GESTURE-WATCH.md).
 - [ ] M17.5 session summary teleport watch owned by
   the app (the third M13.1 watch: `tick()` drains the
   wired teleport panel's events and notes a genuine

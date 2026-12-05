@@ -93,13 +93,13 @@ closed.
   ownership; a trailing player, when one is given, wins,
   the way the trailing details panel wins over the struct's.
   A picker panel with no player behind it fills nothing.
-- `play_gesture()` does not count the gesture in the
-  session summary — the caller notes the play with
-  `note_gesture()` afterwards, the way the picker click
-  handler does after a panel start (see
-  xr_session_summary.h: "`note_gesture()` on every
-  `GesturePlayer::start()`"). The summary counts plays,
-  the player holds only the gesture playing now.
+- `play_gesture()` counts the gesture in the
+  session summary itself, since M17.4 — the caller
+  stops noting the play with `note_gesture()`
+  afterwards, and the tick's watch half notes the
+  starts a picker-panel click drove directly (see
+  docs/M17-SUMMARY-GESTURE-WATCH.md). With no player
+  wired the caller keeps noting by hand.
 - `gesture_player()` exposes the wired player for the
   Win32 leg to read `summary_line()` through; the leg
   that refreshes the panel geometry once per frame is

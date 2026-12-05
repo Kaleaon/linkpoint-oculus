@@ -161,6 +161,54 @@ void VrApp::reset_summary_chat_watch() {
     }
 }
 
+void VrApp::note_gesture_start(GestureKind kind, double at_s) {
+    if (summary_ == nullptr) return;
+    // A refused note is ignored and the start is not
+    // remembered: unreachable for a valid app — the kind
+    // was just validated by the player's own start (the
+    // call-time half) or is the player's own event (the
+    // tick walk) — and a refused note must never fail
+    // the call that made the play, the way a refused
+    // poll never fails a frame.
+    if (!summary_->note_gesture(kind)) return;
+    summary_gesture_last_kind_ = kind;
+    summary_gesture_last_at_s_ = at_s;
+}
+
+void VrApp::note_new_gesture_starts() {
+    if (summary_ == nullptr || player_ == nullptr) return;
+    // The player's leftover events, read before tick()
+    // clears them: a start the app's own play_gesture
+    // already noted at call time is still sitting in
+    // the buffer, so the remembered (kind, at_s) skips
+    // it; a stop or finish for the remembered gesture
+    // clears the memory, so a restart of the same kind
+    // at the same time counts as a new play. A refused
+    // note never fails a frame — the note is simply
+    // skipped, and unlike the chat watch there is no
+    // retry: the tick below clears the player's events,
+    // so a refused start has no buffer left to retry
+    // from (unreachable for a valid app: the kind is the
+    // player's own event, already validated by its
+    // start).
+    for (const GestureEvent& e : player_->events()) {
+        if (e.kind == GestureEventKind::kStarted) {
+            if (e.gesture == summary_gesture_last_kind_ &&
+                e.at_s == summary_gesture_last_at_s_) {
+                continue;  // already noted at call time
+            }
+            note_gesture_start(e.gesture, e.at_s);
+        } else if (e.gesture == summary_gesture_last_kind_) {
+            reset_summary_gesture_watch();
+        }
+    }
+}
+
+void VrApp::reset_summary_gesture_watch() {
+    summary_gesture_last_kind_ = GestureKind::kInvalid;
+    summary_gesture_last_at_s_ = -1.0;
+}
+
 void VrApp::forward_mic_events() {
     if (mic_ == nullptr) return;
     for (const MicEvent& e : mic_->events()) {
@@ -443,6 +491,10 @@ bool VrApp::start_session(double now_s) {
     // the new session, the way the start resync above
     // never toasts it.
     reset_summary_chat_watch();
+    // M17.4: the gesture watch resets with the counters
+    // too — a play in the new session never reads as
+    // already noted from the last one.
+    reset_summary_gesture_watch();
     stopped_summary_block_.clear();
     stopped_summary_time_s_ = -1.0;
     last_now_s_ = now_s;
@@ -506,6 +558,13 @@ bool VrApp::stop_session(double now_s) {
     if (player_ != nullptr && player_->is_playing()) {
         (void)player_->stop(now_s);
     }
+    // M17.4: the gesture ends with the session, so the
+    // watch forgets the noted start — a play in the next
+    // session never reads as already noted (the start
+    // reset above covers it too; this is the same forget
+    // the stop call runs, for the gesture that ended
+    // here).
+    reset_summary_gesture_watch();
     // M15.1: the typing records end with the session too
     // — the typers left the world with the avatar, and
     // the local draft is gone with the keyboard clear
@@ -719,6 +778,22 @@ bool VrApp::tick(double now_s, bool had_input) {
         if (rig_->head_pose(head_position, head_orientation))
             (void)radar_->refresh(head_position, head_orientation);
     }
+    // M17.4: note the gesture starts the player made
+    // since the last tick into the wired session summary
+    // — the starts a picker-panel click drove directly,
+    // which play_gesture() never saw. The walk reads the
+    // player's leftover events BEFORE the tick below
+    // clears them: a panel-driven start never reaches
+    // the app's forwarded events (the forward runs after
+    // the tick, so the panel-click case's events read
+    // exactly {finished}), and the queue text's "from the
+    // player events it already forwards" would miss every
+    // panel-driven play. Starts the app's own
+    // play_gesture() already noted at call time are
+    // skipped by the remembered (kind, at_s). The watch
+    // emits no app event, and a refused note never fails
+    // a frame.
+    note_new_gesture_starts();
     // M14.6: advance the wired gesture player once per
     // frame, so a one-shot gesture finishes on a frame
     // and the finish is forwarded as the app's own event.
@@ -1209,6 +1284,14 @@ bool VrApp::play_gesture(GestureKind kind, double now_s) {
     }
     last_now_s_ = now_s;
     forward_gesture_events();
+    // M17.4: the watch notes the play now, at call time,
+    // so the play counts even if the session stops before
+    // the next tick — and so a second play before the
+    // next tick is not lost when it clears the player's
+    // events. The tick walk skips this start by the
+    // remembered (kind, at_s). No summary wired means no
+    // note, and the play still succeeds.
+    note_gesture_start(kind, now_s);
     return true;
 }
 
@@ -1233,6 +1316,13 @@ bool VrApp::stop_gesture(double now_s) {
     }
     last_now_s_ = now_s;
     forward_gesture_events();
+    // M17.4: the stop ends the noted gesture — forget it
+    // now, not on the next tick's walk, so a restart of
+    // the same kind at the same time before any tick
+    // still counts as a new play (the restart overwrites
+    // the stop in the player's events buffer, so the
+    // walk would never see the stop).
+    reset_summary_gesture_watch();
     return true;
 }
 

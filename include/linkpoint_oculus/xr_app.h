@@ -111,7 +111,25 @@
 //     kGestureFinished event); a refused player tick never
 //     fails a frame, the way a refused notifier poll never
 //     does — the player keeps its place and the finish
-//     surfaces when the app clock catches up.
+//     surfaces when the app clock catches up. A tick also
+//     notes the gesture starts into the wired session
+//     summary (M17.4 — the M13.1 gesture watch): the app's
+//     own play_gesture() notes the play at call time, and
+//     the tick notes the starts a picker-panel click drove
+//     directly, reading the player's leftover events before
+//     the tick below clears them — a panel-driven start
+//     never reaches the app's forwarded events, so the
+//     queue text's "from the player events it already
+//     forwards" would miss every panel-driven play, and a
+//     pure tick-only watch would lose a play replaced by
+//     another play before any tick saw it. A start already
+//     noted is skipped by the remembered (kind, at_s); a
+//     stop or finish for the remembered gesture clears it,
+//     so a restart of the same kind at the same time after
+//     a stop still counts as a new play. The watch emits no
+//     app event, and a refused note never fails a frame.
+//     With a summary but no player wired the caller keeps
+//     noting by hand.
 //     A tick also prunes the wired M9.5 typing indicator
 //     (M15.1 — one prune() per successful tick, after the
 //     session check, so a remote typer who stopped typing
@@ -212,7 +230,16 @@
 //     stopped_summary_block() — the post-logout block for
 //     the mirror window — then resets the counters, so
 //     the next session starts at 0; start_session resets
-//     them too and clears the stopped block.
+//     them too and clears the stopped block. Since M17.3
+//     the chat note is the watch's when a notifier is
+//     wired, and since M17.4 the gesture note is the
+//     watch's when a player is wired — the caller stops
+//     calling note_message() / note_gesture() by hand in
+//     those cases, and must not call them for an event
+//     the watch will see, or it counts twice; with a
+//     summary but no notifier / player the caller keeps
+//     noting by hand. The teleport note stays hand-called
+//     until its watch lands (M17.5).
 //   * open_avatar_details(event) — the app opens the
 //     M9.2 avatar details panel for the avatar a M8.3
 //     friends-panel click just faced (M13.2): the kFaced
@@ -1305,7 +1332,12 @@ public:
     // with no session running, or on an invalid kind —
     // the counters untouched, last_error set. Not a clock
     // call: it never moves the app's clock floor, and it
-    // emits no app event.
+    // emits no app event. Since M17.4 the per-frame watch
+    // owns this note whenever a player is wired — the
+    // caller must not call this for a play the watch will
+    // see, or the play counts twice — and this call
+    // remains the path only when no player is wired,
+    // where there is no player for the watch to read.
     bool note_gesture(GestureKind kind);
     // Forward one genuine new teleport to the session
     // summary. Back / forward history navigation is not a
@@ -1514,10 +1546,11 @@ public:
     // the avatar doing something in-world. A clock call:
     // it takes a now_s, refuses a non-finite or backwards
     // clock, and moves the app's clock floor on success.
-    // It does not count the gesture in the session
-    // summary — the caller notes the play with
-    // note_gesture() afterwards, the way the picker click
-    // handler does after a panel start (see
+    // Since M17.4 it counts the gesture in the session
+    // summary itself (the watch's call-time half) — the
+    // caller stops noting the play with note_gesture()
+    // afterwards, and the tick's watch half notes the
+    // starts a picker-panel click drove directly (see
     // xr_session_summary.h).
     bool play_gesture(GestureKind kind, double now_s);
     // Stop the playing gesture (M14.6): the same call as
@@ -2304,6 +2337,44 @@ private:
     // no notifier or log is wired.
     void reset_summary_chat_watch();
 
+    // Note one gesture start into the wired session
+    // summary (M17.4) and remember it as the last noted
+    // start, so the tick walk below never notes the same
+    // start twice. No-op when no summary is wired; a
+    // refused note (unreachable for a valid app — the
+    // kind was just validated by the player's own start)
+    // is ignored and never fails the call that made the
+    // play, and the start is not remembered.
+    void note_gesture_start(GestureKind kind, double at_s);
+
+    // Note the gesture starts the player made since the
+    // last tick into the wired session summary (M17.4):
+    // the starts a picker-panel click drove directly,
+    // which the app's calls never saw — the walk reads
+    // the player's leftover events before tick() clears
+    // them, so a panel-driven play counts on the first
+    // frame after the click. A start already noted (the
+    // app's own play_gesture noted it at call time) is
+    // skipped by the remembered (kind, at_s); a stop or
+    // finish for the remembered gesture clears it, so a
+    // restart of the same kind at the same time after a
+    // stop still counts as a new play. No-op when no
+    // summary or no player is wired (with no player the
+    // caller keeps noting by hand). The watch emits no
+    // app event, and a refused note never fails a frame.
+    void note_new_gesture_starts();
+
+    // Reset the gesture watch (M17.4): forget the last
+    // noted start, so a play in the next session never
+    // reads as already noted — the same reset
+    // start_session runs for the chat watch and the
+    // counters. Also called whenever a stop ends the
+    // playing gesture, so a restart of the same kind at
+    // the same time counts as a new play: the restart
+    // overwrites the stop in the player's events buffer,
+    // so the tick walk would never see the stop.
+    void reset_summary_gesture_watch();
+
     // Forward the mic's events from the last mic call
     // into events_, mapping kMuted / kUnmuted /
     // kTalkStarted / kTalkStopped / kModeChanged onto
@@ -2427,6 +2498,17 @@ private:
     // survivors are always a suffix of it.
     double summary_chat_last_stamp_ = -1.0;
     std::vector<ChatMessage> summary_chat_last_stamp_noted_;
+    // The gesture watch's last noted start (M17.4): the
+    // kind and the time of the most recent gesture start
+    // noted into the session summary (kInvalid / -1 when
+    // none is noted this session) — the dedup the tick
+    // walk uses, since the player's events() is a
+    // single-slot "what this call did" buffer: a start
+    // the app's play_gesture already noted at call time
+    // is still sitting in the buffer on the next tick,
+    // and a stop or finish for it clears this memory.
+    GestureKind summary_gesture_last_kind_ = GestureKind::kInvalid;
+    double summary_gesture_last_at_s_ = -1.0;
     std::string cached_status_block_;
     double cached_status_time_s_ = -1.0;
     std::string stopped_summary_block_;

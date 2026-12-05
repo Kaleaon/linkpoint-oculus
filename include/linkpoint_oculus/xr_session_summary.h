@@ -23,8 +23,10 @@
 // summary counts events as they happen and the app forwards
 // them: since M17.3 the app's tick watches the chat log and
 // notes newly-seen lines itself (note_message() by hand
-// remains only when no chat-toast notifier is wired),
-// note_gesture() on every GesturePlayer::start(), and
+// remains only when no chat-toast notifier is wired), since
+// M17.4 the app's play_gesture() notes the play at call time
+// and its tick notes the panel-driven starts (note_gesture()
+// by hand remains only when no gesture player is wired), and
 // note_teleport() on every genuine new teleport (the same
 // place the app calls TeleportHistory::record() — back /
 // forward navigation is not a new teleport and is never

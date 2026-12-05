@@ -26325,8 +26325,9 @@ int main(int argc, char** argv) {
     // panel's clicks and the app's calls join on one
     // player. The calls require a session running, a
     // stop_session stops a gesture still playing, and
-    // note_gesture() still counts the play in the
-    // session summary.
+    // since M17.4 play_gesture() notes the play in the
+    // session summary itself (note_gesture() by hand
+    // remains only when no player is wired).
     {
         auto gesture_events_are = [](const VrApp& app,
                                      std::vector<VrAppEvent> want) {
@@ -26572,6 +26573,10 @@ int main(int argc, char** argv) {
         // The summary case: a play noted with
         // note_gesture() counts in the session summary,
         // and a refused play counts nothing.
+        // The summary case: since M17.4 the watch owns
+        // the note — play_gesture() notes the play at
+        // call time, so the caller stops calling
+        // note_gesture() by hand when a player is wired.
         {
             GesturePlayer player;
             PlayTimeStore store;
@@ -26587,22 +26592,40 @@ int main(int argc, char** argv) {
                   "appgesture: summary start runs");
             check(app.play_gesture(GestureKind::kWave, 101.0),
                   "appgesture: summary wave runs");
-            check(app.note_gesture(GestureKind::kWave),
-                  "appgesture: summary wave noted");
             check(summary.gestures_played() == 1,
-                  "appgesture: summary counts one gesture");
+                  "appgesture: summary wave counts at call "
+                  "time");
             check(app.play_gesture(GestureKind::kNod, 102.0),
                   "appgesture: summary nod runs");
-            check(app.note_gesture(GestureKind::kNod),
-                  "appgesture: summary nod noted");
             check(summary.gestures_played() == 2,
-                  "appgesture: summary counts two gestures");
+                  "appgesture: summary replacement counts the "
+                  "new gesture");
             check(!app.play_gesture(GestureKind::kInvalid, 103.0),
                   "appgesture: invalid kind refuses");
             check(summary.gestures_played() == 2,
                   "appgesture: refused play counts nothing");
             check(app.events().empty(),
                   "appgesture: refused play emits nothing");
+        }
+
+        // The hand note remains the path when no player
+        // is wired: the watch has no player to read, so
+        // the caller notes the play itself.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), &summary);
+            check(app.is_valid(), "appgesture: no-player "
+                  "summary app valid");
+            check(app.start_session(100.0),
+                  "appgesture: no-player summary start runs");
+            check(app.note_gesture(GestureKind::kWave),
+                  "appgesture: no-player hand note runs");
+            check(summary.gestures_played() == 1,
+                  "appgesture: no-player hand note counts");
         }
 
         // Refusals: no player wired, a backwards or
@@ -32196,6 +32219,390 @@ int main(int argc, char** argv) {
             check(toasts.visible().size() == 1 &&
                       toasts.visible()[0].text == "Carol: three",
                   "appsummchat: new tick toasts only the new line");
+        }
+    }
+
+    // --- M17.4 session summary gesture watch owned by the app -----------
+    // tick() notes gestures into the wired session summary
+    // from the player events it already forwards, so the
+    // caller stops calling note_gesture() by hand — with
+    // two halves, because the player's events() is a
+    // single-slot "what this call did" buffer and starts
+    // come from two writers: play_gesture() notes the play
+    // at call time, and tick() notes the starts a
+    // picker-panel click drove directly, reading the
+    // player's leftover events before the tick clears
+    // them. The queue text's "from the player events it
+    // already forwards" would miss every panel-driven play
+    // — a panel-driven start never reaches the app's
+    // forwarded events (the tick's forward runs after the
+    // tick, so the panel-click case's events read exactly
+    // {finished}) — and a pure tick-only watch would lose
+    // a play replaced by another play before any tick saw
+    // it. A start already noted is skipped by the
+    // remembered (kind, at_s); a stop or finish for the
+    // remembered gesture clears it, so a restart of the
+    // same kind at the same time after a stop still counts
+    // as a new play. A panel-driven play replaced by
+    // another panel-driven play before any tick saw it is
+    // never counted — the player keeps only the gesture
+    // playing now, the same reason the summary counts
+    // instead of reading live.
+    {
+        auto make_app = [](PlayTimeSession* session, IdleTracker* idle,
+                           SessionSummary* summary,
+                           const VrAppPanels& wired,
+                           GesturePlayer* player) {
+            return VrApp(session, idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), summary, nullptr, wired,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, player);
+        };
+        auto finished = [](GestureKind kind, double at) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kGestureFinished;
+            e.gesture = kind;
+            e.at_s = at;
+            return e;
+        };
+
+        // The basic watch: an app-driven play counts at
+        // call time, a tick counts nothing twice, and the
+        // watch emits no app event of its own.
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), &player);
+            check(app.is_valid(), "appsummgesture: basic app valid");
+            check(app.start_session(100.0),
+                  "appsummgesture: basic start runs");
+            check(app.play_gesture(GestureKind::kWave, 101.0),
+                  "appsummgesture: basic wave runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: basic wave counts at call "
+                  "time");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kGestureStarted &&
+                      app.events()[0].gesture ==
+                          GestureKind::kWave,
+                  "appsummgesture: basic play forwards only "
+                  "the started event");
+            check(app.tick(102.0, false),
+                  "appsummgesture: basic tick runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: basic tick counts nothing "
+                  "twice");
+            check(app.events().empty(),
+                  "appsummgesture: basic tick emits nothing");
+        }
+
+        // A play that replaces a playing gesture notes
+        // the new one — and two plays before any tick
+        // both count, the case a pure tick-only watch
+        // would lose (the second start clears the
+        // first's events from the player's buffer).
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), &player);
+            check(app.start_session(100.0),
+                  "appsummgesture: replace start runs");
+            check(app.play_gesture(GestureKind::kWave, 101.0),
+                  "appsummgesture: replace wave runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: replace wave counts");
+            check(app.play_gesture(GestureKind::kNod, 102.0),
+                  "appsummgesture: replace nod runs");
+            check(summary.gestures_played() == 2,
+                  "appsummgesture: replace nod counts before "
+                  "any tick");
+            check(app.tick(103.0, false),
+                  "appsummgesture: replace tick runs");
+            check(summary.gestures_played() == 2,
+                  "appsummgesture: replace tick counts nothing "
+                  "twice");
+            check(app.stop_gesture(104.0),
+                  "appsummgesture: replace stop runs");
+            check(summary.gestures_played() == 2,
+                  "appsummgesture: replace stop counts nothing");
+        }
+
+        // The panel half: a picker click counts on the
+        // first tick after the click, not before it, and
+        // a one-shot the picker started finishes on the
+        // app's frame with the count already in.
+        {
+            GesturePlayer player;
+            GesturePickerPanel picker(&player);
+            VrAppPanels wired;
+            wired.gesture_picker = &picker;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary, wired,
+                                 &player);
+            check(app.is_valid(), "appsummgesture: panel app "
+                  "valid");
+            check(app.start_session(100.0),
+                  "appsummgesture: panel start runs");
+            check(picker.handle_click(0.5, 0.95, 101.0),
+                  "appsummgesture: panel wave click runs");
+            check(summary.gestures_played() == 0,
+                  "appsummgesture: panel click counts nothing "
+                  "before a tick");
+            check(app.tick(102.0, false),
+                  "appsummgesture: panel first tick runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: panel first tick counts the "
+                  "click");
+            check(app.events().empty(),
+                  "appsummgesture: panel first tick emits "
+                  "nothing");
+            check(app.tick(103.0, false),
+                  "appsummgesture: panel second tick runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: panel second tick counts "
+                  "nothing twice");
+            check(picker.handle_click(0.5, 0.85, 104.0),
+                  "appsummgesture: panel nod click runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: panel nod counts nothing "
+                  "before its tick");
+            check(app.tick(105.5, false),
+                  "appsummgesture: panel finish tick runs");
+            check(summary.gestures_played() == 2,
+                  "appsummgesture: panel finish tick counts "
+                  "the nod");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kGestureFinished &&
+                      app.events()[0].gesture ==
+                          GestureKind::kNod &&
+                      app.events()[0].at_s == 105.5,
+                  "appsummgesture: panel finish tick forwards "
+                  "only the finish");
+        }
+
+        // A panel-driven play replaced by another
+        // panel-driven play before any tick saw it is
+        // never counted — the player keeps only the
+        // gesture playing now, the same loss the chat
+        // watch records for a line dropped before any
+        // tick saw it.
+        {
+            GesturePlayer player;
+            GesturePickerPanel picker(&player);
+            VrAppPanels wired;
+            wired.gesture_picker = &picker;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary, wired,
+                                 &player);
+            check(app.start_session(100.0),
+                  "appsummgesture: lost start runs");
+            check(picker.handle_click(0.5, 0.95, 101.0),
+                  "appsummgesture: lost wave click runs");
+            check(picker.handle_click(0.5, 0.85, 102.0),
+                  "appsummgesture: lost nod click runs");
+            check(app.tick(103.0, false),
+                  "appsummgesture: lost tick runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: lost tick counts only the "
+                  "nod");
+        }
+
+        // The same-kind same-time restart: a stop ends
+        // the noted gesture, so a restart of the same
+        // kind at the same time still counts as a new
+        // play — whether the restart comes from the app
+        // or from the picker.
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), &player);
+            check(app.start_session(100.0),
+                  "appsummgesture: restart start runs");
+            check(app.play_gesture(GestureKind::kWave, 100.0),
+                  "appsummgesture: restart wave runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: restart wave counts");
+            check(app.stop_gesture(100.0),
+                  "appsummgesture: restart stop runs");
+            check(app.play_gesture(GestureKind::kWave, 100.0),
+                  "appsummgesture: restart replay runs");
+            check(summary.gestures_played() == 2,
+                  "appsummgesture: restart replay counts at "
+                  "call time");
+            check(app.tick(101.0, false),
+                  "appsummgesture: restart tick runs");
+            check(summary.gestures_played() == 2,
+                  "appsummgesture: restart tick counts nothing "
+                  "twice");
+        }
+        {
+            GesturePlayer player;
+            GesturePickerPanel picker(&player);
+            VrAppPanels wired;
+            wired.gesture_picker = &picker;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary, wired,
+                                 &player);
+            check(app.start_session(100.0),
+                  "appsummgesture: panel-restart start runs");
+            check(app.play_gesture(GestureKind::kWave, 100.0),
+                  "appsummgesture: panel-restart wave runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: panel-restart wave counts");
+            check(app.stop_gesture(100.0),
+                  "appsummgesture: panel-restart stop runs");
+            check(picker.handle_click(0.5, 0.95, 100.0),
+                  "appsummgesture: panel-restart click runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: panel-restart click counts "
+                  "nothing before its tick");
+            check(app.tick(101.0, false),
+                  "appsummgesture: panel-restart tick runs");
+            check(summary.gestures_played() == 2,
+                  "appsummgesture: panel-restart tick counts "
+                  "the restart");
+        }
+
+        // A refused tick notes nothing, and the next good
+        // tick counts the panel-driven play.
+        {
+            GesturePlayer player;
+            GesturePickerPanel picker(&player);
+            VrAppPanels wired;
+            wired.gesture_picker = &picker;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary, wired,
+                                 &player);
+            check(app.start_session(100.0),
+                  "appsummgesture: refused start runs");
+            check(picker.handle_click(0.5, 0.85, 101.0),
+                  "appsummgesture: refused nod click runs");
+            check(!app.tick(99.5, false),
+                  "appsummgesture: backwards tick refuses");
+            check(summary.gestures_played() == 0,
+                  "appsummgesture: refused tick counts nothing");
+            check(app.tick(102.0, false),
+                  "appsummgesture: refused good tick runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: good tick counts the nod");
+        }
+
+        // No player: the watch has nothing to read, so
+        // the tick counts nothing and the hand note still
+        // works.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), nullptr);
+            check(app.is_valid(), "appsummgesture: no-player app "
+                  "valid");
+            check(app.start_session(100.0),
+                  "appsummgesture: no-player start runs");
+            check(app.tick(101.0, false),
+                  "appsummgesture: no-player tick runs");
+            check(summary.gestures_played() == 0,
+                  "appsummgesture: no-player tick counts "
+                  "nothing");
+            check(app.note_gesture(GestureKind::kWave),
+                  "appsummgesture: no-player hand note runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: no-player hand note counts");
+        }
+
+        // No summary: the player drives and the tick
+        // runs, with nothing to note into.
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, nullptr,
+                                 VrAppPanels(), &player);
+            check(app.is_valid(), "appsummgesture: no-summary app "
+                  "valid");
+            check(app.start_session(100.0),
+                  "appsummgesture: no-summary start runs");
+            check(app.play_gesture(GestureKind::kWave, 101.0),
+                  "appsummgesture: no-summary wave runs");
+            check(app.tick(102.0, false),
+                  "appsummgesture: no-summary tick runs");
+        }
+
+        // A second session starts clean: the stop
+        // snapshots the counts, the next start resets
+        // them, and the new session counts only its own
+        // plays.
+        {
+            GesturePlayer player;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels(), &player);
+            check(app.start_session(100.0),
+                  "appsummgesture: second-session start runs");
+            check(app.play_gesture(GestureKind::kWave, 101.0),
+                  "appsummgesture: second-session wave runs");
+            check(app.tick(102.0, false),
+                  "appsummgesture: second-session tick runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: first session counts one");
+            check(app.stop_session(200.0),
+                  "appsummgesture: second-session stop runs");
+            check(app.stopped_summary_block().find(
+                      "Gestures played: 1") != std::string::npos,
+                  "appsummgesture: stop snapshots the count");
+            check(summary.gestures_played() == 0,
+                  "appsummgesture: stop resets the counter");
+            check(app.start_session(300.0),
+                  "appsummgesture: second start runs");
+            check(app.tick(301.0, false),
+                  "appsummgesture: second-session quiet tick "
+                  "runs");
+            check(summary.gestures_played() == 0,
+                  "appsummgesture: quiet tick counts nothing");
+            check(app.play_gesture(GestureKind::kNod, 302.0),
+                  "appsummgesture: second-session nod runs");
+            check(summary.gestures_played() == 1,
+                  "appsummgesture: new session counts only the "
+                  "new play");
+            check(app.stop_session(400.0),
+                  "appsummgesture: second-session second stop "
+                  "runs");
+            check(app.stopped_summary_block().find(
+                      "Gestures played: 1") != std::string::npos,
+                  "appsummgesture: second stop snapshots only "
+                  "the new play");
         }
     }
 

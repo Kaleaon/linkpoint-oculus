@@ -84,18 +84,31 @@ linkpoint-base.
   after being seen was already counted. The summary
   stays a mirror-window block, not a grid statistic.
   Harness 9273 checks, 0 failures (157 new).
-- [ ] **M17.4 session summary gesture watch owned by
-  the app**: the second of the three M13.1 watches —
-  `tick()` notes gestures into the wired summary from
-  the player events it already forwards (M14.6), so
-  the caller stops calling `note_gesture()` by hand.
-  The player is the only gesture source the app
-  drives, so the forwarded `kGestureStarted` events
-  are the whole feed; a play that replaces a playing
-  gesture notes the new one, the way the forward
-  already carries the stop-then-start. Sending a
-  gesture to the grid still waits on the `lp_*`
-  animation surface.
+- [x] **M17.4 session summary gesture watch owned by
+  the app** (Dec 5, 2026): the second of the three
+  M13.1 watches — `tick()` notes gestures into the
+  wired summary from the player events it already
+  forwards (M14.6), so the caller stops calling
+  `note_gesture()` by hand. The player is the only
+  gesture source the app drives, so the forwarded
+  `kGestureStarted` events are the whole feed; a play
+  that replaces a playing gesture notes the new one,
+  the way the forward already carries the stop-then-
+  start. The queue text's sketch does not work as
+  written — a panel-driven start never reaches the
+  app's forwarded events, and a pure tick-only watch
+  would lose a play replaced before any tick saw it —
+  so the watch has two halves: `play_gesture()` notes
+  the play at call time, and `tick()` notes the
+  panel-driven starts from the player's leftover
+  events before the tick clears them; see
+  docs/M17-SUMMARY-GESTURE-WATCH.md for the trace.
+  A panel-driven play replaced by another panel-driven
+  play before any tick saw it is never counted (the
+  player keeps only the gesture playing now). Sending
+  a gesture to the grid still waits on the `lp_*`
+  animation surface. Harness 9357 checks, 0 failures
+  (84 new).
 - [ ] **M17.5 session summary teleport watch owned by
   the app**: the third of the three M13.1 watches —
   `tick()` drains the wired teleport panel's events

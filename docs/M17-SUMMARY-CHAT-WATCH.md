@@ -96,12 +96,15 @@ which lines those are.
 
 ## What is NOT here
 
-- The gesture and teleport watches (M17.4 / M17.5)
-  are the next two items: the gesture watch notes
-  from the player events the app already forwards,
-  the teleport watch drains the teleport panel's
-  events. `note_gesture()` and `note_teleport()` stay
-  hand-called until they land.
+- The teleport watch (M17.5) is the next item: the
+  third M13.1 watch drains the teleport panel's
+  events. `note_teleport()` stays hand-called until
+  it lands. The gesture watch (M17.4) has landed —
+  see docs/M17-SUMMARY-GESTURE-WATCH.md: the watch
+  has two halves, because the queue text's "from the
+  player events it already forwards" misses the
+  panel-driven starts, which never reach the app's
+  forwarded events.
 - The Filament leg drawing the summary block is
   Windows-gated (main.cpp does not construct VrApp
   yet). No `lp_*` surface is involved: the watch reads
