@@ -35,20 +35,23 @@ linkpoint-base.
   remote feed from the roster's reports are
   Windows-gated; the core typing feed waits on the
   `lp_*` typing surface.
-- [ ] **M15.2 name-tag options owned by the app**:
-  `VrApp` takes an optional trailing `NameTagOptions*`
-  and owns the M10.7 options — show / hide, the distance
-  cutoff, and the speaking highlight as app calls, so
-  the settings panel's name-tag rows and the mirror
-  window never drive the options by hand, and the
-  M11.2 store loads at startup and saves on every
-  change, so the wearer's tag choices survive a
-  relaunch the way the comfort settings do. The options
-  are process state, not session state — the tags are
-  read before login and after logout — so the calls do
-  not require a session running, the way the mic calls
-  do not. The Filament leg drawing the tags is
-  Windows-gated.
+- [x] **M15.2 name-tag options owned by the app**
+  (Dec 5, 2026): `VrApp` takes an optional trailing
+  `NameTagOptionsStore*` and owns the M10.7 options
+  through it — show / hide, the distance cutoff, and the
+  speaking highlight as app calls, persisted
+  write-through on every change, so the wearer's tag
+  choices survive a relaunch the way the comfort settings
+  do; the queue text named a bare `NameTagOptions*`, but
+  only the store's setters save, so the app takes the
+  store (see docs/M15-NAMETAG.md). The options are
+  process state, not session state — the tags are read
+  before login and after logout — so the calls do not
+  require a session running, the way the mic calls do
+  not, and a stop never touches them. Harness 8259
+  checks, 0 failures (89 new). The Filament leg drawing
+  the tags is Windows-gated; wiring the panel to the
+  store's options is the leg's follow-up.
 - [ ] **M15.3 canned phrases owned by the app**:
   `VrApp` takes an optional trailing
   `CannedPhrasesPanel*` (the panel already registers

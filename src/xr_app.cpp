@@ -115,6 +115,24 @@ void VrApp::forward_typing_events() {
     }
 }
 
+void VrApp::forward_nametag_events() {
+    if (nametag_store_ == nullptr) return;
+    for (const NameTagEvent& e : nametag_store_->options().events()) {
+        VrAppEvent forwarded;
+        switch (e.kind) {
+            case NameTagEventKind::kSettingChanged:
+                forwarded.kind = VrAppEventKind::kNameTagSettingChanged;
+                break;
+            case NameTagEventKind::kReset:
+                forwarded.kind = VrAppEventKind::kNameTagReset;
+                break;
+        }
+        forwarded.setting = e.setting;
+        forwarded.value = e.value;
+        events_.push_back(forwarded);
+    }
+}
+
 bool VrApp::register_panels() {
     if (panels_ == nullptr) return true;
     // Register one plain panel: skip it when it is not
@@ -993,6 +1011,92 @@ bool VrApp::clear_remote_typing(const std::string& agent_id,
     return true;
 }
 
+bool VrApp::set_nametag_show_tags(bool show) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (nametag_store_ == nullptr) {
+        last_error_ = "VrApp: no name-tag store wired";
+        return false;
+    }
+    if (!nametag_store_->set_show_tags(show)) {
+        last_error_ = nametag_store_->options().last_error();
+        return false;
+    }
+    forward_nametag_events();
+    return true;
+}
+
+bool VrApp::set_nametag_max_distance_m(double distance_m) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (nametag_store_ == nullptr) {
+        last_error_ = "VrApp: no name-tag store wired";
+        return false;
+    }
+    if (!nametag_store_->set_max_distance_m(distance_m)) {
+        last_error_ = nametag_store_->options().last_error();
+        return false;
+    }
+    forward_nametag_events();
+    return true;
+}
+
+bool VrApp::set_nametag_speaking_highlight(bool highlight) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (nametag_store_ == nullptr) {
+        last_error_ = "VrApp: no name-tag store wired";
+        return false;
+    }
+    if (!nametag_store_->set_speaking_highlight(highlight)) {
+        last_error_ = nametag_store_->options().last_error();
+        return false;
+    }
+    forward_nametag_events();
+    return true;
+}
+
+bool VrApp::reset_nametag_options() {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (nametag_store_ == nullptr) {
+        last_error_ = "VrApp: no name-tag store wired";
+        return false;
+    }
+    nametag_store_->reset();
+    forward_nametag_events();
+    return true;
+}
+
+bool VrApp::nametag_tag_state_for(const SocialRoster& roster,
+                                  const std::string& agent_id,
+                                  const double head_position[3],
+                                  const double head_orientation[4],
+                                  NameTagState* out) const {
+    if (nametag_store_ == nullptr) {
+        last_error_ = "VrApp: no name-tag store wired";
+        return false;
+    }
+    if (!nametag_store_->options().tag_state_for(
+            roster, agent_id, head_position, head_orientation, out)) {
+        last_error_ = nametag_store_->options().last_error();
+        return false;
+    }
+    return true;
+}
+
 std::string VrApp::summary_block(double now_s) const {
     if (summary_ == nullptr) return "";
     std::string block = summary_->block(now_s);
@@ -1023,6 +1127,9 @@ const char* VrApp::event_name(VrAppEventKind kind) {
         case VrAppEventKind::kTypingStarted: return "typing-started";
         case VrAppEventKind::kTypingStopped: return "typing-stopped";
         case VrAppEventKind::kTypingExpired: return "typing-expired";
+        case VrAppEventKind::kNameTagSettingChanged:
+            return "nametag-setting-changed";
+        case VrAppEventKind::kNameTagReset: return "nametag-reset";
     }
     return "unknown";
 }

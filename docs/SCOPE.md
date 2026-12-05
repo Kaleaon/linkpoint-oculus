@@ -344,9 +344,21 @@ docs/M15-APP.md.
   lifecycle on a subsystem that already exists. The Win32
   leg feeding the local keystroke and the core typing
   feed are Windows-gated / base-gated.
-- [ ] M15.2 name-tag options owned by the app (M10.7
-  options + M11.2 store as app calls, process state, no
-  session required).
+- [x] M15.2 name-tag options owned by the app
+  (Dec 5, 2026): `VrApp` takes an optional trailing
+  `NameTagOptionsStore*` and owns the M10.7 options
+  through it — show / hide, the distance cutoff, and the
+  speaking highlight as app calls, persisted
+  write-through on every change, so the wearer's choices
+  survive a relaunch; the calls need no session running
+  and move no clock, and a stop never touches them —
+  `include/linkpoint_oculus/xr_app.h` +
+  `src/xr_app.cpp`, harness 8259 checks, 0 failures (89
+  new) — see docs/M15-NAMETAG.md. The queue text named a
+  bare `NameTagOptions*`, but only the store's setters
+  save, so the app takes the store. The Filament leg and
+  the panel-to-store wiring are Windows-gated / leg
+  follow-ups.
 - [ ] M15.3 canned phrases owned by the app (M10.3
   panel as app calls — send to the log or drop into the
   keyboard draft, target switch included).

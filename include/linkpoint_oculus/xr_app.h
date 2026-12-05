@@ -220,6 +220,40 @@
 //     / typing_ids() / typing_line() are pure reads of the
 //     indicator, and the mirror window prints the line
 //     before login and after logout.
+//   * set_nametag_show_tags() / set_nametag_max_distance_m() /
+//     set_nametag_speaking_highlight() / reset_nametag_options()
+//     — the app owns the M10.7 name-tag options (M15.2):
+//     show / hide, the distance cutoff, and the speaking
+//     highlight as app calls, so the settings panel's
+//     name-tag rows and the mirror window never drive the
+//     options by hand. The app takes the M11.2 store, not
+//     the bare options: the store owns the options and its
+//     setters are the only write-through path, so an app
+//     call saves on every change and a store built at
+//     startup loads the wearer's last choices — the queue
+//     text named a bare NameTagOptions*, but a bare
+//     options pointer has no save path and the app's calls
+//     would silently stop persisting, which is the gap
+//     this item closes (see docs/M15-NAMETAG.md). The
+//     options' own events are forwarded as the app's
+//     (kNameTagSettingChanged / kNameTagReset, carrying
+//     the setting name and the new value). The options are
+//     process state, not session state — the tags are read
+//     before login and after logout — so the calls do NOT
+//     require a session running, the way the mic calls do
+//     not, and a stop never touches them: the wearer's tag
+//     choices survive logout the way the mic's mute does.
+//     They are not clock calls either: the options keep no
+//     time, so they take no now_s and never move the app's
+//     clock floor. nametag_tag_state_for() is the read the
+//     Filament leg calls once per avatar per frame, on the
+//     M10.7 contract. The panel's own wiring to the
+//     store's options is the leg's follow-up: the panel
+//     takes a NameTagOptions* and the store exposes its
+//     options read-only, so the leg cannot point the panel
+//     at the store's live options without breaking
+//     write-through — until that lands, the panel's clicks
+//     and the app's calls must not be wired at once.
 //   * clear_chat_search() — the app owns the M10.5
 //     filter's clear path (M14.3): one call clears the
 //     filter on the chat panel and, when the keyboard is
@@ -285,8 +319,9 @@
 // the mirror status, the session summary, the avatar
 // details panel, the onboarding gate, the chat-toast
 // notifier, the keyboard, the keyboard dispatch, the mic,
-// the chat scope selector, the gesture player, and the
-// typing indicator are optional
+// the chat scope selector, the gesture player, the
+// typing indicator, and the name-tag options store are
+// optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
 // means no panel to close, no status means no block, no
@@ -381,6 +416,7 @@
 #include "linkpoint_oculus/xr_mirror_status.h"
 #include "linkpoint_oculus/xr_mute_panel.h"
 #include "linkpoint_oculus/xr_nametag_panel.h"
+#include "linkpoint_oculus/xr_nametag_store.h"
 #include "linkpoint_oculus/xr_onboarding.h"
 #include "linkpoint_oculus/xr_onboarding_gate.h"
 #include "linkpoint_oculus/xr_panel_manager.h"
@@ -431,6 +467,14 @@ namespace lpoculus {
 // remote_timeout_s), not the tick's time. Local typing
 // changes emit no events (the keyboard already reports the
 // keystrokes), so there is no local-typing app event.
+// kNameTagSettingChanged / kNameTagReset are the M10.7
+// options' own events forwarded as the app's (M15.2): the
+// setting name and the new value, in the setting / value
+// fields, in the options' own order — a reset carries an
+// empty setting and value 0. The options emit on every
+// successful set, even a set of the value already held, so
+// the app forwards that too: the options are the authority
+// on what changed, and the app never second-guesses them.
 enum class VrAppEventKind : int {
     kSessionStarted = 0,
     kSessionStopped = 1,
@@ -451,6 +495,8 @@ enum class VrAppEventKind : int {
     kTypingStarted = 16,
     kTypingStopped = 17,
     kTypingExpired = 18,
+    kNameTagSettingChanged = 19,
+    kNameTagReset = 20,
 };
 
 struct VrAppEvent {
@@ -487,6 +533,15 @@ struct VrAppEvent {
     // time, last report + remote_timeout_s — the tick may
     // have landed after it); 0 for every other kind.
     double at_s = 0.0;
+    // The setting name for kNameTagSettingChanged
+    // ("show_tags" / "max_distance_m" /
+    // "speaking_highlight"); empty for every other kind
+    // (and for kNameTagReset).
+    std::string setting;
+    // The new value for kNameTagSettingChanged (bools as
+    // 0 / 1; max_distance_m the plain value); 0 for every
+    // other kind (and for kNameTagReset).
+    double value = 0.0;
 };
 
 // --- App hooks --------------------------------------------------------
@@ -541,7 +596,8 @@ struct VrAppPanels {
 // panel, the onboarding gate, the chat-toast
 // notifier, the keyboard, the keyboard dispatch, the
 // mic, the chat scope selector, the gesture player,
-// and the typing indicator are optional (null means unwired). The panels in
+// the typing indicator, and the name-tag options store
+// are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
 // play-time session's own clock (see the file comment).
@@ -564,7 +620,10 @@ struct VrAppPanels {
 // wired player never makes an invalid app. A wired
 // typing indicator must have a valid config too — a
 // config outside the M9.5 ranges makes an invalid app,
-// the way a wired keyboard with a bad config does.
+// the way a wired keyboard with a bad config does. A wired
+// name-tag store is always valid — it keeps no invalid
+// state and its setters gate every value — so a wired store
+// never makes an invalid app, the way a wired mic never does.
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -582,7 +641,8 @@ public:
           MicState* mic = nullptr,
           ChatScopeSelector* scope = nullptr,
           GesturePlayer* player = nullptr,
-          TypingIndicator* typing = nullptr)
+          TypingIndicator* typing = nullptr,
+          NameTagOptionsStore* nametag_store = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -604,6 +664,7 @@ public:
                              ? wired.gesture_picker->player()
                              : nullptr)),
           typing_(typing),
+          nametag_store_(nametag_store),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -1123,6 +1184,103 @@ public:
         return typing_ != nullptr ? typing_->typing_line(now_s) : "";
     }
 
+    // Show or hide every name tag (M15.2): the app owns
+    // the M10.7 options through the wired M11.2 store, so
+    // the settings panel's name-tag rows and the mirror
+    // window never drive the options by hand. The store's
+    // own event is forwarded as the app's
+    // kNameTagSettingChanged ("show_tags", 0 / 1). A set
+    // of the value already held still emits — the options
+    // emit on every successful set, and the app forwards
+    // what they emit. Refuses on an invalid app, with no
+    // name-tag store wired, or when the store refuses —
+    // the options untouched, last_error from the store.
+    // Does NOT require a session running: the options are
+    // process state, not session state (see the file
+    // comment), so the wearer hides the tags before login
+    // and the choice survives logout. Not a clock call:
+    // it never moves the app's clock floor.
+    bool set_nametag_show_tags(bool show);
+    // Set the tag cutoff in metres (M15.2), in (0, 1000].
+    // The store's event is forwarded as the app's
+    // kNameTagSettingChanged ("max_distance_m", the plain
+    // value). Refuses on an invalid app, with no store
+    // wired, or on an out-of-range / non-finite distance
+    // — the options untouched, the file unwritten,
+    // last_error from the store. Does NOT require a
+    // session running, and is not a clock call, like
+    // set_nametag_show_tags.
+    bool set_nametag_max_distance_m(double distance_m);
+    // Turn the speaking highlight on or off (M15.2). The
+    // store's event is forwarded as the app's
+    // kNameTagSettingChanged ("speaking_highlight", 0 / 1).
+    // Refuses on an invalid app or with no store wired —
+    // the options untouched, last_error set. Does NOT
+    // require a session running, and is not a clock call,
+    // like set_nametag_show_tags.
+    bool set_nametag_speaking_highlight(bool highlight);
+    // Restore every name-tag option to its default (M15.2)
+    // and persist that. The store's event is forwarded as
+    // the app's kNameTagReset (an empty setting, value 0).
+    // Refuses on an invalid app or with no store wired —
+    // the options untouched, last_error set. Does NOT
+    // require a session running, and is not a clock call,
+    // like set_nametag_show_tags.
+    bool reset_nametag_options();
+
+    // Whether name tags are shown (M15.2), read live from
+    // the wired store — true when no store is wired (the
+    // default: nothing recorded, so nothing hidden). A
+    // read-only call: it never requires a session running.
+    bool nametag_show_tags() const {
+        return nametag_store_ != nullptr
+                   ? nametag_store_->options().values().show_tags
+                   : true;
+    }
+    // The tag cutoff in metres (M15.2), read live from the
+    // wired store — 32.0 when no store is wired. A
+    // read-only call.
+    double nametag_max_distance_m() const {
+        return nametag_store_ != nullptr
+                   ? nametag_store_->options().values().max_distance_m
+                   : 32.0;
+    }
+    // Whether the speaking highlight is on (M15.2), read
+    // live from the wired store — true when no store is
+    // wired. A read-only call.
+    bool nametag_speaking_highlight() const {
+        return nametag_store_ != nullptr
+                   ? nametag_store_->options().values().speaking_highlight
+                   : true;
+    }
+    // True when every name-tag option is at its default
+    // (M15.2) — true when no store is wired. A read-only
+    // call.
+    bool nametag_is_default() const {
+        return nametag_store_ != nullptr
+                   ? nametag_store_->options().is_default()
+                   : true;
+    }
+    // The tag state for one avatar (M15.2): the visible /
+    // highlighted decision from the roster + the head pose
+    // under the wired options — the read the Filament leg
+    // calls once per avatar per frame, on the M10.7
+    // contract (visible is show_tags AND the roster's tag
+    // visibility at this cutoff; highlighted is visible
+    // AND speaking_highlight AND the avatar speaking).
+    // Refuses a null `out`, an unknown agent id, or bad
+    // head args — leaving *out untouched and setting
+    // last_error from the options — and with no store
+    // wired, last_error set from the app. Does NOT require
+    // a session running: the tags are read before login
+    // and after logout. A read-only call: it never moves
+    // the app's clock floor.
+    bool nametag_tag_state_for(const SocialRoster& roster,
+                               const std::string& agent_id,
+                               const double head_position[3],
+                               const double head_orientation[4],
+                               NameTagState* out) const;
+
     // The scope the next message goes to (M14.5), read
     // live from the wired selector — kNearby when no
     // selector is wired. A read-only call: it never
@@ -1226,6 +1384,16 @@ public:
     // the app, not through this pointer. A read-only
     // call.
     TypingIndicator* typing() const { return typing_; }
+    // The wired name-tag options store (M15.2) — the
+    // trailing argument when one was given; null when
+    // none is wired. The store owns the options the app
+    // drives, and it is the store the leg constructs at
+    // startup so the wearer's last choices load. The
+    // Win32 leg reads the values through the app, not
+    // through this pointer. A read-only call.
+    NameTagOptionsStore* nametag_store() const {
+        return nametag_store_;
+    }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -1322,6 +1490,14 @@ private:
     // keystroke feed forwards nothing.
     void forward_typing_events();
 
+    // Forward the name-tag options' events from the last
+    // store call into events_, mapping kSettingChanged /
+    // kReset onto the app's kNameTagSettingChanged /
+    // kNameTagReset, carrying the setting name and the new
+    // value, in the options' own order. No-op when no
+    // store is wired or the call changed nothing.
+    void forward_nametag_events();
+
     // Refresh the cached status block from the wired
     // MirrorStatus at now_s (M12.7). No-op when no status
     // is wired; a block refusal keeps the last good block
@@ -1366,6 +1542,7 @@ private:
     ChatScopeSelector* scope_ = nullptr;
     GesturePlayer* player_ = nullptr;
     TypingIndicator* typing_ = nullptr;
+    NameTagOptionsStore* nametag_store_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;

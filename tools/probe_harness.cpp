@@ -27241,6 +27241,426 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M15.2 name-tag options owned by the app --------------------
+    // The app owns the M10.7 options through the M11.2 store:
+    // show / hide, the distance cutoff, and the speaking
+    // highlight as app calls, persisted write-through on
+    // every change, so the wearer's choices survive a
+    // relaunch. The calls are process state, not session
+    // state — they never require a session running and never
+    // move the app clock — and a stop never touches them.
+    {
+        const std::filesystem::path appnametag_tmp =
+            unique_harness_dir("lpoculus_appnametag_harness");
+        std::filesystem::remove_all(appnametag_tmp);
+        std::filesystem::create_directories(appnametag_tmp);
+        const std::string nametag_file =
+            (appnametag_tmp / "nametag_options.txt").string();
+
+        auto make_presence = [](const char* id, const char* name,
+                                double x, double y, double z,
+                                double voice = 0.0) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = voice;
+            return p;
+        };
+        // Head at the origin, 1.6 m up, facing +X (identity
+        // orientation): avatars ahead on +X are in view.
+        const double kHead[3] = {0.0, 0.0, 1.6};
+        const double kForward[4] = {0.0, 0.0, 0.0, 1.0};
+
+        auto file_lines = [](const std::string& path) {
+            std::ifstream in(path);
+            std::vector<std::string> lines;
+            std::string line;
+            while (std::getline(in, line)) lines.push_back(line);
+            return lines;
+        };
+        auto nametag_events_are = [](const VrApp& app,
+                                     const std::vector<VrAppEvent>& want) {
+            if (app.events().size() != want.size()) return false;
+            for (std::size_t i = 0; i < want.size(); ++i) {
+                if (app.events()[i].kind != want[i].kind) return false;
+                if (app.events()[i].setting != want[i].setting)
+                    return false;
+                if (app.events()[i].value != want[i].value) return false;
+            }
+            return true;
+        };
+        auto nametag_changed = [](const std::string& setting,
+                                  double value) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kNameTagSettingChanged;
+            e.setting = setting;
+            e.value = value;
+            return e;
+        };
+        auto nametag_reset = []() {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kNameTagReset;
+            return e;
+        };
+
+        // The wired case: a fresh app keeps the store and
+        // reads the defaults, and the tag state for a quiet
+        // avatar in view is visible, not highlighted.
+        {
+            NameTagOptionsStore store(nametag_file);
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, &store);
+            check(app.is_valid(), "appnametag: wired app valid");
+            check(app.nametag_store() == &store,
+                  "appnametag: store kept");
+            check(app.nametag_show_tags(),
+                  "appnametag: fresh tags shown");
+            check(app.nametag_max_distance_m() == 32.0,
+                  "appnametag: fresh distance 32 m");
+            check(app.nametag_speaking_highlight(),
+                  "appnametag: fresh highlight on");
+            check(app.nametag_is_default(),
+                  "appnametag: fresh is default");
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 5.0, 0.0, 0.0),
+                      10.0),
+                  "appnametag: Alice arrives");
+            NameTagState state;
+            check(app.nametag_tag_state_for(roster, "a", kHead,
+                                            kForward, &state) &&
+                      state.visible && !state.highlighted,
+                  "appnametag: quiet avatar visible, not "
+                  "highlighted");
+        }
+
+        // The sets: each one forwards the options' event
+        // and writes the file through immediately — the
+        // file, read back, holds exactly what the app set.
+        {
+            NameTagOptionsStore store(nametag_file);
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, &store);
+            check(app.set_nametag_show_tags(false),
+                  "appnametag: hide runs");
+            check(nametag_events_are(
+                      app, {nametag_changed("show_tags", 0.0)}),
+                  "appnametag: hide forwards setting-changed");
+            check(!app.nametag_show_tags(),
+                  "appnametag: tags hidden after hide");
+            check(file_lines(nametag_file) ==
+                      std::vector<std::string>{"show_tags=0",
+                                               "max_distance_m=32",
+                                               "speaking_highlight=1"},
+                  "appnametag: hide written through");
+            check(app.set_nametag_max_distance_m(16.5),
+                  "appnametag: 16.5 m runs");
+            check(nametag_events_are(
+                      app, {nametag_changed("max_distance_m", 16.5)}),
+                  "appnametag: distance forwards setting-changed");
+            check(app.nametag_max_distance_m() == 16.5,
+                  "appnametag: distance reads 16.5");
+            check(file_lines(nametag_file) ==
+                      std::vector<std::string>{"show_tags=0",
+                                               "max_distance_m=16.5",
+                                               "speaking_highlight=1"},
+                  "appnametag: distance written through");
+            check(app.set_nametag_speaking_highlight(false),
+                  "appnametag: highlight off runs");
+            check(nametag_events_are(
+                      app,
+                      {nametag_changed("speaking_highlight", 0.0)}),
+                  "appnametag: highlight forwards setting-changed");
+            check(!app.nametag_speaking_highlight(),
+                  "appnametag: highlight off after set");
+            check(file_lines(nametag_file) ==
+                      std::vector<std::string>{"show_tags=0",
+                                               "max_distance_m=16.5",
+                                               "speaking_highlight=0"},
+                  "appnametag: highlight written through");
+            check(!app.nametag_is_default(),
+                  "appnametag: changed is not default");
+            // A set of the value already held still emits:
+            // the options emit on every successful set, and
+            // the app forwards what they emit.
+            check(app.set_nametag_show_tags(false),
+                  "appnametag: repeat hide runs");
+            check(nametag_events_are(
+                      app, {nametag_changed("show_tags", 0.0)}),
+                  "appnametag: repeat hide still emits");
+        }
+
+        // Persistence: a fresh store built on the same
+        // path — the shape of the leg constructing it at
+        // startup — loads exactly what the app saved, and
+        // a fresh app on that store reads it too.
+        {
+            NameTagOptionsStore reloaded(nametag_file);
+            check(!reloaded.options().values().show_tags,
+                  "appnametag: reload hides tags");
+            check(reloaded.options().values().max_distance_m == 16.5,
+                  "appnametag: reload reads 16.5 m");
+            check(!reloaded.options().values().speaking_highlight,
+                  "appnametag: reload highlight off");
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, &reloaded);
+            check(!app.nametag_show_tags(),
+                  "appnametag: reloaded app hides tags");
+            check(app.nametag_max_distance_m() == 16.5,
+                  "appnametag: reloaded app reads 16.5");
+            check(!app.nametag_speaking_highlight(),
+                  "appnametag: reloaded app highlight off");
+        }
+
+        // Reset: every option back to its default, one
+        // kNameTagReset, and the file back to defaults.
+        {
+            NameTagOptionsStore store(nametag_file);
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, &store);
+            check(app.reset_nametag_options(),
+                  "appnametag: reset runs");
+            check(nametag_events_are(app, {nametag_reset()}),
+                  "appnametag: reset forwards reset");
+            check(app.nametag_is_default(),
+                  "appnametag: reset is default");
+            check(app.nametag_show_tags() &&
+                      app.nametag_max_distance_m() == 32.0 &&
+                      app.nametag_speaking_highlight(),
+                  "appnametag: reset reads defaults");
+            check(file_lines(nametag_file) ==
+                      std::vector<std::string>{"show_tags=1",
+                                               "max_distance_m=32",
+                                               "speaking_highlight=1"},
+                  "appnametag: reset written through");
+        }
+
+        // The tag state through the app: hidden tags hide
+        // everything (even an unknown id — no error), the
+        // cutoff moves visibility, and the highlight
+        // follows a speaking avatar only while it is on.
+        {
+            NameTagOptionsStore store(nametag_file);
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, &store);
+            SocialRoster roster;
+            check(roster.update_presence(
+                      make_presence("far", "Far", 40.0, 0.0, 0.0),
+                      10.0),
+                  "appnametag: state far arrives");
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 5.0, 0.0, 0.0, 0.5),
+                      10.0),
+                  "appnametag: state Alice arrives");
+            NameTagState state;
+            check(app.nametag_tag_state_for(roster, "far", kHead,
+                                            kForward, &state) &&
+                      !state.visible,
+                  "appnametag: 40 m hidden at default 32");
+            check(app.nametag_tag_state_for(roster, "a", kHead,
+                                            kForward, &state) &&
+                      state.visible && state.highlighted,
+                  "appnametag: speaking highlighted");
+            check(app.set_nametag_speaking_highlight(false),
+                  "appnametag: state highlight off runs");
+            check(app.nametag_tag_state_for(roster, "a", kHead,
+                                            kForward, &state) &&
+                      state.visible && !state.highlighted,
+                  "appnametag: highlight off not highlighted");
+            check(app.set_nametag_max_distance_m(64.0),
+                  "appnametag: state 64 m runs");
+            check(app.nametag_tag_state_for(roster, "far", kHead,
+                                            kForward, &state) &&
+                      state.visible,
+                  "appnametag: 40 m visible at 64");
+            check(app.set_nametag_show_tags(false),
+                  "appnametag: state hide runs");
+            check(app.nametag_tag_state_for(roster, "a", kHead,
+                                            kForward, &state) &&
+                      !state.visible && !state.highlighted,
+                  "appnametag: hidden not visible");
+            check(app.nametag_tag_state_for(roster, "ghost", kHead,
+                                            kForward, &state),
+                  "appnametag: hidden unknown id is not an error");
+            check(!state.visible,
+                  "appnametag: hidden unknown id not visible");
+            check(app.set_nametag_show_tags(true),
+                  "appnametag: state show runs");
+            NameTagState keep{true, true};
+            check(!app.nametag_tag_state_for(roster, "ghost", kHead,
+                                             kForward, &keep) &&
+                      keep.visible && keep.highlighted,
+                  "appnametag: unknown id refuses, out untouched");
+            check(!app.nametag_tag_state_for(roster, "a", kHead,
+                                             kForward, nullptr),
+                  "appnametag: null out refuses");
+            const double kBadHead[3] = {std::nan(""), 0.0, 1.6};
+            check(!app.nametag_tag_state_for(roster, "a", kBadHead,
+                                             kForward, &state),
+                  "appnametag: bad head refuses");
+        }
+
+        // No session required: the calls run before the
+        // first start and after logout, the choices survive
+        // a stop, and the sets never move the app clock.
+        {
+            NameTagOptionsStore store(nametag_file);
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, &store);
+            check(app.set_nametag_show_tags(false),
+                  "appnametag: set before start runs");
+            check(app.set_nametag_max_distance_m(16.0),
+                  "appnametag: distance before start runs");
+            check(app.start_session(100.0),
+                  "appnametag: no-session start runs");
+            check(app.last_seen_s() == 100.0,
+                  "appnametag: start sets the clock");
+            check(app.set_nametag_speaking_highlight(false),
+                  "appnametag: set in session runs");
+            check(app.last_seen_s() == 100.0,
+                  "appnametag: set moves no clock");
+            check(app.stop_session(110.0),
+                  "appnametag: no-session stop runs");
+            check(!app.nametag_show_tags() &&
+                      app.nametag_max_distance_m() == 16.0 &&
+                      !app.nametag_speaking_highlight(),
+                  "appnametag: choices survive logout");
+            check(app.set_nametag_show_tags(true),
+                  "appnametag: set after stop runs");
+            check(nametag_events_are(
+                      app, {nametag_changed("show_tags", 1.0)}),
+                  "appnametag: set after stop forwards");
+            check(app.last_seen_s() == 110.0,
+                  "appnametag: set after stop moves no clock");
+        }
+
+        // Refusals: no store wired, an invalid app, and a
+        // bad distance — the options and the file untouched.
+        {
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp unwired(&session, &idle);
+            check(unwired.is_valid(),
+                  "appnametag: unwired app valid");
+            check(unwired.nametag_store() == nullptr,
+                  "appnametag: unwired store null");
+            check(unwired.nametag_show_tags(),
+                  "appnametag: unwired tags shown");
+            check(unwired.nametag_max_distance_m() == 32.0,
+                  "appnametag: unwired distance 32");
+            check(unwired.nametag_speaking_highlight(),
+                  "appnametag: unwired highlight on");
+            check(unwired.nametag_is_default(),
+                  "appnametag: unwired is default");
+            check(!unwired.set_nametag_show_tags(false),
+                  "appnametag: unwired hide refuses");
+            check(!unwired.set_nametag_max_distance_m(16.0),
+                  "appnametag: unwired distance refuses");
+            check(!unwired.set_nametag_speaking_highlight(false),
+                  "appnametag: unwired highlight refuses");
+            check(!unwired.reset_nametag_options(),
+                  "appnametag: unwired reset refuses");
+            check(unwired.events().empty(),
+                  "appnametag: unwired refusals emit nothing");
+            SocialRoster roster;
+            NameTagState state;
+            check(!unwired.nametag_tag_state_for(roster, "a", kHead,
+                                                  kForward, &state),
+                  "appnametag: unwired tag state refuses");
+            check(!unwired.last_error().empty(),
+                  "appnametag: unwired tag state sets an error");
+            NameTagOptionsStore invalid_store(nametag_file);
+            VrApp invalid(nullptr, &idle, nullptr, nullptr, nullptr,
+                          VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                          nullptr, nullptr, nullptr, nullptr, nullptr,
+                          nullptr, nullptr, nullptr, &invalid_store);
+            check(!invalid.is_valid(),
+                  "appnametag: invalid app refused");
+            check(!invalid.set_nametag_show_tags(false),
+                  "appnametag: invalid hide refuses");
+        }
+        {
+            NameTagOptionsStore store(nametag_file);
+            PlayTimeStore play_store;
+            PlayTimeSession session(&play_store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, &store);
+            const std::vector<std::string> before =
+                file_lines(nametag_file);
+            const double kNaN = std::numeric_limits<double>::quiet_NaN();
+            check(!app.set_nametag_max_distance_m(0.0),
+                  "appnametag: zero distance refuses");
+            check(!app.set_nametag_max_distance_m(-1.0),
+                  "appnametag: negative distance refuses");
+            check(!app.set_nametag_max_distance_m(kNaN),
+                  "appnametag: NaN distance refuses");
+            check(!app.set_nametag_max_distance_m(1001.0),
+                  "appnametag: 1001 m refuses");
+            check(app.events().empty(),
+                  "appnametag: bad distances emit nothing");
+            check(app.nametag_max_distance_m() == 16.0,
+                  "appnametag: bad distances leave the options");
+            check(file_lines(nametag_file) == before,
+                  "appnametag: bad distances leave the file");
+            check(!app.last_error().empty(),
+                  "appnametag: bad distance sets an error");
+            // The boundary holds: 1000 is the largest
+            // cutoff the options take.
+            check(app.set_nametag_max_distance_m(1000.0),
+                  "appnametag: 1000 m runs");
+            check(app.nametag_max_distance_m() == 1000.0,
+                  "appnametag: 1000 m reads back");
+            check(app.reset_nametag_options(),
+                  "appnametag: boundary reset runs");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kNameTagSettingChanged)) ==
+                      "nametag-setting-changed",
+                  "appnametag: setting-changed event named");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kNameTagReset)) == "nametag-reset",
+                  "appnametag: reset event named");
+        }
+
+        std::filesystem::remove_all(appnametag_tmp);
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,
