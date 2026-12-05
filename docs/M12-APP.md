@@ -80,13 +80,23 @@ on linkpoint-base.
   failures (95 new). Pure shell lifecycle on the M7.6 flow +
   the M1 ToS record; the Win32 leg asking the gate before
   login is Windows-gated.
-- [ ] **M12.6 diagnostics flush at logout**: the M7.4
-  teardown gains the M1 flush — stopping the session
-  flushes the queued report queue (on the background
-  thread main.cpp already uses at launch) so a session's
-  reports go out at logout instead of waiting for the
-  next launch. Pure shell wiring on the M1 reporter;
-  delivery still waits on the ingest endpoint.
+- [x] **M12.6 diagnostics flush at logout** (Dec 4, 2026):
+  the M7.4 teardown gains the M1 flush — stopping the
+  session flushes the queued report queue (on the
+  background thread main.cpp already uses at launch) so a
+  session's reports go out at logout instead of waiting
+  for the next launch. Both teardown owners request it
+  last — `LogoutFlow::confirm()` (step
+  `diagnostics_flushed`) and `VrApp::stop_session()`
+  (event `kDiagnosticsFlushRequested`) — via the hook
+  pattern, so a refused stop requests nothing and an
+  unwired teardown stops fine; a double request is
+  benign (an empty-queue flush sends nothing). Harness
+  6992 checks, 0 failures (69 new) — see
+  docs/M12-DIAGNOSTICS-FLUSH.md. Pure shell wiring on
+  the M1 reporter; delivery still waits on the ingest
+  endpoint; the Win32 leg wiring the hooks to
+  `flush_reports_async()` is the next chunk.
 - [ ] **M12.7 mirror status live assembly per frame**: the
   app refreshes the M7.3 block (including the M11.6
   voice line) once per tick and hands the mirror window

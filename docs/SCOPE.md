@@ -119,7 +119,17 @@ M11 is complete. M12 is the queue that finishes the wiring job: the VrApp object
 - [x] M12.3 keyboard submit dispatch (Dec 4, 2026): `KeyboardDispatch` — one submit target per keyboard opening (chat draft vs search query), the submitted text dispatched to the chat log or the chat filter, never both, never neither — `include/linkpoint_oculus/xr_keyboard_dispatch.h` + `src/xr_keyboard_dispatch.cpp`, harness 6674 checks, 0 failures (129 new) — see docs/M12-KEYBOARD-DISPATCH.md. Pure shell dispatch; sending chat waits on the `lp_*` chat surface.
 - [x] M12.4 new chat message → toast (Dec 4, 2026): `ChatToastNotifier` (incoming non-self messages post M8.1 toasts, truncated like panel rows, stamp-anchored seen tracking, `missed_messages()` latch, `resync()`), harness 6828 checks, 0 failures (154 new) — see docs/M12-CHAT-TOAST.md. Pure shell presentation; the Filament leg drawing the toasts is Windows-gated.
 - [x] M12.5 onboarding gate at startup (Dec 4, 2026): `OnboardingGate` (fail-closed until `startup()` decides; a Skip opens the gate for the session only, the next launch offers onboarding again; completion persisted across restarts) — `include/linkpoint_oculus/xr_onboarding_gate.h` + `src/xr_onboarding_gate.cpp`, harness 6923 checks, 0 failures (95 new) — see docs/M12-ONBOARDING-GATE.md. Pure shell lifecycle on the M7.6 flow + the M1 ToS record; the Win32 leg asking the gate before login is Windows-gated.
-- [ ] M12.6 diagnostics flush at logout.
+- [x] M12.6 diagnostics flush at logout (Dec 4, 2026): the
+  M7.4 teardown gains the M1 flush — both teardown owners
+  request it last via the hook pattern
+  (`LogoutFlow::confirm()` step `diagnostics_flushed`,
+  `VrApp::stop_session()` event
+  `kDiagnosticsFlushRequested`), on the background thread
+  the shell already uses at launch; harness 6992 checks, 0
+  failures (69 new) — see docs/M12-DIAGNOSTICS-FLUSH.md.
+  Delivery still waits on the ingest endpoint; the Win32
+  leg wiring the hooks to `flush_reports_async()` is the
+  next chunk.
 - [ ] M12.7 mirror status live assembly per frame.
 
 ## Explicitly NOT in M1

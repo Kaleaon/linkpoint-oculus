@@ -73,10 +73,14 @@ bool VrApp::stop_session(double now_s) {
         return false;
     }
     // M7.4 teardown order: close the open panel, stop the
-    // play-time session, stop the resumer. The panel close
-    // is not rolled back if the play-time stop then refuses
+    // play-time session, stop the resumer, request the
+    // M1 diagnostics flush (M12.6). The panel close is
+    // not rolled back if the play-time stop then refuses
     // (see the header comment); the resumer stop runs only
-    // once the play-time session has stopped.
+    // once the play-time session has stopped; the flush
+    // is requested only once the session has fully
+    // stopped, and only when the hook is wired — a
+    // refused stop requests nothing.
     if (panels_ != nullptr && panels_->current() != PanelId::kNone) {
         (void)panels_->close();
     }
@@ -85,8 +89,17 @@ bool VrApp::stop_session(double now_s) {
         return false;
     }
     if (resumer_ != nullptr) resumer_->stop();
+    bool flush_requested = false;
+    if (hooks_.request_diagnostics_flush) {
+        hooks_.request_diagnostics_flush();
+        flush_requested = true;
+    }
     last_now_s_ = now_s;
     events_.push_back(VrAppEvent{VrAppEventKind::kSessionStopped, 0.0});
+    if (flush_requested) {
+        events_.push_back(VrAppEvent{
+            VrAppEventKind::kDiagnosticsFlushRequested, 0.0});
+    }
     return true;
 }
 
@@ -131,6 +144,8 @@ const char* VrApp::event_name(VrAppEventKind kind) {
         case VrAppEventKind::kSessionStopped: return "session-stopped";
         case VrAppEventKind::kWentAway: return "went-away";
         case VrAppEventKind::kReturned: return "returned";
+        case VrAppEventKind::kDiagnosticsFlushRequested:
+            return "diagnostics-flush-requested";
     }
     return "unknown";
 }

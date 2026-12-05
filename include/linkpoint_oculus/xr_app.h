@@ -11,8 +11,13 @@
 //     order: close the open panel, stop the play-time
 //     session (which writes the finished session back to
 //     the store), stop the resumer (which zeroes the stored
-//     password). Starting notes activity on the idle
-//     tracker, so a fresh session starts active.
+//     password), request the M1 diagnostics flush (M12.6 —
+//     the queued reports go out at logout instead of
+//     waiting for the next launch; the request runs the
+//     hook on the background thread mirror_window already
+//     uses at launch, never on the teardown path itself).
+//     Starting notes activity on the idle tracker, so a
+//     fresh session starts active.
 //   * tick(now, had_input) — the per-frame heartbeat the
 //     frame loop calls: input notes activity on the idle
 //     tracker (a quiet frame advances it instead), the
@@ -63,6 +68,7 @@
 // live grid data.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -80,16 +86,37 @@ namespace lpoculus {
 // kWentAway carries the idle seconds at the transition;
 // kReturned carries the idle seconds the return ended
 // (the idle tracker's own numbers, forwarded).
+// kDiagnosticsFlushRequested carries idle_s 0: a
+// successful stop_session asked for the M1 flush (the
+// request only — the background thread sends the
+// reports, so the event never means "sent").
 enum class VrAppEventKind : int {
     kSessionStarted = 0,
     kSessionStopped = 1,
     kWentAway = 2,
     kReturned = 3,
+    kDiagnosticsFlushRequested = 4,
 };
 
 struct VrAppEvent {
     VrAppEventKind kind = VrAppEventKind::kSessionStarted;
     double idle_s = 0.0;
+};
+
+// --- App hooks --------------------------------------------------------
+// request_diagnostics_flush: the app asks for the M1
+// queued reports to be sent — on the background thread
+// (mirror_window's flush_reports_async), never on the
+// teardown path itself. May be empty: an unwired app
+// stops the session without requesting a flush, and
+// emits no flush event. Both teardown paths (this app
+// and LogoutFlow::confirm) may request the flush for
+// one logout: a flush on an empty queue sends nothing,
+// and two overlapping flushes can at most re-POST one
+// report (the ingest dedupes by id), so the double
+// request is benign.
+struct VrAppHooks {
+    std::function<void()> request_diagnostics_flush;
 };
 
 // --- The app ----------------------------------------------------------
@@ -103,12 +130,14 @@ public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
           SessionResumer* resumer = nullptr,
           PanelManager* panels = nullptr,
-          MirrorStatus* status = nullptr)
+          MirrorStatus* status = nullptr,
+          const VrAppHooks& hooks = VrAppHooks())
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
           panels_(panels),
           status_(status),
+          hooks_(hooks),
           valid_(play_time != nullptr && idle != nullptr) {}
 
     // True when the app was built on a live play-time
@@ -140,12 +169,16 @@ public:
     // manager is wired and a panel is open), stop the
     // play-time session (which writes the finished
     // session back to the store), stop the resumer (which
-    // zeroes the stored password). Refuses on an invalid
-    // app, a bad / backwards clock, or no session running
-    // — the subsystems untouched, last_error set, no
-    // event. See the header comment for the one partial
-    // case (a play-time refusal after the panel closed).
-    // On success emits one kSessionStopped.
+    // zeroes the stored password), request the M1
+    // diagnostics flush (when the hook is wired — the
+    // request runs on the background thread, never here).
+    // Refuses on an invalid app, a bad / backwards clock,
+    // or no session running — the subsystems untouched,
+    // last_error set, no event, and no flush requested.
+    // See the header comment for the one partial case (a
+    // play-time refusal after the panel closed). On
+    // success emits kSessionStopped, then
+    // kDiagnosticsFlushRequested when the hook ran.
     bool stop_session(double now_s);
 
     // The per-frame heartbeat at now_s: when had_input is
@@ -209,6 +242,7 @@ private:
     SessionResumer* resumer_ = nullptr;
     PanelManager* panels_ = nullptr;
     MirrorStatus* status_ = nullptr;
+    VrAppHooks hooks_;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::vector<VrAppEvent> events_;

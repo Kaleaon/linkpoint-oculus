@@ -16,12 +16,23 @@
 //      loaded DLL; a safe no-op when nothing is linked),
 //   4. the base bridge unloads (the app's hook — the
 //      DLL is dropped only after the session is gone).
+//   5. the diagnostics flush is requested (the app's
+//      hook — the M1 queued reports go out on the
+//      background thread the hook runs, mirror_window's
+//      flush_reports_async; the flush needs neither the
+//      DLL nor the frame loop, so it runs last, after
+//      everything else is torn down). M12.6.
 // The order matters: logging out while a reconnect login
 // is in flight on the worker thread would race lp_login
 // against lp_logout, and unloading the DLL under a live
 // session would strand the grid circuit. The flow records
 // every step it ran, in order, in teardown_steps() —
-// the harness proves the order, the app trusts it.
+// the harness proves the order, the app trusts it. Both
+// teardown paths (this flow and VrApp::stop_session)
+// may request the flush for one logout: a flush on an
+// empty queue sends nothing, and two overlapping flushes
+// can at most re-POST one report (the ingest dedupes by
+// id), so the double request is benign.
 //
 // Two endings share the one panel: request_logout() ends
 // the session and returns the wearer to the login screen;
@@ -125,11 +136,16 @@ struct LogoutEvent {
 // stop_frame_loop: the app stops its frame loop (nothing
 // renders or locates after this). unload_bridge: the app
 // drops the base DLL (only after the session is gone).
-// Either hook may be empty — an empty hook skips its
-// step and the step is not recorded.
+// request_diagnostics_flush: the app asks for the M1
+// queued reports to be sent — on the background thread
+// (mirror_window's flush_reports_async), never on the
+// teardown path itself. Either hook may be empty — an
+// empty hook skips its step and the step is simply not
+// recorded.
 struct LogoutTeardownHooks {
     std::function<void()> stop_frame_loop;
     std::function<void()> unload_bridge;
+    std::function<void()> request_diagnostics_flush;
 };
 
 // --- Teardown step names ----------------------------------------------
@@ -138,6 +154,8 @@ inline constexpr const char* kLogoutStepFrameLoop = "frame_loop_stopped";
 inline constexpr const char* kLogoutStepResumer = "resumer_stopped";
 inline constexpr const char* kLogoutStepBridgeLogout = "bridge_logged_out";
 inline constexpr const char* kLogoutStepBridgeUnload = "bridge_unloaded";
+inline constexpr const char* kLogoutStepDiagnosticsFlush =
+    "diagnostics_flushed";
 
 // --- Default panel geometry -------------------------------------------
 // A panel 0.9 m wide by 0.4 m high (2 rows of 0.2 m),

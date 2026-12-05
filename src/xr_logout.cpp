@@ -162,9 +162,10 @@ bool LogoutFlow::confirm() {
     // so nothing renders or locates after this point; the
     // resumer next, so an in-flight reconnect is cancelled
     // and joined before the session is torn down; the
-    // bridge logout next; the DLL unload last, only after
-    // the session is gone. A null component or an empty
-    // hook skips its step — the step is simply not recorded.
+    // bridge logout next; the DLL unload next, only after
+    // the session is gone; the diagnostics flush last.
+    // A null component or an empty hook skips its step —
+    // the step is simply not recorded.
     if (hooks_.stop_frame_loop) {
         hooks_.stop_frame_loop();
         record_step(kLogoutStepFrameLoop);
@@ -180,6 +181,17 @@ bool LogoutFlow::confirm() {
     if (hooks_.unload_bridge) {
         hooks_.unload_bridge();
         record_step(kLogoutStepBridgeUnload);
+    }
+    // M12.6: the session's queued reports go out at
+    // logout, on the background thread the hook runs
+    // (mirror_window's flush_reports_async) — never on
+    // the teardown path itself. An empty hook skips
+    // the step, like the other hooks. The flush needs
+    // neither the DLL nor the frame loop, so it runs
+    // last, after everything else is torn down.
+    if (hooks_.request_diagnostics_flush) {
+        hooks_.request_diagnostics_flush();
+        record_step(kLogoutStepDiagnosticsFlush);
     }
     outcome_ = mode_ == LogoutMode::kQuit ? LogoutOutcome::kQuit
                                           : LogoutOutcome::kLoggedOut;

@@ -22185,6 +22185,330 @@ int main(int argc, char** argv) {
         std::filesystem::remove_all(gate_tmp);
     }
 
+    // --- M12.6 diagnostics flush at logout -----------------------
+    // The M7.4 teardown gains the M1 flush: stopping the
+    // session asks for the queued reports to go out (on
+    // the background thread the hook runs), in both
+    // teardown owners — the in-VR LogoutFlow confirm and
+    // VrApp stop_session — as the last step. A refused
+    // stop requests nothing, and an unwired teardown
+    // stops fine without one. The hook is the seam: the
+    // harness proves the request fires once, in order,
+    // and only on a successful stop — the background
+    // thread and the POST itself are the Windows leg's.
+    {
+        // Step name.
+        check(std::string(kLogoutStepDiagnosticsFlush) ==
+                  "diagnostics_flushed",
+              "diagflush: step name");
+
+        // Names.
+        check(std::string(VrApp::event_name(
+                  VrAppEventKind::kDiagnosticsFlushRequested)) ==
+                  "diagnostics-flush-requested",
+              "diagflush: event name flush requested");
+
+        // A full logout confirm with every hook wired:
+        // five steps, the flush last, every hook once.
+        {
+            std::vector<std::string> order;
+            int flush_calls = 0;
+            LogoutTeardownHooks hooks;
+            hooks.stop_frame_loop = [&order] {
+                order.push_back("frame_loop_stopped");
+            };
+            hooks.unload_bridge = [&order] {
+                order.push_back("bridge_unloaded");
+            };
+            hooks.request_diagnostics_flush = [&order, &flush_calls] {
+                ++flush_calls;
+                order.push_back("diagnostics_flushed");
+            };
+            BaseBridge bridge;
+            check(bridge.load(argv[1]), "diagflush: mock loaded");
+            LoginController ctl(bridge);
+            SessionResumer resumer(ctl);
+            check(resumer.on_connected(
+                      mock_request("resume-user", "not-a-real-password"),
+                      LpLoginResult()),
+                  "diagflush: resumer connected");
+            LogoutFlow flow(&bridge, &resumer, hooks);
+            check(flow.request_logout(), "diagflush: confirm-run opens");
+            check(flow.confirm(), "diagflush: confirm runs");
+            check(flow.teardown_steps().size() == 5,
+                  "diagflush: five teardown steps");
+            check(flow.teardown_steps()[0] ==
+                      std::string(kLogoutStepFrameLoop),
+                  "diagflush: step 1 frame loop");
+            check(flow.teardown_steps()[1] ==
+                      std::string(kLogoutStepResumer),
+                  "diagflush: step 2 resumer");
+            check(flow.teardown_steps()[2] ==
+                      std::string(kLogoutStepBridgeLogout),
+                  "diagflush: step 3 bridge logout");
+            check(flow.teardown_steps()[3] ==
+                      std::string(kLogoutStepBridgeUnload),
+                  "diagflush: step 4 bridge unload");
+            check(flow.teardown_steps()[4] ==
+                      std::string(kLogoutStepDiagnosticsFlush),
+                  "diagflush: step 5 diagnostics flush");
+            check(flush_calls == 1,
+                  "diagflush: flush requested exactly once");
+            check(order.size() == 3 &&
+                      order[0] == "frame_loop_stopped" &&
+                      order[1] == "bridge_unloaded" &&
+                      order[2] == "diagnostics_flushed",
+                  "diagflush: hooks ran in teardown order");
+            check(flow.events().size() == 7 &&
+                      flow.events()[6].kind ==
+                          LogoutEventKind::kTeardownStep &&
+                      flow.events()[6].step == "diagnostics_flushed",
+                  "diagflush: flush is the last teardown event");
+            ctl.join();
+        }
+
+        // An empty flush hook skips the step; the other
+        // hooks still run, and the flow still confirms.
+        {
+            int calls = 0;
+            LogoutTeardownHooks hooks;
+            hooks.stop_frame_loop = [&calls] { ++calls; };
+            hooks.unload_bridge = [&calls] { ++calls; };
+            LogoutFlow flow(nullptr, nullptr, hooks);
+            check(flow.request_logout(),
+                  "diagflush: unwired-flush run opens");
+            check(flow.confirm(), "diagflush: unwired-flush confirm runs");
+            check(flow.teardown_steps().size() == 2,
+                  "diagflush: unwired flush records two steps");
+            check(flow.teardown_steps()[1] ==
+                      std::string(kLogoutStepBridgeUnload),
+                  "diagflush: unwired flush ends at unload");
+            check(calls == 2, "diagflush: unwired flush runs other hooks");
+        }
+
+        // Cancel requests no flush and records no steps.
+        // A refused confirm requests no flush either.
+        {
+            int flush_calls = 0;
+            LogoutTeardownHooks hooks;
+            hooks.request_diagnostics_flush = [&flush_calls] {
+                ++flush_calls;
+            };
+            LogoutFlow flow(nullptr, nullptr, hooks);
+            check(!flow.confirm(),
+                  "diagflush: confirm refused while hidden");
+            check(flush_calls == 0,
+                  "diagflush: refused confirm flushes nothing");
+            check(flow.request_logout(), "diagflush: cancel-run opens");
+            check(flow.cancel(), "diagflush: cancel runs");
+            check(flush_calls == 0, "diagflush: cancel flushes nothing");
+            check(flow.teardown_steps().empty(),
+                  "diagflush: cancel records no steps");
+        }
+
+        // An invalid panel refuses every request, so no
+        // flush can fire from it.
+        {
+            int flush_calls = 0;
+            LogoutTeardownHooks hooks;
+            hooks.request_diagnostics_flush = [&flush_calls] {
+                ++flush_calls;
+            };
+            UiPanel bad = default_logout_panel(0);
+            bad.width_m = 0.0;
+            LogoutFlow flow(nullptr, nullptr, bad, hooks);
+            check(!flow.is_valid(), "diagflush: bad panel invalid");
+            check(!flow.request_logout(),
+                  "diagflush: bad panel refuses open");
+            check(!flow.confirm(), "diagflush: bad panel refuses confirm");
+            check(flush_calls == 0,
+                  "diagflush: bad panel flushes nothing");
+        }
+
+        // A quit confirm flushes too — same teardown,
+        // only the outcome differs.
+        {
+            int flush_calls = 0;
+            LogoutTeardownHooks hooks;
+            hooks.request_diagnostics_flush = [&flush_calls] {
+                ++flush_calls;
+            };
+            LogoutFlow flow(nullptr, nullptr, hooks);
+            check(flow.request_quit(), "diagflush: quit-run opens");
+            check(flow.confirm(), "diagflush: quit confirm runs");
+            check(flow.outcome() == LogoutOutcome::kQuit,
+                  "diagflush: quit outcome");
+            check(flow.teardown_steps().size() == 1 &&
+                      flow.teardown_steps()[0] ==
+                          std::string(kLogoutStepDiagnosticsFlush),
+                  "diagflush: quit records only the flush step");
+            check(flush_calls == 1, "diagflush: quit flushes once");
+        }
+    }
+
+    // --- M12.6 diagnostics flush at logout: VrApp ------------------
+    // The app's stop_session requests the flush as its
+    // last teardown step, after the panel closes, the
+    // play-time session stops, and the resumer stops.
+    // The hook itself reads the teardown state at fire
+    // time, so the order is proven, not assumed.
+    {
+        const std::filesystem::path flush_tmp =
+            unique_harness_dir("lpoculus_diagflush_harness");
+        std::filesystem::remove_all(flush_tmp);
+        std::filesystem::create_directories(flush_tmp);
+        const std::string flush_file =
+            (flush_tmp / "play_time.txt").string();
+
+        // A wired app: start and tick request nothing; the
+        // stop requests the flush once, after the panel
+        // closed, the play-time session stopped, and the
+        // resumer stopped — and emits the flush event.
+        {
+            BaseBridge bridge;
+            check(bridge.load(argv[1]),
+                  "diagflush: app mock loaded");
+            LoginController ctl(bridge);
+            SessionResumer resumer(ctl);
+            check(resumer.on_connected(
+                      mock_request("flush-user", "not-a-real-password"),
+                      LpLoginResult()),
+                  "diagflush: app resumer connected");
+            PlayTimeStore store(flush_file);
+            PlayTimeSession play_time(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            bool panel_visible = false;
+            PanelManager panels;
+            check(panels.register_slot(
+                      PanelId::kSettings,
+                      [&panel_visible] { panel_visible = true; },
+                      [&panel_visible] { panel_visible = false; },
+                      [&panel_visible] { return panel_visible; }),
+                  "diagflush: app panel registers");
+            check(panels.open(PanelId::kSettings),
+                  "diagflush: app panel opens");
+            int flush_calls = 0;
+            bool flush_saw_resumer_stopped = false;
+            bool flush_saw_play_time_stopped = false;
+            bool flush_saw_panel_closed = false;
+            VrAppHooks hooks;
+            hooks.request_diagnostics_flush = [&] {
+                ++flush_calls;
+                flush_saw_resumer_stopped =
+                    (resumer.state() == ResumeState::kStopped);
+                flush_saw_play_time_stopped = !play_time.is_running();
+                flush_saw_panel_closed =
+                    (panels.current() == PanelId::kNone);
+            };
+            VrApp app(&play_time, &idle, &resumer, &panels, nullptr,
+                      hooks);
+            check(app.is_valid(), "diagflush: app valid");
+            check(app.start_session(100.0),
+                  "diagflush: app start runs");
+            check(flush_calls == 0,
+                  "diagflush: start requests no flush");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStarted,
+                  "diagflush: start emits only session-started");
+            check(app.tick(101.0, true), "diagflush: app tick runs");
+            check(flush_calls == 0,
+                  "diagflush: tick requests no flush");
+            check(app.stop_session(200.0), "diagflush: app stop runs");
+            check(flush_calls == 1,
+                  "diagflush: stop requests the flush once");
+            check(flush_saw_resumer_stopped,
+                  "diagflush: flush fires after the resumer stops");
+            check(flush_saw_play_time_stopped,
+                  "diagflush: flush fires after play-time stops");
+            check(flush_saw_panel_closed,
+                  "diagflush: flush fires after the panel closes");
+            check(!panel_visible, "diagflush: panel closed by the stop");
+            check(resumer.state() == ResumeState::kStopped,
+                  "diagflush: resumer stopped by the stop");
+            check(!resumer.has_stored_credentials(),
+                  "diagflush: password zeroed by the stop");
+            check(app.events().size() == 2 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStopped &&
+                      app.events()[1].kind ==
+                          VrAppEventKind::kDiagnosticsFlushRequested,
+                  "diagflush: stop emits stopped then flush requested");
+            ctl.join();
+        }
+
+        // An unwired app stops fine and emits no flush
+        // event — the stop still succeeds.
+        {
+            PlayTimeStore store(flush_file);
+            PlayTimeSession play_time(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&play_time, &idle);
+            check(app.start_session(100.0),
+                  "diagflush: unwired start runs");
+            check(app.stop_session(200.0),
+                  "diagflush: unwired stop runs");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStopped,
+                  "diagflush: unwired stop emits only session-stopped");
+        }
+
+        // A refused stop requests no flush: no session
+        // running, and a backwards clock.
+        {
+            PlayTimeStore store(flush_file);
+            PlayTimeSession play_time(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            int flush_calls = 0;
+            VrAppHooks hooks;
+            hooks.request_diagnostics_flush = [&flush_calls] {
+                ++flush_calls;
+            };
+            VrApp app(&play_time, &idle, nullptr, nullptr, nullptr,
+                      hooks);
+            check(!app.stop_session(100.0),
+                  "diagflush: stop refused with no session");
+            check(flush_calls == 0,
+                  "diagflush: no-session stop flushes nothing");
+            check(app.start_session(100.0),
+                  "diagflush: refused-stop run starts");
+            check(!app.stop_session(50.0),
+                  "diagflush: backwards stop refused");
+            check(flush_calls == 0,
+                  "diagflush: backwards stop flushes nothing");
+            check(app.is_running(),
+                  "diagflush: refused stop leaves the session running");
+            check(app.stop_session(200.0),
+                  "diagflush: refused-stop run stops");
+            check(flush_calls == 1,
+                  "diagflush: good stop after refusals flushes once");
+        }
+
+        // An invalid app refuses every mutating call, so
+        // no flush can fire from it.
+        {
+            PlayTimeStore store(flush_file);
+            PlayTimeSession play_time(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            int flush_calls = 0;
+            VrAppHooks hooks;
+            hooks.request_diagnostics_flush = [&flush_calls] {
+                ++flush_calls;
+            };
+            VrApp app(nullptr, &idle, nullptr, nullptr, nullptr, hooks);
+            check(!app.is_valid(), "diagflush: null play-time invalid");
+            check(!app.start_session(100.0),
+                  "diagflush: invalid start refused");
+            check(!app.stop_session(200.0),
+                  "diagflush: invalid stop refused");
+            check(flush_calls == 0,
+                  "diagflush: invalid app flushes nothing");
+        }
+
+        std::filesystem::remove_all(flush_tmp);
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,
