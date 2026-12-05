@@ -30862,6 +30862,431 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M17.1 radar refresh owned by the app ---------------------------
+    // tick() refreshes the wired M8.2 nearby radar once per
+    // frame, with the wired AvatarRig's head pose, so the
+    // radar's contact list is the frame's own instead of
+    // waiting for the frame loop to refresh it by hand. The
+    // app takes optional trailing AvatarRig* + NearbyRadar*
+    // arguments; the rig fills from the first wired panel
+    // that holds one, in VrAppPanels order (teleport,
+    // friends, region, scope selector, avatar details),
+    // the trailing rig wins, and the radar never fills —
+    // it is a readout view, not a panel. The refresh runs
+    // after the roster prune, so a stale avatar the prune
+    // just dropped is already gone from the list; a
+    // refused refresh never fails a frame, and the refresh
+    // emits no app event.
+    {
+        auto make_presence = [](const char* id, const char* name,
+                                double x, double y, double z,
+                                double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        auto make_app = [](PlayTimeSession* session, IdleTracker* idle,
+                           SocialRoster* roster, AvatarRig* rig,
+                           NearbyRadar* radar) {
+            return VrApp(session, idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         roster, rig, radar);
+        };
+        auto make_wired_app = [](PlayTimeSession* session,
+                                 IdleTracker* idle,
+                                 const VrAppPanels& wired,
+                                 ChatScopeSelector* scope,
+                                 AvatarDetailsPanel* details,
+                                 AvatarRig* rig, NearbyRadar* radar) {
+            return VrApp(session, idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), nullptr, details, wired,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         scope, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, rig, radar);
+        };
+        const double kHalfPi = 1.5707963267948966;
+
+        // A tick refreshes the radar: the avatar the roster
+        // holds shows up with the bearing and distance the
+        // rig's head pose gives, and the app emits nothing
+        // of its own for it.
+        {
+            SocialRoster roster;
+            LandmarkStore landmarks;
+            NearbyRadar radar(&roster, &landmarks);
+            AvatarRig rig;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &roster, &rig, &radar);
+            check(app.is_valid(), "appradarrefresh: wired app valid");
+            check(app.rig() == &rig,
+                  "appradarrefresh: trailing rig kept");
+            check(app.radar() == &radar,
+                  "appradarrefresh: trailing radar kept");
+            check(radar.count() == 0,
+                  "appradarrefresh: no contacts before the first "
+                  "tick");
+            check(app.start_session(100.0),
+                  "appradarrefresh: start runs");
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 10.0, 0.0, 0.0, 0.0),
+                      101.0),
+                  "appradarrefresh: roster posts");
+            check(app.tick(102.0, false),
+                  "appradarrefresh: first tick runs");
+            check(radar.count() == 1,
+                  "appradarrefresh: one contact after the tick");
+            check(radar.contacts()[0].id == "a",
+                  "appradarrefresh: contact carries the id");
+            check(near(radar.contacts()[0].bearing_rad, 0.0),
+                  "appradarrefresh: avatar ahead bears zero");
+            check(near(radar.contacts()[0].distance_m, 10.0),
+                  "appradarrefresh: avatar ten metres out");
+            check(app.events().empty(),
+                  "appradarrefresh: refresh emits no app event");
+        }
+
+        // The rig moves, the bearings follow: a 90-degree
+        // turn puts the same avatar at -pi/2, the same
+        // distance — the list is the frame's own, not the
+        // last frame's.
+        {
+            SocialRoster roster;
+            LandmarkStore landmarks;
+            NearbyRadar radar(&roster, &landmarks);
+            AvatarRig rig;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &roster, &rig, &radar);
+            check(app.is_valid(), "appradarrefresh: turn app valid");
+            check(app.start_session(100.0),
+                  "appradarrefresh: turn start runs");
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 10.0, 0.0, 0.0, 0.0),
+                      101.0),
+                  "appradarrefresh: turn roster posts");
+            check(app.tick(102.0, false),
+                  "appradarrefresh: turn first tick runs");
+            check(near(radar.contacts()[0].bearing_rad, 0.0),
+                  "appradarrefresh: turn bears zero before the "
+                  "turn");
+            const double feet[3] = {0.0, 0.0, 0.0};
+            check(rig.reset(feet, 90.0),
+                  "appradarrefresh: turn rig resets");
+            check(app.tick(103.0, false),
+                  "appradarrefresh: turn second tick runs");
+            check(radar.count() == 1,
+                  "appradarrefresh: turn still one contact");
+            check(near(radar.contacts()[0].bearing_rad, -kHalfPi),
+                  "appradarrefresh: avatar now bears -pi/2");
+            check(near(radar.contacts()[0].distance_m, 10.0),
+                  "appradarrefresh: turn distance unchanged");
+        }
+
+        // The prune and the refresh share a frame: the
+        // avatar goes stale on the prune tick and is gone
+        // from the radar's list on that same tick — the
+        // prune ran first, so the refresh never lists a
+        // stale avatar.
+        {
+            SocialRoster roster;
+            LandmarkStore landmarks;
+            NearbyRadar radar(&roster, &landmarks);
+            AvatarRig rig;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &roster, &rig, &radar);
+            check(app.is_valid(), "appradarrefresh: prune app valid");
+            check(app.start_session(100.0),
+                  "appradarrefresh: prune start runs");
+            check(roster.update_presence(
+                      make_presence("a", "Alice", 10.0, 0.0, 0.0, 0.0),
+                      101.0),
+                  "appradarrefresh: prune roster posts");
+            check(app.tick(102.0, false),
+                  "appradarrefresh: prune first tick runs");
+            check(radar.count() == 1,
+                  "appradarrefresh: prune avatar listed");
+            check(app.tick(111.1, false),
+                  "appradarrefresh: prune tick runs");
+            check(roster.count() == 0,
+                  "appradarrefresh: prune roster drops the avatar");
+            check(radar.count() == 0,
+                  "appradarrefresh: prune radar drops it on the "
+                  "same tick");
+            check(app.events().empty(),
+                  "appradarrefresh: prune tick emits no app event");
+        }
+
+        // The fill: the trailing rig wins; otherwise the
+        // first wired panel that holds one, in VrAppPanels
+        // order — teleport, then friends, then region, then
+        // the scope selector, then the avatar details panel
+        // — and the trailing selector / details fill the
+        // same way the struct's do. A panel with a null rig
+        // fills nothing, and the radar never fills from a
+        // panel. No session is started here, so one
+        // session + idle pair serves every construction.
+        {
+            SocialRoster roster;
+            LandmarkStore landmarks;
+            NearbyRadar radar(&roster, &landmarks);
+            AvatarRig teleport_rig, friends_rig, region_rig,
+                scope_rig, details_rig, trailing_rig;
+            TeleportPanel teleport(&landmarks, &teleport_rig);
+            FriendsPanel friends(&roster, &friends_rig);
+            RegionInfoPanel region(&region_rig);
+            ChatScopeSelector scope(&roster, &scope_rig);
+            ChatScopeSelector trailing_scope(&roster, &scope_rig);
+            AvatarDetailsPanel details(&roster, &details_rig);
+            AvatarDetailsPanel trailing_details(&roster, &details_rig);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            {
+                VrAppPanels wired;
+                wired.teleport = &teleport;
+                wired.friends = &friends;
+                wired.region = &region;
+                wired.chat_scope = &scope;
+                wired.avatar_details = &details;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr, nullptr,
+                                           &radar);
+                check(app.is_valid(),
+                      "appradarrefresh: fill-all app valid");
+                check(app.rig() == &teleport_rig,
+                      "appradarrefresh: teleport fills first");
+                check(app.radar() == &radar,
+                      "appradarrefresh: fill-all radar kept");
+            }
+            {
+                VrAppPanels wired;
+                wired.friends = &friends;
+                wired.region = &region;
+                wired.chat_scope = &scope;
+                wired.avatar_details = &details;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr, nullptr,
+                                           &radar);
+                check(app.is_valid(),
+                      "appradarrefresh: fill-no-teleport app valid");
+                check(app.rig() == &friends_rig,
+                      "appradarrefresh: friends fills without "
+                      "teleport");
+            }
+            {
+                VrAppPanels wired;
+                wired.region = &region;
+                wired.chat_scope = &scope;
+                wired.avatar_details = &details;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr, nullptr,
+                                           &radar);
+                check(app.is_valid(),
+                      "appradarrefresh: fill-no-friends app valid");
+                check(app.rig() == &region_rig,
+                      "appradarrefresh: region fills without "
+                      "teleport or friends");
+            }
+            {
+                VrAppPanels wired;
+                wired.chat_scope = &scope;
+                wired.avatar_details = &details;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr, nullptr,
+                                           &radar);
+                check(app.is_valid(),
+                      "appradarrefresh: fill-scope app valid");
+                check(app.rig() == &scope_rig,
+                      "appradarrefresh: scope fills without "
+                      "teleport, friends, or region");
+            }
+            {
+                VrAppPanels wired;
+                wired.avatar_details = &details;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr, nullptr,
+                                           &radar);
+                check(app.is_valid(),
+                      "appradarrefresh: fill-details app valid");
+                check(app.rig() == &details_rig,
+                      "appradarrefresh: details fills last");
+            }
+            {
+                VrAppPanels wired;
+                wired.teleport = &teleport;
+                wired.friends = &friends;
+                wired.region = &region;
+                wired.chat_scope = &scope;
+                wired.avatar_details = &details;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr,
+                                           &trailing_rig, &radar);
+                check(app.is_valid(),
+                      "appradarrefresh: trailing-wins app valid");
+                check(app.rig() == &trailing_rig,
+                      "appradarrefresh: trailing rig wins over "
+                      "every panel");
+            }
+            {
+                VrApp app = make_wired_app(&session, &idle,
+                                           VrAppPanels(),
+                                           &trailing_scope, nullptr,
+                                           nullptr, &radar);
+                check(app.is_valid(),
+                      "appradarrefresh: trailing-scope app valid");
+                check(app.rig() == &scope_rig,
+                      "appradarrefresh: trailing scope fills");
+            }
+            {
+                VrApp app = make_wired_app(&session, &idle,
+                                           VrAppPanels(), nullptr,
+                                           &trailing_details, nullptr,
+                                           &radar);
+                check(app.is_valid(),
+                      "appradarrefresh: trailing-details app valid");
+                check(app.rig() == &details_rig,
+                      "appradarrefresh: trailing details fills");
+            }
+            {
+                FriendsPanel null_rig_friends(&roster, nullptr);
+                VrAppPanels wired;
+                wired.friends = &null_rig_friends;
+                wired.chat_scope = &scope;
+                VrApp app = make_wired_app(&session, &idle, wired,
+                                           nullptr, nullptr, nullptr,
+                                           &radar);
+                check(app.is_valid(),
+                      "appradarrefresh: null-rig-panel app valid");
+                check(app.rig() == &scope_rig,
+                      "appradarrefresh: null-rig panel fills "
+                      "nothing, the search moves on");
+            }
+            {
+                VrApp app = make_wired_app(&session, &idle,
+                                           VrAppPanels(), nullptr,
+                                           nullptr, nullptr, nullptr);
+                check(app.is_valid(),
+                      "appradarrefresh: unwired-rig app valid");
+                check(app.rig() == nullptr,
+                      "appradarrefresh: no rig anywhere reads null");
+                check(app.radar() == nullptr,
+                      "appradarrefresh: no radar anywhere reads "
+                      "null");
+            }
+        }
+
+        // Half-wired is harmless: a rig with no radar ticks
+        // fine, and a radar with no rig ticks fine with the
+        // list never refreshed. Each block runs its own
+        // session — a second start on one running session
+        // refuses, so the two halves never share one.
+        {
+            SocialRoster roster;
+            LandmarkStore landmarks;
+            NearbyRadar radar(&roster, &landmarks);
+            AvatarRig rig;
+            {
+                PlayTimeStore store;
+                PlayTimeSession session(&store);
+                IdleTracker idle(IdleConfig{30.0});
+                VrApp app = make_app(&session, &idle, nullptr, &rig, nullptr);
+                check(app.is_valid(),
+                      "appradarrefresh: rig-only app valid");
+                check(app.start_session(100.0),
+                      "appradarrefresh: rig-only start runs");
+                check(app.tick(101.0, false),
+                      "appradarrefresh: rig-only tick runs");
+            }
+            {
+                PlayTimeStore store;
+                PlayTimeSession session(&store);
+                IdleTracker idle(IdleConfig{30.0});
+                VrApp app = make_app(&session, &idle, nullptr, nullptr, &radar);
+                check(app.is_valid(),
+                      "appradarrefresh: radar-only app valid");
+                check(app.start_session(102.0),
+                      "appradarrefresh: radar-only start runs");
+                check(roster.update_presence(
+                          make_presence("a", "Alice", 10.0, 0.0, 0.0,
+                                        0.0),
+                          103.0),
+                      "appradarrefresh: radar-only roster posts");
+                check(app.tick(104.0, false),
+                      "appradarrefresh: radar-only tick runs");
+                check(radar.count() == 0,
+                      "appradarrefresh: radar-only list never "
+                      "refreshes");
+            }
+        }
+
+        // A tick with no session running refuses before any
+        // refresh: the list stays as it was.
+        {
+            SocialRoster roster;
+            LandmarkStore landmarks;
+            NearbyRadar radar(&roster, &landmarks);
+            AvatarRig rig;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &roster, &rig, &radar);
+            check(app.is_valid(),
+                  "appradarrefresh: no-session app valid");
+            check(!app.tick(100.0, false),
+                  "appradarrefresh: no-session tick refuses");
+            check(radar.count() == 0,
+                  "appradarrefresh: refused tick refreshes "
+                  "nothing");
+        }
+
+        // A bad radar makes an invalid app, fail-closed at
+        // construction: a radar on a null roster, and a
+        // radar with a bad config.
+        {
+            LandmarkStore landmarks;
+            NearbyRadar bad_roster(nullptr, &landmarks);
+            AvatarRig rig;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, nullptr, &rig, &bad_roster);
+            check(!app.is_valid(),
+                  "appradarrefresh: bad trailing radar makes an "
+                  "invalid app");
+            check(!app.start_session(100.0),
+                  "appradarrefresh: bad trailing radar start "
+                  "refuses");
+        }
+        {
+            SocialRoster roster;
+            LandmarkStore landmarks;
+            NearbyRadar bad_config(&roster, &landmarks,
+                                 RadarConfig{0.0, 32});
+            AvatarRig rig;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, nullptr, &rig, &bad_config);
+            check(!app.is_valid(),
+                  "appradarrefresh: bad radar config makes an "
+                  "invalid app");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

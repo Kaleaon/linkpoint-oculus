@@ -541,6 +541,30 @@ bool VrApp::tick(double now_s, bool had_input) {
     // presence feed the frame loop drove between ticks
     // is replaced by this frame's prune events.
     if (roster_ != nullptr) (void)roster_->prune_stale(now_s);
+    // M17.1: refresh the wired M8.2 nearby radar once per
+    // frame, with the wired rig's head pose, so the radar's
+    // contact list is the frame's own instead of waiting
+    // for the frame loop to refresh it by hand. The prune
+    // ran first, so a stale avatar the prune just dropped
+    // is already gone from the list on this frame. A
+    // refused refresh never fails a frame — the radar
+    // keeps its last contact list and the refresh
+    // surfaces on the next frame; a rig head pose can only
+    // refuse on a null out, which the app never passes,
+    // and a radar refresh on the rig's yaw-only head pose
+    // never hits the looking-straight-up refusal, so the
+    // branch is defensive. The refresh emits no events,
+    // so there is nothing to forward. The refresh is
+    // harmless when the frame loop also refreshes the
+    // radar — a second refresh at the same head pose
+    // rebuilds the same list. With no rig or no radar
+    // wired nothing refreshes.
+    if (rig_ != nullptr && radar_ != nullptr) {
+        double head_position[3];
+        double head_orientation[4];
+        if (rig_->head_pose(head_position, head_orientation))
+            (void)radar_->refresh(head_position, head_orientation);
+    }
     // M14.6: advance the wired gesture player once per
     // frame, so a one-shot gesture finishes on a frame
     // and the finish is forwarded as the app's own event.

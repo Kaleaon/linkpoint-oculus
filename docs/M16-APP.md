@@ -138,7 +138,8 @@ waits on linkpoint-base.
   drawn. The radar's own per-frame `refresh()` stays
   out for the same reason — and it needs the rig's head
   pose, which the app does not own yet (a rig-wiring
-  follow-up, not this queue).
+  follow-up, not this queue). **Closed by M17.1 — the
+  app now owns the refresh, see docs/M17-RADAR-REFRESH.md.**
 
 ## Labels
 

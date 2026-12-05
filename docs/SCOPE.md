@@ -460,6 +460,49 @@ still drives by hand. Full queue in docs/M16-APP.md.
   docs/M16-ROSTER-PRUNE.md). **The M16 queue is now
   complete.**
 
+## In scope for M17 (the app owns the last joins the earlier queues named)
+
+M16 is complete. M17 is the queue of the layer after
+that: the leftovers the earlier queues explicitly
+deferred — the radar refresh the rig-wiring follow-up
+left open, the toast decision the chat-toast poll left
+open, the three summary watches the session summary
+left open, and the mute toggle the friends panel
+deferred. Full queue in docs/M17-APP.md.
+
+- [x] M17.1 radar refresh owned by the app
+  (Dec 5, 2026): `VrApp` takes optional trailing
+  `AvatarRig*` + `NearbyRadar*` and `tick()` refreshes
+  the wired radar once per frame with the rig's head
+  pose, after the roster prune; the rig fills from the
+  first wired panel that holds one, in `VrAppPanels`
+  order (teleport, friends, region, scope selector,
+  avatar details), trailing wins, the radar never
+  fills; a refused refresh never fails a frame —
+  harness 9019 checks, 0 failures (67 new) — see
+  docs/M17-RADAR-REFRESH.md.
+- [ ] M17.2 toast suppression while the chat panel is
+  open (the M13.5 follow-up decision: suppress — the
+  wearer is already reading the chat, so the poll
+  marks new lines seen instead of posting them).
+- [ ] M17.3 session summary chat watch owned by the
+  app (the M13.1 follow-up: `tick()` notes newly-seen
+  log lines into the wired summary, so the caller
+  stops calling `note_message()` by hand).
+- [ ] M17.4 session summary gesture watch owned by
+  the app (the second M13.1 watch: `tick()` notes
+  gestures from the player events it already
+  forwards, so the caller stops calling
+  `note_gesture()` by hand).
+- [ ] M17.5 session summary teleport watch owned by
+  the app (the third M13.1 watch: `tick()` drains the
+  wired teleport panel's events and notes a genuine
+  teleport into the summary, so the caller stops
+  calling `note_teleport()` by hand).
+- [ ] M17.6 friends panel mute toggle (the M8.3
+  deferred decision: a row action toggles the focused
+  avatar's local mute in the roster's mute set).
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

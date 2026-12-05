@@ -126,6 +126,24 @@
 //     prune clears them. A second prune at the same time
 //     drops nothing, so the call is harmless when the
 //     frame loop also prunes the roster.
+//     A tick also refreshes the wired M8.2 nearby radar
+//     (M17.1 — one refresh() per successful tick, after
+//     the session check and after the roster prune, with
+//     the wired AvatarRig's head_pose(), so the radar's
+//     contact list is the frame's own instead of waiting
+//     for the frame loop to remember it by hand); a
+//     refused refresh never fails a frame, the way a
+//     refused roster prune never does — the radar keeps
+//     its last contact list and the refresh surfaces on
+//     the next frame. The refresh emits no events, so
+//     there is nothing to forward. The prune ran first,
+//     so a stale avatar the prune just dropped is
+//     already gone from the radar's list on this frame;
+//     the radar lists whatever roster it was built on,
+//     which in practice is the roster the app prunes.
+//     A refresh is harmless when the frame loop also
+//     refreshes the radar — a second refresh at the same
+//     head pose rebuilds the same list.
 //   * status_block(now) — the mirror window's block, read
 //     live from the wired MirrorStatus (M7.3 + the M11.6
 //     voice line); "" when no status is wired. A live
@@ -503,7 +521,8 @@
 // typing indicator, the name-tag options store, the
 // canned phrases panel, the mute panel, the voice
 // level meter, the diagnostics prefs, the diagnostics
-// reporter, the mic state store, and the social roster
+// reporter, the mic state store, the social roster,
+// the avatar rig, and the nearby radar
 // are
 // optional
 // (each unwired part is simply skipped: no resumer means
@@ -526,7 +545,11 @@
 // runs without the app driving the mute list — the panel
 // itself, if the caller drives it by hand, still works, no
 // roster means no per-frame staleness prune and the session
-// runs with the roster the frame loop prunes by hand).
+// runs with the roster the frame loop prunes by hand, no
+// rig or no radar means no per-frame radar refresh and the
+// session runs with the radar the frame loop refreshes by
+// hand — the radar itself, if the caller drives it by hand,
+// still works).
 // The panels in VrAppPanels are optional the same way:
 // a null entry is never registered. When the details panel
 // is wired only through VrAppPanels (the trailing details
@@ -616,7 +639,9 @@
 #include "linkpoint_oculus/xr_onboarding_gate.h"
 #include "linkpoint_oculus/xr_panel_manager.h"
 #include "linkpoint_oculus/xr_play_time_session.h"
+#include "linkpoint_oculus/xr_radar.h"
 #include "linkpoint_oculus/xr_region_panel.h"
+#include "linkpoint_oculus/xr_rig.h"
 #include "linkpoint_oculus/xr_session_resume.h"
 #include "linkpoint_oculus/xr_session_summary.h"
 #include "linkpoint_oculus/xr_settings_panel.h"
@@ -843,7 +868,8 @@ struct VrAppPanels {
 // the typing indicator, the name-tag options store,
 // the canned phrases panel, the mute panel, the voice
 // level meter, the diagnostics prefs, the diagnostics
-// reporter, and the mic state store
+// reporter, the mic state store, the social roster,
+// the avatar rig, and the nearby radar
 // are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
@@ -950,7 +976,30 @@ struct VrAppPanels {
 // it is const, a read-only view — and neither does the
 // radar's, the resumer's, or the status's: none of them
 // is a panel the app registers. See
-// docs/M16-ROSTER-PRUNE.md.
+// docs/M16-ROSTER-PRUNE.md. A wired radar must be valid
+// too — a radar on a null roster or store, or with a bad
+// config, makes an invalid app, the way a wired roster
+// with a bad config does (the refresh would refuse every
+// frame, so the mis-wiring fails closed at construction
+// instead of silently never refreshing). A wired rig
+// never makes an invalid app — AvatarRig keeps no
+// invalid state and head_pose() refuses only a null out,
+// which the app never passes — the way a wired mic
+// never does. The rig fills from the first wired panel
+// that holds one (M17.1): the trailing argument wins;
+// otherwise, in VrAppPanels order, the teleport panel's
+// rig, then the friends panel's, then the region
+// panel's, then the scope selector's (the trailing
+// selector when one was given, else the struct's), then
+// the avatar details panel's (the same way) — so the
+// caller names the rig once, in the panel, and gets
+// both the panel and the radar refresh, the way the
+// roster fills (M16.6); a panel with a null rig fills
+// nothing, and the search moves on. The radar is a
+// readout view, not a UiPanel, so it is not in
+// VrAppPanels and there is no fill rule for it: the
+// caller hands it as the trailing argument, the way the
+// meter is handed (M15.5). See docs/M17-RADAR-REFRESH.md.
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -976,7 +1025,9 @@ public:
           DiagnosticsPrefs* diag_prefs = nullptr,
           DiagnosticsReporter* diag_reporter = nullptr,
           MicStateStore* mic_store = nullptr,
-          SocialRoster* roster = nullptr)
+          SocialRoster* roster = nullptr,
+          AvatarRig* rig = nullptr,
+          NearbyRadar* radar = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -1006,6 +1057,8 @@ public:
           diag_reporter_(diag_reporter),
           mic_store_(mic_store),
           roster_(resolve_roster(roster, wired, scope_, details_)),
+          rig_(resolve_rig(rig, wired, scope_, details_)),
+          radar_(radar),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -1022,7 +1075,8 @@ public:
                  (mute_ == nullptr || mute_->is_valid()) &&
                  (meter_ == nullptr || meter_->is_valid()) &&
                  (roster_ == nullptr ||
-                  valid_social_config(roster_->config()))) {}
+                  valid_social_config(roster_->config())) &&
+                 (radar_ == nullptr || radar_->is_valid())) {}
 
     // True when the app was built on a live play-time
     // session and idle tracker. False apps refuse every
@@ -2057,6 +2111,8 @@ public:
     // after tick(), for the kAvatarLeft transitions the
     // prune produced. A read-only call.
     SocialRoster* roster() const { return roster_; }
+    AvatarRig* rig() const { return rig_; }
+    NearbyRadar* radar() const { return radar_; }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -2138,6 +2194,38 @@ private:
             return scope->roster();
         if (details != nullptr && details->roster() != nullptr)
             return details->roster();
+        return nullptr;
+    }
+
+    // The rig the app refreshes the radar from (M17.1): the
+    // trailing argument wins; otherwise the first wired
+    // panel that holds one, in VrAppPanels order — the
+    // teleport panel's rig, then the friends panel's, then
+    // the region panel's, then the scope selector's (the
+    // trailing selector when one was given, else the
+    // struct's), then the avatar details panel's (the same
+    // way) — so the caller names the rig once, in the
+    // panel, and gets both the panel and the radar
+    // refresh. A panel with a null rig fills nothing: the
+    // search moves on. The radar itself never fills — it
+    // is a readout view, not a panel, so the caller hands
+    // it as the trailing argument.
+    static AvatarRig* resolve_rig(
+        AvatarRig* trailing, const VrAppPanels& wired,
+        ChatScopeSelector* scope, AvatarDetailsPanel* details) {
+        if (trailing != nullptr) return trailing;
+        if (wired.teleport != nullptr &&
+            wired.teleport->rig() != nullptr)
+            return wired.teleport->rig();
+        if (wired.friends != nullptr &&
+            wired.friends->rig() != nullptr)
+            return wired.friends->rig();
+        if (wired.region != nullptr && wired.region->rig() != nullptr)
+            return wired.region->rig();
+        if (scope != nullptr && scope->rig() != nullptr)
+            return scope->rig();
+        if (details != nullptr && details->rig() != nullptr)
+            return details->rig();
         return nullptr;
     }
 
@@ -2262,6 +2350,8 @@ private:
     DiagnosticsReporter* diag_reporter_ = nullptr;
     MicStateStore* mic_store_ = nullptr;
     SocialRoster* roster_ = nullptr;
+    AvatarRig* rig_ = nullptr;
+    NearbyRadar* radar_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;
