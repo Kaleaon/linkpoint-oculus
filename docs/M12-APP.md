@@ -69,12 +69,17 @@ on linkpoint-base.
   failures (154 new). Pure shell presentation on the M4 log
   + the M8.1 queue; the Filament leg drawing the toasts is
   Windows-gated.
-- [ ] **M12.5 onboarding gate at startup**: the M7.6 flow
-  owned by the app — when the persisted completion is
-  absent the app runs onboarding before the first login,
-  and the login gate waits for it; when it is present
-  the app skips straight to login. Pure shell
-  lifecycle on the M7.6 flow + the M1 ToS record.
+- [x] **M12.5 onboarding gate at startup** (Dec 4, 2026):
+  `OnboardingGate` — the M7.6 flow owned by the app: when
+  the persisted completion is absent the app runs onboarding
+  before the first login, and the login gate waits for it
+  (fail-closed until `startup()` decides; a Skip opens the
+  gate for the session only, the next launch offers it
+  again); when it is present the app skips straight to login
+  — see docs/M12-ONBOARDING-GATE.md. Harness 6923 checks, 0
+  failures (95 new). Pure shell lifecycle on the M7.6 flow +
+  the M1 ToS record; the Win32 leg asking the gate before
+  login is Windows-gated.
 - [ ] **M12.6 diagnostics flush at logout**: the M7.4
   teardown gains the M1 flush — stopping the session
   flushes the queued report queue (on the background

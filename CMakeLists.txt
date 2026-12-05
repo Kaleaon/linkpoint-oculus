@@ -61,6 +61,7 @@ add_library(lpoculus_core STATIC
     src/xr_logout.cpp
     src/xr_teleport_panel.cpp
     src/xr_onboarding.cpp
+    src/xr_onboarding_gate.cpp
     src/xr_toast.cpp
     src/xr_radar.cpp
     src/xr_friends_panel.cpp

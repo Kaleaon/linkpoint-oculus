@@ -198,6 +198,7 @@
 #include "linkpoint_oculus/xr_session_resume.h"
 #include "linkpoint_oculus/xr_logout.h"
 #include "linkpoint_oculus/xr_onboarding.h"
+#include "linkpoint_oculus/xr_onboarding_gate.h"
 #include "linkpoint_oculus/xr_radar.h"
 #include "linkpoint_oculus/xr_context_menu.h"
 #include "linkpoint_oculus/xr_avatar_details.h"
@@ -21839,6 +21840,349 @@ int main(int argc, char** argv) {
                       ChatToastEventKind::kToastPosted)) == "toast_posted",
                   "chattoast: event name toast_posted");
         }
+    }
+
+    // --- M12.5 onboarding gate at startup -------------------------
+    // The app runs the M7.6 walkthrough before the first login
+    // and skips straight to login when it is already done. The
+    // gate is fail-closed: login is refused until startup()
+    // has run and decided, and a skip opens the gate for this
+    // session only — the next launch offers onboarding again.
+    {
+        const std::filesystem::path gate_tmp =
+            unique_harness_dir("lpoculus_onbgate_harness");
+        std::filesystem::remove_all(gate_tmp);
+        std::filesystem::create_directories(gate_tmp);
+        auto tos_file = [&](const char* name) {
+            return (gate_tmp / name).string();
+        };
+        auto state_file = [&](const char* name) {
+            return (gate_tmp / name).string();
+        };
+        // Drive a flow with a fresh ToS record through the
+        // whole walkthrough: Welcome Continue, Terms Accept,
+        // Comfort Continue, Done Finish.
+        auto complete = [](OnboardingFlow& flow) {
+            return flow.handle_click(0.5, 0.9) &&
+                   flow.handle_click(0.5, 0.9) &&
+                   flow.handle_click(0.5, 0.3) &&
+                   flow.handle_click(0.5, 0.9);
+        };
+
+        // Names.
+        {
+            check(std::string(onboarding_gate_state_name(
+                      OnboardingGateState::kOpen)) == "open",
+                  "onbgate: state name open");
+            check(std::string(onboarding_gate_state_name(
+                      OnboardingGateState::kOnboarding)) ==
+                      "onboarding",
+                  "onbgate: state name onboarding");
+            check(std::string(onboarding_gate_state_name(
+                      OnboardingGateState::kBlocked)) == "blocked",
+                  "onbgate: state name blocked");
+            check(std::string(OnboardingGate::event_name(
+                      OnboardingGateEventKind::kStarted)) == "started",
+                  "onbgate: event name started");
+            check(std::string(OnboardingGate::event_name(
+                      OnboardingGateEventKind::kCompleted)) ==
+                      "completed",
+                  "onbgate: event name completed");
+            check(std::string(OnboardingGate::event_name(
+                      OnboardingGateEventKind::kSkipped)) == "skipped",
+                  "onbgate: event name skipped");
+        }
+
+        // No flow wired: the gate is valid and opens at
+        // startup, but it is still fail-closed before it.
+        {
+            OnboardingGate gate(nullptr);
+            check(gate.is_valid(), "onbgate: no-flow gate valid");
+            check(gate.flow() == nullptr,
+                  "onbgate: no-flow gate keeps null");
+            check(gate.state() == OnboardingGateState::kBlocked,
+                  "onbgate: no-flow gate starts blocked");
+            check(!gate.login_allowed(),
+                  "onbgate: no-flow gate refuses login before "
+                  "startup");
+            check(!gate.is_onboarding(),
+                  "onbgate: no-flow gate is not onboarding");
+            check(!gate.update(),
+                  "onbgate: update before startup refuses");
+            check(!gate.last_error().empty(),
+                  "onbgate: refused update sets an error");
+            check(gate.events().empty(),
+                  "onbgate: refused update emits nothing");
+            check(gate.startup(), "onbgate: no-flow startup runs");
+            check(gate.state() == OnboardingGateState::kOpen,
+                  "onbgate: no-flow gate opens at startup");
+            check(gate.login_allowed(),
+                  "onbgate: no-flow gate allows login after "
+                  "startup");
+            check(gate.events().empty(),
+                  "onbgate: no-flow startup emits nothing");
+            check(gate.startup(),
+                  "onbgate: second startup on an open gate runs");
+            check(gate.update(),
+                  "onbgate: update on an open gate runs");
+            check(gate.events().empty(),
+                  "onbgate: open update emits nothing");
+        }
+
+        // An invalid flow never opens: every call refuses
+        // and login stays refused.
+        {
+            ComfortSettings settings;
+            OnboardingFlow bad(nullptr, &settings, "agni",
+                               state_file("bad_state.txt"));
+            OnboardingGate gate(&bad);
+            check(!gate.is_valid(),
+                  "onbgate: invalid-flow gate invalid");
+            check(!gate.login_allowed(),
+                  "onbgate: invalid gate refuses login");
+            check(!gate.startup(),
+                  "onbgate: invalid gate startup refuses");
+            check(!gate.last_error().empty(),
+                  "onbgate: invalid startup sets an error");
+            check(gate.events().empty(),
+                  "onbgate: invalid startup emits nothing");
+            check(!gate.update(),
+                  "onbgate: invalid gate update refuses");
+            check(gate.state() == OnboardingGateState::kBlocked,
+                  "onbgate: invalid gate stays blocked");
+        }
+
+        // Completion already persisted: startup opens at
+        // once without showing the flow.
+        {
+            {
+                std::ofstream out(state_file("done_state.txt"),
+                                  std::ios::trunc);
+                out << "done=1\n";
+            }
+            TosAcceptance tos(tos_file("done_tos.txt"));
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni",
+                                state_file("done_state.txt"));
+            check(flow.completed(),
+                  "onbgate: persisted flow reads completed");
+            OnboardingGate gate(&flow);
+            check(!gate.login_allowed(),
+                  "onbgate: done gate refuses login before "
+                  "startup");
+            check(!gate.update(),
+                  "onbgate: done gate update before startup "
+                  "refuses");
+            check(gate.startup(),
+                  "onbgate: done gate startup runs");
+            check(gate.state() == OnboardingGateState::kOpen,
+                  "onbgate: done gate opens at startup");
+            check(gate.login_allowed(),
+                  "onbgate: done gate allows login");
+            check(gate.events().empty(),
+                  "onbgate: done startup emits nothing");
+            check(!flow.visible(),
+                  "onbgate: done flow never shows");
+        }
+
+        // Onboarding needed: startup shows the flow and the
+        // gate stays closed while it runs; a mid-flow update
+        // changes nothing.
+        {
+            TosAcceptance tos(tos_file("need_tos.txt"));
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni",
+                                state_file("need_state.txt"));
+            OnboardingGate gate(&flow);
+            check(gate.startup(),
+                  "onbgate: needed gate startup runs");
+            check(gate.state() ==
+                      OnboardingGateState::kOnboarding,
+                  "onbgate: needed gate is onboarding");
+            check(gate.is_onboarding(),
+                  "onbgate: needed gate reports onboarding");
+            check(!gate.login_allowed(),
+                  "onbgate: onboarding gate refuses login");
+            check(gate.events().size() == 1 &&
+                      gate.events()[0].kind ==
+                          OnboardingGateEventKind::kStarted &&
+                      gate.events()[0].name == "welcome",
+                  "onbgate: startup emits started at welcome");
+            check(flow.visible() &&
+                      flow.step() == OnboardingStep::kWelcome,
+                  "onbgate: flow shows at Welcome");
+            check(!gate.startup(),
+                  "onbgate: second startup while onboarding "
+                  "refuses");
+            check(gate.state() ==
+                      OnboardingGateState::kOnboarding,
+                  "onbgate: refused restart stays onboarding");
+            check(!gate.login_allowed(),
+                  "onbgate: refused restart keeps login closed");
+            check(gate.update(),
+                  "onbgate: update while visible runs");
+            check(gate.events().empty(),
+                  "onbgate: visible update emits nothing");
+            check(gate.state() ==
+                      OnboardingGateState::kOnboarding,
+                  "onbgate: visible update stays onboarding");
+            check(flow.handle_click(0.5, 0.9),
+                  "onbgate: Welcome Continue runs");
+            check(gate.update(),
+                  "onbgate: update after a step change runs");
+            check(gate.events().empty(),
+                  "onbgate: step-change update emits nothing");
+            check(flow.step() == OnboardingStep::kTerms,
+                  "onbgate: flow moved to Terms");
+            check(!gate.login_allowed(),
+                  "onbgate: Terms step still refuses login");
+        }
+
+        // The full walkthrough: Finish completes the flow,
+        // the gate opens with kCompleted, a second update
+        // emits nothing twice, and a fresh gate on the same
+        // state file opens without showing the flow.
+        {
+            TosAcceptance tos(tos_file("full_tos.txt"));
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni",
+                                state_file("full_state.txt"));
+            OnboardingGate gate(&flow);
+            check(gate.startup(),
+                  "onbgate: full gate startup runs");
+            check(complete(flow),
+                  "onbgate: full walkthrough clicks run");
+            check(flow.completed(),
+                  "onbgate: Finish completes the flow");
+            check(!flow.visible(),
+                  "onbgate: Finish hides the flow");
+            check(!gate.login_allowed(),
+                  "onbgate: gate still closed before the "
+                  "opening update");
+            check(gate.update(),
+                  "onbgate: opening update runs");
+            check(gate.events().size() == 1 &&
+                      gate.events()[0].kind ==
+                          OnboardingGateEventKind::kCompleted,
+                  "onbgate: opening update emits completed");
+            check(gate.state() == OnboardingGateState::kOpen,
+                  "onbgate: gate opens after completion");
+            check(gate.login_allowed(),
+                  "onbgate: gate allows login after completion");
+            check(gate.update(),
+                  "onbgate: second update after opening runs");
+            check(gate.events().empty(),
+                  "onbgate: second update emits nothing twice");
+            check(tos.tos_accepted("agni"),
+                  "onbgate: walkthrough recorded the ToS");
+            TosAcceptance tos2(tos_file("full_tos.txt"));
+            ComfortSettings settings2;
+            OnboardingFlow again(&tos2, &settings2, "agni",
+                                 state_file("full_state.txt"));
+            check(again.completed(),
+                  "onbgate: fresh flow reads the completion");
+            OnboardingGate gate2(&again);
+            check(gate2.startup(),
+                  "onbgate: fresh gate startup runs");
+            check(gate2.events().empty(),
+                  "onbgate: fresh gate emits nothing");
+            check(gate2.login_allowed(),
+                  "onbgate: fresh gate allows login");
+            check(!again.visible(),
+                  "onbgate: fresh flow never shows");
+        }
+
+        // Skip: the gate opens for this session with
+        // kSkipped, the flow still needs onboarding, and a
+        // fresh gate on the same state file starts the flow
+        // again.
+        {
+            TosAcceptance tos(tos_file("skip_tos.txt"));
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni",
+                                state_file("skip_state.txt"));
+            OnboardingGate gate(&flow);
+            check(gate.startup(),
+                  "onbgate: skip gate startup runs");
+            check(flow.handle_click(0.5, 0.1),
+                  "onbgate: Welcome Skip runs");
+            check(!flow.visible(),
+                  "onbgate: Skip hides the flow");
+            check(flow.needs_onboarding(),
+                  "onbgate: Skip does not complete");
+            check(gate.update(),
+                  "onbgate: skip update runs");
+            check(gate.events().size() == 1 &&
+                      gate.events()[0].kind ==
+                          OnboardingGateEventKind::kSkipped,
+                  "onbgate: skip update emits skipped");
+            check(gate.state() == OnboardingGateState::kOpen,
+                  "onbgate: gate opens after Skip");
+            check(gate.login_allowed(),
+                  "onbgate: gate allows login after Skip");
+            check(gate.update(),
+                  "onbgate: second update after Skip runs");
+            check(gate.events().empty(),
+                  "onbgate: second update after Skip emits "
+                  "nothing twice");
+            TosAcceptance tos2(tos_file("skip_tos.txt"));
+            ComfortSettings settings2;
+            OnboardingFlow again(&tos2, &settings2, "agni",
+                                 state_file("skip_state.txt"));
+            check(again.needs_onboarding(),
+                  "onbgate: fresh flow still needs onboarding "
+                  "after a Skip");
+            OnboardingGate gate2(&again);
+            check(gate2.startup(),
+                  "onbgate: fresh gate after Skip starts the "
+                  "flow");
+            check(gate2.state() ==
+                      OnboardingGateState::kOnboarding,
+                  "onbgate: fresh gate after Skip is "
+                  "onboarding");
+            check(again.visible(),
+                  "onbgate: flow shows again after a Skip");
+        }
+
+        // ToS already accepted elsewhere: the Terms step is
+        // skipped inside the flow and the gate still opens
+        // only on completion.
+        {
+            TosAcceptance tos(tos_file("pre_tos.txt"));
+            tos.set_tos_accepted("agni", true);
+            ComfortSettings settings;
+            OnboardingFlow flow(&tos, &settings, "agni",
+                                state_file("pre_state.txt"));
+            OnboardingGate gate(&flow);
+            check(gate.startup(),
+                  "onbgate: pre-accepted gate startup runs");
+            check(flow.handle_click(0.5, 0.9),
+                  "onbgate: Continue with ToS accepted runs");
+            check(flow.step() == OnboardingStep::kComfort,
+                  "onbgate: accepted ToS skips Terms in the "
+                  "gate flow");
+            check(gate.update(),
+                  "onbgate: update on the Comfort step runs");
+            check(!gate.login_allowed(),
+                  "onbgate: Comfort step still refuses login");
+            check(flow.handle_click(0.5, 0.3),
+                  "onbgate: Comfort Continue runs");
+            check(flow.handle_click(0.5, 0.9),
+                  "onbgate: Finish with ToS accepted runs");
+            check(flow.completed(),
+                  "onbgate: pre-accepted flow completes");
+            check(gate.update(),
+                  "onbgate: pre-accepted opening update runs");
+            check(gate.events().size() == 1 &&
+                      gate.events()[0].kind ==
+                          OnboardingGateEventKind::kCompleted,
+                  "onbgate: pre-accepted update emits "
+                  "completed");
+            check(gate.login_allowed(),
+                  "onbgate: pre-accepted gate allows login");
+        }
+
+        std::filesystem::remove_all(gate_tmp);
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
