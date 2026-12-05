@@ -23951,6 +23951,322 @@ int main(int argc, char** argv) {
         std::filesystem::remove_all(appstart_tmp);
     }
 
+    // --- M13.5 VrApp owns the per-frame chat-toast poll ---
+    // tick() drains the chat log into the toast queue once
+    // per frame, so a new message toasts without the frame
+    // loop driving the notifier by hand, and the
+    // notifier's missed_messages() latch is visible to
+    // the app through missed_chat_messages() instead of
+    // sitting unread on a subsystem the app never asks.
+    // A poll refusal never fails a frame — the notifier
+    // keeps its place at the refused message and retries
+    // it on the next frame.
+    {
+        auto post = [](ChatLog& log, const std::string& agent,
+                       const std::string& name, const std::string& text,
+                       double t, bool self = false) {
+            ChatMessage message;
+            message.agent_id = agent;
+            message.display_name = name;
+            message.text = text;
+            message.from_self = self;
+            return log.post(message, t);
+        };
+
+        // Construction: a wired notifier is kept and the
+        // app is valid; an invalid notifier (a null log or
+        // queue) makes an invalid app the same way a
+        // mis-wired summary or gate does.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.is_valid(), "apptst: notifier app valid");
+            check(app.notifier() == &notifier,
+                  "apptst: notifier kept");
+            check(!app.missed_chat_messages(),
+                  "apptst: starts unmissed");
+        }
+        {
+            ChatLog log;
+            ChatToastNotifier bad(&log, nullptr);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &bad);
+            check(!bad.is_valid(),
+                  "apptst: log-only notifier invalid");
+            check(!app.is_valid(),
+                  "apptst: invalid-notifier app invalid");
+            check(app.notifier() == &bad,
+                  "apptst: invalid app still keeps the notifier");
+            check(!app.start_session(100.0),
+                  "apptst: invalid app start refuses");
+            check(!session.is_running(),
+                  "apptst: invalid start leaves the session "
+                  "stopped");
+            check(!app.tick(100.0, false),
+                  "apptst: invalid app tick refuses");
+            check(app.events().empty(),
+                  "apptst: invalid calls emit nothing");
+            check(!app.last_error().empty(),
+                  "apptst: invalid calls set an error");
+            check(!app.missed_chat_messages(),
+                  "apptst: invalid app misses nothing");
+        }
+
+        // No notifier wired: the session starts and ticks
+        // run as before, nothing toasts, nothing is
+        // missed.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.is_valid(), "apptst: no-notifier app valid");
+            check(app.notifier() == nullptr,
+                  "apptst: no notifier kept null");
+            check(app.start_session(100.0),
+                  "apptst: no-notifier start runs");
+            check(post(log, "a", "Alice", "hi", 101.0),
+                  "apptst: no-notifier log posts");
+            check(app.tick(102.0, false),
+                  "apptst: no-notifier tick runs");
+            check(toasts.count() == 0,
+                  "apptst: no notifier posts nothing");
+            check(app.events().empty(),
+                  "apptst: no-notifier tick emits nothing");
+            check(!app.missed_chat_messages(),
+                  "apptst: no notifier misses nothing");
+        }
+
+        // One incoming message toasts on the next tick,
+        // forwarded as the app's own event, and a second
+        // tick with nothing new posts nothing.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "apptst: wired start runs");
+            check(app.tick(100.0, false),
+                  "apptst: empty tick runs");
+            check(app.events().empty(),
+                  "apptst: empty tick emits nothing");
+            check(post(log, "a", "Alice", "hi", 101.0),
+                  "apptst: wired log posts");
+            check(app.tick(102.0, false),
+                  "apptst: drain tick runs");
+            check(toasts.count() == 1,
+                  "apptst: one message posts one toast");
+            check(toasts.visible()[0].kind == ToastKind::kInfo,
+                  "apptst: toast kind is info");
+            check(toasts.visible()[0].text == "Alice: hi",
+                  "apptst: toast text is the label");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kToastPosted &&
+                      app.events()[0].text == "Alice: hi" &&
+                      app.events()[0].idle_s == 0.0,
+                  "apptst: drain tick forwards one toast event");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kToastPosted)) == "toast-posted",
+                  "apptst: toast event named");
+            check(notifier.seen_count() == 1,
+                  "apptst: one message seen");
+            check(!app.missed_chat_messages(),
+                  "apptst: one message misses nothing");
+            check(app.tick(103.0, false),
+                  "apptst: second tick runs");
+            check(toasts.count() == 1,
+                  "apptst: second tick posts nothing new");
+            check(app.events().empty(),
+                  "apptst: second tick emits nothing");
+        }
+
+        // The wearer's own echo never toasts but still
+        // counts as seen; several messages toast in
+        // arrival order, and the app's events carry them
+        // in the same order.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "apptst: order start runs");
+            check(post(log, "me", "Me", "my line", 101.0, true),
+                  "apptst: self log posts");
+            check(post(log, "b", "Bob", "first", 102.0),
+                  "apptst: order log posts first");
+            check(post(log, "c", "Carol", "second", 103.0),
+                  "apptst: order log posts second");
+            check(app.tick(104.0, false),
+                  "apptst: order tick runs");
+            check(toasts.count() == 2,
+                  "apptst: self skipped, two toast");
+            check(toasts.visible()[0].text == "Bob: first",
+                  "apptst: first toast is first");
+            check(toasts.visible()[1].text == "Carol: second",
+                  "apptst: second toast is second");
+            check(app.events().size() == 2 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kToastPosted &&
+                      app.events()[0].text == "Bob: first" &&
+                      app.events()[1].kind ==
+                          VrAppEventKind::kToastPosted &&
+                      app.events()[1].text == "Carol: second",
+                  "apptst: order events in arrival order");
+            check(notifier.seen_count() == 3,
+                  "apptst: self still counts as seen");
+        }
+
+        // A cap drop between polls latches missed through
+        // the app, the survivors still toast, and the
+        // notifier's resync clears the latch.
+        {
+            ChatConfig cfg;
+            cfg.max_messages = 2;
+            ChatLog log(cfg);
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "apptst: cap start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "apptst: cap log posts first");
+            check(app.tick(101.0, false),
+                  "apptst: cap first tick runs");
+            check(toasts.count() == 1,
+                  "apptst: cap first message toasts");
+            check(post(log, "b", "Bob", "two", 102.0),
+                  "apptst: cap log posts second");
+            check(post(log, "c", "Carol", "three", 103.0),
+                  "apptst: cap log posts third");
+            check(log.count() == 2,
+                  "apptst: cap dropped the oldest");
+            check(app.tick(104.0, false),
+                  "apptst: cap tick runs");
+            check(app.missed_chat_messages(),
+                  "apptst: cap drop latches missed");
+            check(notifier.missed_messages(),
+                  "apptst: notifier latched too");
+            check(toasts.count() == 3,
+                  "apptst: cap survivors still toast");
+            check(app.events().size() == 2,
+                  "apptst: cap survivors forward two events");
+            check(notifier.resync(), "apptst: resync runs");
+            check(!app.missed_chat_messages(),
+                  "apptst: resync clears the latch");
+            check(app.tick(105.0, false),
+                  "apptst: post-resync tick runs");
+            check(toasts.count() == 3,
+                  "apptst: post-resync tick posts nothing new");
+            check(app.events().empty(),
+                  "apptst: post-resync tick emits nothing");
+        }
+
+        // A poll refusal never fails a frame: the queue's
+        // clock is driven past the tick, so the drain
+        // refuses, the message stays unseen, and the next
+        // frame retries it once the clock has caught up.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{3600.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "apptst: refusal start runs");
+            check(post(log, "a", "Alice", "hi", 101.0),
+                  "apptst: refusal log posts");
+            check(toasts.post(ToastKind::kInfo, "seed", 500.0),
+                  "apptst: refusal seed posts");
+            check(app.tick(102.0, false),
+                  "apptst: refused-poll tick still runs");
+            check(toasts.count() == 1,
+                  "apptst: refused poll posts nothing new");
+            check(app.events().empty(),
+                  "apptst: refused poll forwards nothing");
+            check(notifier.seen_count() == 0,
+                  "apptst: refused message stays unseen");
+            check(!notifier.last_error().empty(),
+                  "apptst: refused poll sets the notifier error");
+            check(app.tick(501.0, false),
+                  "apptst: retry tick runs");
+            check(toasts.count() == 2,
+                  "apptst: retry tick posts the message");
+            check(toasts.visible()[1].text == "Alice: hi",
+                  "apptst: retry toast is the label");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kToastPosted &&
+                      app.events()[0].text == "Alice: hi",
+                  "apptst: retry tick forwards the toast");
+            check(notifier.seen_count() == 1,
+                  "apptst: retried message seen");
+        }
+
+        // A refused tick never polls: a backwards clock
+        // leaves the log undrained, and the next good
+        // tick drains it.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, &notifier);
+            check(app.start_session(100.0),
+                  "apptst: refused-tick start runs");
+            check(post(log, "a", "Alice", "hi", 101.0),
+                  "apptst: refused-tick log posts");
+            check(!app.tick(50.0, false),
+                  "apptst: backwards tick refuses");
+            check(toasts.count() == 0,
+                  "apptst: refused tick posts nothing");
+            check(notifier.seen_count() == 0,
+                  "apptst: refused tick sees nothing");
+            check(app.tick(102.0, false),
+                  "apptst: good tick after refusal runs");
+            check(toasts.count() == 1,
+                  "apptst: good tick drains the message");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

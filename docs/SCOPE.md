@@ -209,7 +209,19 @@ docs/M13-APP.md.
   docs/M13-STARTUP.md. The gate's `update()` after flow clicks
   is still caller-driven (a follow-up); the Win32 leg calling
   the app's `startup()` at launch is Windows-gated.
-- [ ] M13.5 per-frame chat-toast polling.
+- [x] M13.5 per-frame chat-toast polling (Dec 4, 2026):
+  the app owns the M12.4 notifier's poll — `tick()` drains
+  the chat log into the toast queue once per frame, the
+  toasts it posted are forwarded as the app's own
+  kToastPosted events, and the notifier's
+  missed_messages() latch is visible through
+  `missed_chat_messages()`; a poll refusal never fails a
+  frame — `include/linkpoint_oculus/xr_app.h` +
+  `src/xr_app.cpp`, harness 7452 checks, 0 failures (82
+  new) — see docs/M13-CHAT-TOAST-POLL.md. The app does
+  not resync the notifier at session start (a follow-up);
+  the Win32 leg calling `tick()` once per frame and the
+  mirror window printing the latch are Windows-gated.
 - [ ] M13.6 keyboard openings owned by the app.
 
 ## Explicitly NOT in M1

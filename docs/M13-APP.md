@@ -70,14 +70,22 @@ the grid waits on linkpoint-base.
   flow clicks is still caller-driven (a follow-up);
   the Win32 leg calling the app's `startup()` at
   launch is Windows-gated.
-- [ ] **M13.5 per-frame chat-toast polling**: the app
-  owns the M12.4 notifier's poll — tick() drains the
-  chat log into the toast queue once per frame, so a
-  new message toasts without the frame loop driving
-  the notifier by hand, and the notifier's
-  missed_messages() latch is visible to the app (the
-  mirror window prints it) instead of sitting
-  unread on a subsystem the app never asks.
+- [x] **M13.5 per-frame chat-toast polling** (Dec 4, 2026):
+  the app owns the M12.4 notifier's poll — tick() drains
+  the chat log into the toast queue once per frame, so a
+  new message toasts without the frame loop driving the
+  notifier by hand, the toasts it posted are forwarded as
+  the app's own kToastPosted events, and the notifier's
+  missed_messages() latch is visible to the app through
+  missed_chat_messages() (the mirror window prints it)
+  instead of sitting unread on a subsystem the app never
+  asks. A poll refusal never fails a frame — the notifier
+  keeps its place at the refused message and retries it
+  on the next frame — see docs/M13-CHAT-TOAST-POLL.md.
+  The app does not resync the notifier at session start
+  (a follow-up decision); the Win32 leg calling tick()
+  once per frame and the mirror window printing the
+  latch are Windows-gated.
 - [ ] **M13.6 keyboard openings owned by the app**: the
   app owns the M6 keyboard's openings — opening for
   a chat draft (the M9.1 Type row) or a search query

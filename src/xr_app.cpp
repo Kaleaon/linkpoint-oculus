@@ -21,14 +21,26 @@ void VrApp::forward_idle_events() {
     for (const IdleEvent& e : idle_->events()) {
         if (e.kind == IdleEventKind::kWentAway) {
             events_.push_back(
-                VrAppEvent{VrAppEventKind::kWentAway, e.idle_s});
+                VrAppEvent{VrAppEventKind::kWentAway, e.idle_s, ""});
         } else if (e.kind == IdleEventKind::kReturned) {
             events_.push_back(
-                VrAppEvent{VrAppEventKind::kReturned, e.idle_s});
+                VrAppEvent{VrAppEventKind::kReturned, e.idle_s, ""});
         }
         // kReset is the tracker's own business (start_session
         // notes activity); the app's events carry only the
         // session transitions and the away / returned turns.
+    }
+}
+
+void VrApp::forward_toast_events() {
+    if (notifier_ == nullptr) return;
+    for (const ChatToastEvent& e : notifier_->events()) {
+        if (e.kind == ChatToastEventKind::kToastPosted) {
+            VrAppEvent forwarded;
+            forwarded.kind = VrAppEventKind::kToastPosted;
+            forwarded.text = e.text;
+            events_.push_back(forwarded);
+        }
     }
 }
 
@@ -143,7 +155,7 @@ bool VrApp::start_session(double now_s) {
     stopped_summary_block_.clear();
     stopped_summary_time_s_ = -1.0;
     last_now_s_ = now_s;
-    events_.push_back(VrAppEvent{VrAppEventKind::kSessionStarted, 0.0});
+    events_.push_back(VrAppEvent{VrAppEventKind::kSessionStarted, 0.0, ""});
     return true;
 }
 
@@ -200,10 +212,10 @@ bool VrApp::stop_session(double now_s) {
     stopped_summary_time_s_ = summary_ != nullptr ? now_s : -1.0;
     if (summary_ != nullptr) (void)summary_->reset();
     last_now_s_ = now_s;
-    events_.push_back(VrAppEvent{VrAppEventKind::kSessionStopped, 0.0});
+    events_.push_back(VrAppEvent{VrAppEventKind::kSessionStopped, 0.0, ""});
     if (flush_requested) {
         events_.push_back(VrAppEvent{
-            VrAppEventKind::kDiagnosticsFlushRequested, 0.0});
+            VrAppEventKind::kDiagnosticsFlushRequested, 0.0, ""});
     }
     return true;
 }
@@ -232,6 +244,14 @@ bool VrApp::tick(double now_s, bool had_input) {
     }
     forward_idle_events();
     if (resumer_ != nullptr) (void)resumer_->tick(now_s);
+    // M13.5: one drain of the chat log into the toast
+    // queue per frame. A poll refusal never fails a
+    // frame — the notifier keeps its place at the
+    // refused message and retries it on the next frame,
+    // and the toasts it did post before the refusal are
+    // still forwarded below.
+    if (notifier_ != nullptr) (void)notifier_->poll(now_s);
+    forward_toast_events();
     // M12.7: refresh the cached block once per
     // successful tick, after the idle tracker and the
     // resumer have advanced, so the block the mirror
@@ -399,6 +419,7 @@ const char* VrApp::event_name(VrAppEventKind kind) {
         case VrAppEventKind::kReturned: return "returned";
         case VrAppEventKind::kDiagnosticsFlushRequested:
             return "diagnostics-flush-requested";
+        case VrAppEventKind::kToastPosted: return "toast-posted";
     }
     return "unknown";
 }

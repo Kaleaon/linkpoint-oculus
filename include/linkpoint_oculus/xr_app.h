@@ -32,6 +32,20 @@
 //     also refreshes the cached status block (M12.7), so
 //     the mirror window reads the block assembled on the
 //     latest frame instead of re-reading live mid-frame.
+//     A tick also polls the wired M12.4 chat-toast
+//     notifier (M13.5 — one drain of the chat log into
+//     the toast queue per frame, so a new message toasts
+//     without the frame loop driving the notifier by
+//     hand), and forwards the toasts it posted as the
+//     app's own kToastPosted events; the notifier's
+//     missed_messages() latch is visible through
+//     missed_chat_messages(), so the mirror window can
+//     print it instead of it sitting unread on a
+//     subsystem the app never asks. A poll refusal never
+//     fails a frame (the resumer's tick refusal is
+//     ignored the same way) — the notifier keeps its
+//     place at the refused message and retries it on the
+//     next frame.
 //   * status_block(now) — the mirror window's block, read
 //     live from the wired MirrorStatus (M7.3 + the M11.6
 //     voice line); "" when no status is wired. A live
@@ -104,14 +118,16 @@
 // required (a null either one makes an invalid app — every
 // mutating call refuses), the resumer, the panel manager,
 // the mirror status, the session summary, the avatar
-// details panel, and the onboarding gate are optional
+// details panel, the onboarding gate, and the chat-toast
+// notifier are optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
 // means no panel to close, no status means no block, no
 // summary means no counts and no post-logout block, no
 // details panel means no friends-to-details chain, no
 // gate means startup() is a no-op and the session starts
-// without the onboarding decision).
+// without the onboarding decision, no notifier means no
+// per-frame toast drain and no missed-messages latch).
 // The panels in VrAppPanels are optional the same way:
 // a null entry is never registered. When the details panel
 // is wired only through VrAppPanels (the trailing details
@@ -163,6 +179,7 @@
 #include "linkpoint_oculus/xr_canned_phrases.h"
 #include "linkpoint_oculus/xr_chat_panel.h"
 #include "linkpoint_oculus/xr_chat_scope.h"
+#include "linkpoint_oculus/xr_chat_toast.h"
 #include "linkpoint_oculus/xr_friends_panel.h"
 #include "linkpoint_oculus/xr_gesture_picker.h"
 #include "linkpoint_oculus/xr_help_panel.h"
@@ -198,11 +215,16 @@ enum class VrAppEventKind : int {
     kWentAway = 2,
     kReturned = 3,
     kDiagnosticsFlushRequested = 4,
+    kToastPosted = 5,
 };
 
 struct VrAppEvent {
     VrAppEventKind kind = VrAppEventKind::kSessionStarted;
     double idle_s = 0.0;
+    // The toast text for kToastPosted (the truncated
+    // "Name: message" label the notifier posted); empty
+    // for every other kind.
+    std::string text;
 };
 
 // --- App hooks --------------------------------------------------------
@@ -254,13 +276,16 @@ struct VrAppPanels {
 // The play-time session and the idle tracker are
 // required; the resumer, the panel manager, the mirror
 // status, the session summary, the avatar details
-// panel, and the onboarding gate are optional (null means unwired). The panels in
+// panel, the onboarding gate, and the chat-toast
+// notifier are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
 // play-time session's own clock (see the file comment).
 // A wired gate must be valid — a gate on an invalid
 // flow makes an invalid app, fail-closed, the same as
-// a mis-wired summary.
+// a mis-wired summary. A wired notifier must be valid
+// too — a notifier on a null log or queue makes an
+// invalid app the same way.
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -271,7 +296,8 @@ public:
           SessionSummary* summary = nullptr,
           AvatarDetailsPanel* details = nullptr,
           const VrAppPanels& wired = VrAppPanels(),
-          OnboardingGate* gate = nullptr)
+          OnboardingGate* gate = nullptr,
+          ChatToastNotifier* notifier = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -282,11 +308,13 @@ public:
           details_(details != nullptr ? details : wired.avatar_details),
           wired_panels_(wired),
           gate_(gate),
+          notifier_(notifier),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
                    summary->clock() == play_time->clock())) &&
-                 (gate == nullptr || gate->is_valid())) {}
+                 (gate == nullptr || gate->is_valid()) &&
+                 (notifier == nullptr || notifier->is_valid())) {}
 
     // True when the app was built on a live play-time
     // session and idle tracker. False apps refuse every
@@ -375,19 +403,27 @@ public:
     // true the frame had controller input and activity is
     // noted on the idle tracker; when false the tracker
     // advances instead. The resumer's retry schedule
-    // advances when one is wired. Refuses on an invalid
-    // app, a bad / backwards clock, or no session running
-    // — the subsystems untouched, last_error set, no
-    // event. A resumer tick refusal (its own clock) is
-    // ignored — the retry schedule is the resumer's
-    // business and never fails a frame. On success
-    // forwards the idle tracker's away / returned
-    // transitions as the app's own kWentAway / kReturned
-    // events (a quiet frame emits nothing), then
-    // refreshes the cached status block (M12.7) — a
-    // refused tick leaves the cached block untouched, and
-    // a block refusal keeps the last good block rather
-    // than blanking the mirror.
+    // advances when one is wired. The wired chat-toast
+    // notifier is polled once (M13.5 — one drain of the
+    // chat log into the toast queue per frame), and the
+    // toasts it posted are forwarded as the app's own
+    // kToastPosted events, in order, after the idle
+    // events. Refuses on an invalid app, a bad /
+    // backwards clock, or no session running — the
+    // subsystems untouched, last_error set, no event. A
+    // resumer tick refusal (its own clock) is ignored —
+    // the retry schedule is the resumer's business and
+    // never fails a frame. A notifier poll refusal is
+    // ignored the same way — the notifier keeps its
+    // place at the refused message and retries it on the
+    // next frame, so a toast-post refusal never fails a
+    // frame either. On success forwards the idle
+    // tracker's away / returned transitions as the app's
+    // own kWentAway / kReturned events (a quiet frame
+    // emits nothing), then refreshes the cached status
+    // block (M12.7) — a refused tick leaves the cached
+    // block untouched, and a block refusal keeps the
+    // last good block rather than blanking the mirror.
     bool tick(double now_s, bool had_input);
 
     // The mirror window's status block at now_s, read live
@@ -501,6 +537,18 @@ public:
     SessionSummary* summary() const { return summary_; }
     AvatarDetailsPanel* details() const { return details_; }
     OnboardingGate* gate() const { return gate_; }
+    ChatToastNotifier* notifier() const { return notifier_; }
+
+    // The notifier's missed-messages latch (M13.5): true
+    // once a poll has observed that messages were dropped
+    // from the chat log before the notifier saw them (cap
+    // / retention prune / clear between polls), latched
+    // until the notifier's resync() clears it. False
+    // while no notifier is wired. A read-only call — the
+    // mirror window prints it, the app never clears it.
+    bool missed_chat_messages() const {
+        return notifier_ != nullptr && notifier_->missed_messages();
+    }
 
     // The panels this app registers at session start
     // (M13.3) — the VrAppPanels the caller handed it, as
@@ -531,6 +579,12 @@ private:
     // kWentAway / kReturned. No-op when the tracker
     // emitted nothing.
     void forward_idle_events();
+
+    // Forward the chat-toast notifier's events from the
+    // last poll into events_, mapping kToastPosted (the
+    // toast text carried across). No-op when no notifier
+    // is wired or the poll posted nothing.
+    void forward_toast_events();
 
     // Refresh the cached status block from the wired
     // MirrorStatus at now_s (M12.7). No-op when no status
@@ -569,6 +623,7 @@ private:
     AvatarDetailsPanel* details_ = nullptr;
     VrAppPanels wired_panels_;
     OnboardingGate* gate_ = nullptr;
+    ChatToastNotifier* notifier_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;
