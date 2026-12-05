@@ -86,15 +86,22 @@ the grid waits on linkpoint-base.
   (a follow-up decision); the Win32 leg calling tick()
   once per frame and the mirror window printing the
   latch are Windows-gated.
-- [ ] **M13.6 keyboard openings owned by the app**: the
-  app owns the M6 keyboard's openings — opening for
-  a chat draft (the M9.1 Type row) or a search query
-  (the M11.4 Search row) arms the M12.3 dispatch
-  target and shows the keyboard in one call, and
-  closing it disarms the target without routing, so
-  the panel rows stop arming the dispatch by hand
-  and a submit can never land on the wrong target
-  because the last opener forgot to re-arm it.
+- [x] **M13.6 keyboard openings owned by the app**
+  (Dec 5, 2026): the app owns the M6 keyboard's
+  openings — opening for a chat draft (the M9.1 Type
+  row) or a search query (the M11.4 Search row) arms
+  the M12.3 dispatch target and shows the keyboard in
+  one call, and closing it disarms the target without
+  routing, so the panel rows stop arming the dispatch
+  by hand and a submit can never land on the wrong
+  target because the last opener forgot to re-arm it;
+  a stop disarms the opening too, so a stale target
+  never survives logout — see
+  docs/M13-KEYBOARD-OPENINGS.md. The submit itself
+  stays the dispatch's, driven by the keyboard's
+  kSubmitted event; the Filament leg drawing the
+  keyboard panel is Windows-gated. **The M13 queue is
+  now complete.**
 
 ## Not in M13
 

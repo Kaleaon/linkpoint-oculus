@@ -24267,6 +24267,518 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M13.6 VrApp owns the keyboard openings ---
+    // Answering the chat panel's kTypeRequested /
+    // kSearchRequested arms the M12.3 dispatch target and
+    // shows the keyboard in one call, so the panel rows
+    // never arm the dispatch by hand and a submit can
+    // never land on the wrong target because the last
+    // opener forgot to re-arm it; closing disarms the
+    // target without routing and clears the draft, and a
+    // stop_session disarms the opening too, so a stale
+    // target never survives logout.
+    {
+        auto type_event = ChatPanelEvent{
+            ChatPanelEventKind::kTypeRequested};
+        auto search_event = ChatPanelEvent{
+            ChatPanelEventKind::kSearchRequested};
+        auto opened_event = ChatPanelEvent{
+            ChatPanelEventKind::kOpened};
+
+        // Construction: a wired keyboard and dispatch are
+        // kept and the app is valid; the target starts at
+        // kNone and the keyboard starts closed. An invalid
+        // dispatch (neither destination) or a bad-config
+        // keyboard makes an invalid app the same way a
+        // mis-wired summary, gate, or notifier does.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.is_valid(), "appkbd: wired app valid");
+            check(app.keyboard() == &keyboard,
+                  "appkbd: keyboard kept");
+            check(app.dispatch() == &dispatch,
+                  "appkbd: dispatch kept");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: starts with no target");
+            check(!app.keyboard_is_open(),
+                  "appkbd: keyboard starts closed");
+            check(keyboard.empty(),
+                  "appkbd: draft starts empty");
+        }
+        {
+            ChatLog log;
+            KeyboardDispatch bad(nullptr, nullptr);
+            VrKeyboard keyboard;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &keyboard, &bad);
+            check(!bad.is_valid(),
+                  "appkbd: no-destination dispatch invalid");
+            check(!app.is_valid(),
+                  "appkbd: invalid-dispatch app invalid");
+            check(app.keyboard() == &keyboard,
+                  "appkbd: invalid app still keeps the keyboard");
+            check(!app.start_session(100.0),
+                  "appkbd: invalid app start refuses");
+            check(!session.is_running(),
+                  "appkbd: invalid start leaves the session "
+                  "stopped");
+            check(!app.open_keyboard_for_chat(type_event),
+                  "appkbd: invalid app open refuses");
+            check(app.events().empty(),
+                  "appkbd: invalid calls emit nothing");
+            check(!app.last_error().empty(),
+                  "appkbd: invalid calls set an error");
+        }
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            KeyboardConfig bad_cfg;
+            bad_cfg.max_chars = 0;
+            VrKeyboard bad_keyboard(bad_cfg);
+            KeyboardDispatch dispatch(&log, &filter);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &bad_keyboard, &dispatch);
+            check(!valid_keyboard_config(bad_cfg),
+                  "appkbd: zero-cap keyboard config invalid");
+            check(!app.is_valid(),
+                  "appkbd: bad-config keyboard app invalid");
+            check(!app.open_keyboard_for_chat(type_event),
+                  "appkbd: bad-config app open refuses");
+        }
+
+        // The unwired app: the session starts as before,
+        // the openings refuse, and closing refuses too —
+        // there is nothing to open or close.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.is_valid(), "appkbd: unwired app valid");
+            check(app.keyboard() == nullptr,
+                  "appkbd: no keyboard kept null");
+            check(app.dispatch() == nullptr,
+                  "appkbd: no dispatch kept null");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: unwired target is none");
+            check(!app.keyboard_is_open(),
+                  "appkbd: unwired keyboard closed");
+            check(app.start_session(100.0),
+                  "appkbd: unwired start runs");
+            check(!app.open_keyboard_for_chat(type_event),
+                  "appkbd: unwired chat open refuses");
+            check(!app.open_keyboard_for_search(search_event),
+                  "appkbd: unwired search open refuses");
+            check(!app.close_keyboard(),
+                  "appkbd: unwired close refuses");
+            check(!app.last_error().empty(),
+                  "appkbd: unwired refusals set an error");
+        }
+
+        // Opening for chat: the dispatch arms kChat, the
+        // draft starts fresh, and a second opening is
+        // refused with the chat target and the draft
+        // untouched. A wrong-kind event refuses the same
+        // way, and opening before the session starts
+        // refuses too.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(!app.open_keyboard_for_chat(type_event),
+                  "appkbd: open before start refuses");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: refused open arms nothing");
+            check(app.start_session(100.0),
+                  "appkbd: chat start runs");
+            check(keyboard.insert_text("stale"),
+                  "appkbd: stale draft types");
+            check(!app.open_keyboard_for_chat(search_event),
+                  "appkbd: search event refuses the chat open");
+            check(!app.open_keyboard_for_chat(opened_event),
+                  "appkbd: opened event refuses the chat open");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: wrong-kind open arms nothing");
+            check(keyboard.text() == "stale",
+                  "appkbd: wrong-kind open keeps the draft");
+            check(app.open_keyboard_for_chat(type_event),
+                  "appkbd: chat open runs");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kChat,
+                  "appkbd: chat open arms chat");
+            check(app.keyboard_is_open(),
+                  "appkbd: chat open shows the keyboard");
+            check(keyboard.empty(),
+                  "appkbd: chat open clears the stale draft");
+            check(dispatch.events().size() == 1 &&
+                      dispatch.events()[0].kind ==
+                          KeyboardDispatchEventKind::kTargetOpened &&
+                      dispatch.events()[0].text == "chat",
+                  "appkbd: chat open emits target-opened chat");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStarted,
+                  "appkbd: chat open emits no app event");
+            check(keyboard.press_key(2, 5),
+                  "appkbd: chat draft types h");
+            check(keyboard.press_key(1, 7),
+                  "appkbd: chat draft types i");
+            check(!app.open_keyboard_for_chat(type_event),
+                  "appkbd: second chat open refuses");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kChat,
+                  "appkbd: refused second open keeps chat");
+            check(keyboard.text() == "hi",
+                  "appkbd: refused second open keeps the draft");
+            check(!app.open_keyboard_for_search(search_event),
+                  "appkbd: search open while chat armed refuses");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kChat,
+                  "appkbd: refused search keeps chat");
+        }
+
+        // The chat submit end to end through the app's
+        // opening: type, enter, the keyboard's kSubmitted
+        // carries the text to the dispatch, the log gains
+        // the local echo, the filter is untouched, and the
+        // target disarms — the next draft needs a fresh
+        // open.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.start_session(100.0),
+                  "appkbd: submit start runs");
+            check(app.open_keyboard_for_chat(type_event),
+                  "appkbd: submit chat open runs");
+            check(keyboard.press_key(2, 5),
+                  "appkbd: submit draft types h");
+            check(keyboard.press_key(1, 7),
+                  "appkbd: submit draft types i");
+            check(keyboard.press_key(4, 1),
+                  "appkbd: submit draft presses enter");
+            check(keyboard.events().size() == 1 &&
+                      keyboard.events()[0].kind ==
+                          KeyboardEventKind::kSubmitted &&
+                      keyboard.events()[0].text == "hi",
+                  "appkbd: enter submits hi");
+            check(keyboard.empty(),
+                  "appkbd: enter clears the draft");
+            check(dispatch.submit_text("hi", "agent-1", "Me", 102.0),
+                  "appkbd: submit routes to the dispatch");
+            check(dispatch.events().size() == 1 &&
+                      dispatch.events()[0].kind ==
+                          KeyboardDispatchEventKind::
+                              kSubmittedToChat &&
+                      dispatch.events()[0].text == "hi",
+                  "appkbd: submit emits submitted-to-chat");
+            check(log.count() == 1,
+                  "appkbd: log gains the local echo");
+            check(log.messages()[0].from_self,
+                  "appkbd: echo is from self");
+            check(log.messages()[0].text == "hi",
+                  "appkbd: echo text is hi");
+            check(filter.query().empty(),
+                  "appkbd: chat submit never filters");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: submit disarms the target");
+            check(!app.keyboard_is_open(),
+                  "appkbd: keyboard closed after submit");
+            check(!dispatch.submit_text("again", "agent-1", "Me",
+                                        103.0),
+                  "appkbd: second submit without an open "
+                  "refuses");
+            check(log.count() == 1,
+                  "appkbd: refused submit posts nothing");
+        }
+
+        // Opening for search: the dispatch arms kSearch,
+        // the query lands on the filter, the log gains
+        // nothing, and a wrong-kind event refuses.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.start_session(100.0),
+                  "appkbd: search start runs");
+            check(!app.open_keyboard_for_search(type_event),
+                  "appkbd: type event refuses the search open");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: wrong-kind search arms nothing");
+            check(app.open_keyboard_for_search(search_event),
+                  "appkbd: search open runs");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kSearch,
+                  "appkbd: search open arms search");
+            check(app.keyboard_is_open(),
+                  "appkbd: search open shows the keyboard");
+            check(dispatch.events().size() == 1 &&
+                      dispatch.events()[0].kind ==
+                          KeyboardDispatchEventKind::kTargetOpened &&
+                      dispatch.events()[0].text == "search",
+                  "appkbd: search open emits target-opened "
+                  "search");
+            check(keyboard.insert_text("bob"),
+                  "appkbd: search query types");
+            check(keyboard.submit(),
+                  "appkbd: search query submits");
+            check(keyboard.events().size() == 1 &&
+                      keyboard.events()[0].kind ==
+                          KeyboardEventKind::kSubmitted &&
+                      keyboard.events()[0].text == "bob",
+                  "appkbd: search submit carries bob");
+            check(dispatch.submit_text("bob", "agent-1", "Me",
+                                       102.0),
+                  "appkbd: search submit routes");
+            check(filter.query() == "bob",
+                  "appkbd: filter holds the query");
+            check(log.count() == 0,
+                  "appkbd: search submit posts nothing");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: search submit disarms");
+        }
+
+        // Closing: an armed chat opening disarms without
+        // routing and the draft clears; closing with
+        // nothing armed succeeds with no event; closing
+        // after logout is a harmless no-op success.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.start_session(100.0),
+                  "appkbd: close start runs");
+            check(app.open_keyboard_for_chat(type_event),
+                  "appkbd: close chat open runs");
+            check(keyboard.insert_text("half"),
+                  "appkbd: close draft types");
+            check(app.close_keyboard(),
+                  "appkbd: close runs");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: close disarms the target");
+            check(!app.keyboard_is_open(),
+                  "appkbd: keyboard closed after close");
+            check(keyboard.empty(),
+                  "appkbd: close clears the draft");
+            check(log.count() == 0,
+                  "appkbd: close posts nothing");
+            check(filter.query().empty(),
+                  "appkbd: close filters nothing");
+            check(dispatch.events().size() == 1 &&
+                      dispatch.events()[0].kind ==
+                          KeyboardDispatchEventKind::kTargetClosed,
+                  "appkbd: close emits target-closed");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStarted,
+                  "appkbd: close emits no app event");
+            check(app.close_keyboard(),
+                  "appkbd: close with nothing armed runs");
+            check(dispatch.events().empty(),
+                  "appkbd: no-op close emits nothing");
+            check(app.stop_session(200.0),
+                  "appkbd: close stop runs");
+            check(app.close_keyboard(),
+                  "appkbd: close after logout runs");
+        }
+
+        // A stop disarms the opening: an armed chat target
+        // and a half-typed draft are both gone after
+        // logout, so no stale target survives into the
+        // next session.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &keyboard, &dispatch);
+            check(app.start_session(100.0),
+                  "appkbd: stop-disarm start runs");
+            check(app.open_keyboard_for_chat(type_event),
+                  "appkbd: stop-disarm open runs");
+            check(keyboard.insert_text("half"),
+                  "appkbd: stop-disarm draft types");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kChat,
+                  "appkbd: stop-disarm target armed");
+            check(app.stop_session(200.0),
+                  "appkbd: stop-disarm stop runs");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: stop disarms the target");
+            check(!app.keyboard_is_open(),
+                  "appkbd: keyboard closed after stop");
+            check(keyboard.empty(),
+                  "appkbd: stop clears the draft");
+            check(!session.is_running(),
+                  "appkbd: session stopped");
+            check(app.start_session(300.0),
+                  "appkbd: next session starts");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: next session starts unarmed");
+            check(app.open_keyboard_for_chat(type_event),
+                  "appkbd: next session opens fresh");
+        }
+
+        // Half-wired apps: a keyboard without a dispatch
+        // cannot open (there is no target to arm) but its
+        // close still clears the draft; a dispatch without
+        // a keyboard cannot open either (there is no draft
+        // to show) but its close still disarms.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &keyboard, nullptr);
+            check(app.is_valid(),
+                  "appkbd: keyboard-only app valid");
+            check(app.start_session(100.0),
+                  "appkbd: keyboard-only start runs");
+            check(!app.open_keyboard_for_chat(type_event),
+                  "appkbd: keyboard-only chat open refuses");
+            check(!app.open_keyboard_for_search(search_event),
+                  "appkbd: keyboard-only search open refuses");
+            check(keyboard.insert_text("half"),
+                  "appkbd: keyboard-only draft types");
+            check(app.close_keyboard(),
+                  "appkbd: keyboard-only close runs");
+            check(keyboard.empty(),
+                  "appkbd: keyboard-only close clears the draft");
+        }
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            KeyboardDispatch dispatch(&log, &filter);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, &dispatch);
+            check(app.is_valid(),
+                  "appkbd: dispatch-only app valid");
+            check(app.start_session(100.0),
+                  "appkbd: dispatch-only start runs");
+            check(!app.open_keyboard_for_chat(type_event),
+                  "appkbd: dispatch-only chat open refuses");
+            check(dispatch.open_for_chat(),
+                  "appkbd: dispatch-only target arms by hand");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kChat,
+                  "appkbd: dispatch-only target reads armed");
+            check(app.close_keyboard(),
+                  "appkbd: dispatch-only close runs");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: dispatch-only close disarms");
+        }
+
+        // A refused open leaves everything untouched: a
+        // chat open with no log behind the dispatch (a
+        // filter-only dispatch) refuses with the draft
+        // intact, and the app reports the dispatch's
+        // reason.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch search_only(nullptr, &filter);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &keyboard, &search_only);
+            check(app.is_valid(),
+                  "appkbd: filter-only dispatch app valid");
+            check(app.start_session(100.0),
+                  "appkbd: refused-open start runs");
+            check(keyboard.insert_text("keep"),
+                  "appkbd: refused-open draft types");
+            check(!app.open_keyboard_for_chat(type_event),
+                  "appkbd: chat open without a log refuses");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kNone,
+                  "appkbd: refused chat open arms nothing");
+            check(keyboard.text() == "keep",
+                  "appkbd: refused chat open keeps the draft");
+            check(!app.last_error().empty(),
+                  "appkbd: refused chat open sets an error");
+            check(app.open_keyboard_for_search(search_event),
+                  "appkbd: search open on the same app runs");
+            check(app.keyboard_target() ==
+                      KeyboardSubmitTarget::kSearch,
+                  "appkbd: search open arms search");
+            check(keyboard.empty(),
+                  "appkbd: successful search open clears the "
+                  "draft");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

@@ -189,6 +189,17 @@ bool VrApp::stop_session(double now_s) {
     if (panels_ != nullptr && panels_->current() != PanelId::kNone) {
         (void)panels_->close();
     }
+    // M13.6: the keyboard opening ends with the session —
+    // disarm the dispatch target and clear the draft, so a
+    // stale target never survives logout into the next
+    // session. Like the panel close above, this is not
+    // rolled back if the play-time stop then refuses: a
+    // disarmed target is re-armed by the app, not
+    // restored. Neither call can refuse on a valid app
+    // (close refuses only an invalid dispatch, which
+    // would make the app invalid; clear always succeeds).
+    if (dispatch_ != nullptr) (void)dispatch_->close();
+    if (keyboard_ != nullptr) keyboard_->clear();
     if (!play_time_->stop_session(now_s)) {
         last_error_ = play_time_->last_error();
         return false;
@@ -401,6 +412,101 @@ bool VrApp::open_avatar_details(const FriendsPanelEvent& event) {
         (void)details_->close();
         return false;
     }
+    return true;
+}
+
+bool VrApp::open_keyboard_for_chat(const ChatPanelEvent& event) {
+    if (!valid_) {
+        last_error_ =
+            "VrApp: invalid app (null play-time or idle, or mis-wired "
+            "summary)";
+        return false;
+    }
+    if (keyboard_ == nullptr) {
+        last_error_ = "VrApp: no keyboard wired";
+        return false;
+    }
+    if (dispatch_ == nullptr) {
+        last_error_ = "VrApp: no keyboard dispatch wired";
+        return false;
+    }
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    if (event.kind != ChatPanelEventKind::kTypeRequested) {
+        last_error_ =
+            "VrApp: only a type-requested event opens the keyboard "
+            "for chat";
+        return false;
+    }
+    // Arm first, then clear the draft: a refused arm
+    // leaves the draft untouched, and the clear cannot
+    // fail — so a successful open always leaves a fresh
+    // draft behind an armed chat target, never a stale
+    // one behind a refused one.
+    if (!dispatch_->open_for_chat()) {
+        last_error_ = dispatch_->last_error();
+        return false;
+    }
+    keyboard_->clear();
+    return true;
+}
+
+bool VrApp::open_keyboard_for_search(const ChatPanelEvent& event) {
+    if (!valid_) {
+        last_error_ =
+            "VrApp: invalid app (null play-time or idle, or mis-wired "
+            "summary)";
+        return false;
+    }
+    if (keyboard_ == nullptr) {
+        last_error_ = "VrApp: no keyboard wired";
+        return false;
+    }
+    if (dispatch_ == nullptr) {
+        last_error_ = "VrApp: no keyboard dispatch wired";
+        return false;
+    }
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    if (event.kind != ChatPanelEventKind::kSearchRequested) {
+        last_error_ =
+            "VrApp: only a search-requested event opens the keyboard "
+            "for search";
+        return false;
+    }
+    // Arm first, then clear — the same fresh-draft rule
+    // as the chat opening.
+    if (!dispatch_->open_for_search()) {
+        last_error_ = dispatch_->last_error();
+        return false;
+    }
+    keyboard_->clear();
+    return true;
+}
+
+bool VrApp::close_keyboard() {
+    if (!valid_) {
+        last_error_ =
+            "VrApp: invalid app (null play-time or idle, or mis-wired "
+            "summary)";
+        return false;
+    }
+    if (keyboard_ == nullptr && dispatch_ == nullptr) {
+        last_error_ = "VrApp: no keyboard or dispatch wired";
+        return false;
+    }
+    // Disarm without routing (a no-op success when
+    // nothing is armed), then clear the draft: a
+    // half-typed draft never survives a dismiss either.
+    // Neither call can refuse on a valid app (close
+    // refuses only an invalid dispatch; clear always
+    // succeeds).
+    if (dispatch_ != nullptr) (void)dispatch_->close();
+    if (keyboard_ != nullptr) keyboard_->clear();
     return true;
 }
 

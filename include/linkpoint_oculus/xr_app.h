@@ -88,6 +88,27 @@
 //     rig when it emitted the event — and the mute toggle
 //     on the details panel stays local only until the
 //     lp_* presence surface exists.
+//   * open_keyboard_for_chat(event) /
+//     open_keyboard_for_search(event) / close_keyboard()
+//     — the app owns the M6 keyboard's openings (M13.6):
+//     answering the chat panel's kTypeRequested /
+//     kSearchRequested arms the M12.3 dispatch target
+//     (chat draft vs search query) and shows the
+//     keyboard in one call, so the panel rows never arm
+//     the dispatch by hand and a submit can never land
+//     on the wrong target because the last opener forgot
+//     to re-arm it; closing disarms the target without
+//     routing and clears the draft. The keyboard has no
+//     visibility flag of its own — "shown" in the logic
+//     half means the dispatch target is armed and the
+//     draft is fresh, which keyboard_target() /
+//     keyboard_is_open() report for the Filament leg to
+//     draw. A stop_session disarms the opening too, so a
+//     stale target never survives logout. The submit
+//     itself stays the dispatch's (M12.3): the keyboard's
+//     kSubmitted event carries the text, and the app
+//     hands it to the dispatch — the Win32 leg calls
+//     submit_text() from that event.
 //   * register_panels() at session start (M13.3) —
 //     start_session registers every wired panel from
 //     VrAppPanels with the panel manager (chat through
@@ -118,8 +139,9 @@
 // required (a null either one makes an invalid app — every
 // mutating call refuses), the resumer, the panel manager,
 // the mirror status, the session summary, the avatar
-// details panel, the onboarding gate, and the chat-toast
-// notifier are optional
+// details panel, the onboarding gate, the chat-toast
+// notifier, the keyboard, and the keyboard dispatch are
+// optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
 // means no panel to close, no status means no block, no
@@ -127,7 +149,9 @@
 // details panel means no friends-to-details chain, no
 // gate means startup() is a no-op and the session starts
 // without the onboarding decision, no notifier means no
-// per-frame toast drain and no missed-messages latch).
+// per-frame toast drain and no missed-messages latch, no
+// keyboard or dispatch means the keyboard openings refuse
+// and the session runs without text entry).
 // The panels in VrAppPanels are optional the same way:
 // a null entry is never registered. When the details panel
 // is wired only through VrAppPanels (the trailing details
@@ -152,13 +176,16 @@
 // first and then pushes that call's events, so events()
 // always reads as "what this call did".
 // stop_session's one partial case: the panel is closed
-// before the play-time session stops, and a play-time
-// refusal after a good clock is only reachable when
+// (and the keyboard opening disarmed, M13.6) before the
+// play-time session stops, and a play-time refusal after
+// a good clock is only reachable when
 // something outside the app drove the play-time clock
 // past now_s — the app's own calls can never do that.
 // In that case stop_session returns false with
 // last_error set, the panel stays closed (a closed panel
-// is reopened by the app, not rolled back), the resumer
+// is reopened by the app, not rolled back) and the
+// keyboard stays disarmed (a disarmed target is re-armed
+// by the app, not restored), the resumer
 // is NOT stopped, and the session is still running per
 // the play-time clock — the caller retries with a later
 // time. In practice the branch is defensive.
@@ -184,6 +211,8 @@
 #include "linkpoint_oculus/xr_gesture_picker.h"
 #include "linkpoint_oculus/xr_help_panel.h"
 #include "linkpoint_oculus/xr_idle.h"
+#include "linkpoint_oculus/xr_keyboard.h"
+#include "linkpoint_oculus/xr_keyboard_dispatch.h"
 #include "linkpoint_oculus/xr_mirror_status.h"
 #include "linkpoint_oculus/xr_mute_panel.h"
 #include "linkpoint_oculus/xr_nametag_panel.h"
@@ -276,8 +305,9 @@ struct VrAppPanels {
 // The play-time session and the idle tracker are
 // required; the resumer, the panel manager, the mirror
 // status, the session summary, the avatar details
-// panel, the onboarding gate, and the chat-toast
-// notifier are optional (null means unwired). The panels in
+// panel, the onboarding gate, the chat-toast
+// notifier, the keyboard, and the keyboard dispatch are
+// optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
 // play-time session's own clock (see the file comment).
@@ -285,7 +315,13 @@ struct VrAppPanels {
 // flow makes an invalid app, fail-closed, the same as
 // a mis-wired summary. A wired notifier must be valid
 // too — a notifier on a null log or queue makes an
-// invalid app the same way.
+// invalid app the same way. A wired dispatch must be
+// valid too — a dispatch with neither destination
+// makes an invalid app the same way. A wired keyboard
+// must have a valid config — a keyboard whose
+// max_chars is outside [1, 4096] makes an invalid app
+// the same way, since its keys would refuse every
+// press.
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -297,7 +333,9 @@ public:
           AvatarDetailsPanel* details = nullptr,
           const VrAppPanels& wired = VrAppPanels(),
           OnboardingGate* gate = nullptr,
-          ChatToastNotifier* notifier = nullptr)
+          ChatToastNotifier* notifier = nullptr,
+          VrKeyboard* keyboard = nullptr,
+          KeyboardDispatch* dispatch = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -309,12 +347,17 @@ public:
           wired_panels_(wired),
           gate_(gate),
           notifier_(notifier),
+          keyboard_(keyboard),
+          dispatch_(dispatch),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
                    summary->clock() == play_time->clock())) &&
                  (gate == nullptr || gate->is_valid()) &&
-                 (notifier == nullptr || notifier->is_valid())) {}
+                 (notifier == nullptr || notifier->is_valid()) &&
+                 (keyboard == nullptr ||
+                  valid_keyboard_config(keyboard->config())) &&
+                 (dispatch == nullptr || dispatch->is_valid())) {}
 
     // True when the app was built on a live play-time
     // session and idle tracker. False apps refuse every
@@ -377,7 +420,10 @@ public:
 
     // Stop the running session at now_s, in the M7.4
     // teardown order: close the open panel (when a panel
-    // manager is wired and a panel is open), stop the
+    // manager is wired and a panel is open), close the
+    // keyboard opening (M13.6 — disarm the dispatch target
+    // and clear the draft, so a stale target never survives
+    // logout), stop the
     // play-time session (which writes the finished
     // session back to the store), stop the resumer (which
     // zeroes the stored password), request the M1
@@ -499,6 +545,53 @@ public:
     // manager's kClosed / kOpened carry the open).
     bool open_avatar_details(const FriendsPanelEvent& event);
 
+    // Open the keyboard for a chat draft (M13.6): answer
+    // the chat panel's kTypeRequested — arm the dispatch's
+    // chat target and show the keyboard in one call, so the
+    // Type row never arms the dispatch by hand. The draft
+    // starts fresh: a stale draft from a dismissed opening
+    // never leaks into the new one. Refuses on an invalid
+    // app, with no keyboard or dispatch wired, with no
+    // session running, or on any event but kTypeRequested
+    // (a kSearchRequested routed here is a caller bug, not
+    // a chat opening) — the dispatch target and the draft
+    // untouched, last_error set. A dispatch refusal (a
+    // target already armed, no chat log) refuses the same
+    // way, with last_error from the dispatch. Not a clock
+    // call: it never moves the app's clock floor, and it
+    // emits no app event (the dispatch's own kTargetOpened
+    // carries the arming).
+    bool open_keyboard_for_chat(const ChatPanelEvent& event);
+    // Open the keyboard for a search query (M13.6): answer
+    // the chat panel's kSearchRequested — arm the dispatch's
+    // search target and show the keyboard in one call, so
+    // the Search row never arms the dispatch by hand. The
+    // same fresh-draft rule, the same refusals (any event
+    // but kSearchRequested, a target already armed, no
+    // filter or an invalid one), the same no-event rule.
+    bool open_keyboard_for_search(const ChatPanelEvent& event);
+
+    // Close the keyboard (M13.6): disarm the dispatch
+    // target without routing and clear the draft, for when
+    // the keyboard was dismissed or the panel closed by
+    // another path (the dismiss key, the panel manager
+    // closing the keyboard panel) — the M12.3 expectation
+    // that a stale target never survives a panel close.
+    // Closing with no target armed succeeds with no event
+    // (nothing was open); the draft is still cleared, so a
+    // half-typed draft never survives a dismiss either.
+    // Refuses only on an invalid app, or when neither a
+    // keyboard nor a dispatch is wired (there is nothing
+    // to close). Unlike the other session methods it does
+    // NOT require a session running: closing is idempotent
+    // cleanup, and stop_session already closed the
+    // opening, so a defensive close after logout is a
+    // harmless no-op success instead of a refusal. Not a
+    // clock call: it never moves the app's clock floor,
+    // and it emits no app event (the dispatch's own
+    // kTargetClosed carries the disarm).
+    bool close_keyboard();
+
     // The session summary block at now_s, read live from
     // the wired summary — the five lines in order (see
     // xr_session_summary.h), the time read live from the
@@ -538,6 +631,26 @@ public:
     AvatarDetailsPanel* details() const { return details_; }
     OnboardingGate* gate() const { return gate_; }
     ChatToastNotifier* notifier() const { return notifier_; }
+    VrKeyboard* keyboard() const { return keyboard_; }
+    KeyboardDispatch* dispatch() const { return dispatch_; }
+
+    // The armed keyboard submit target (M13.6): kChat while
+    // the keyboard is open for a draft, kSearch while it is
+    // open for a query, kNone while no opening is armed (or
+    // no dispatch is wired). The Filament leg reads this to
+    // decide whether to draw the keyboard panel, and which
+    // purpose to label it with. A read-only call.
+    KeyboardSubmitTarget keyboard_target() const {
+        return dispatch_ != nullptr ? dispatch_->target()
+                                    : KeyboardSubmitTarget::kNone;
+    }
+
+    // True while a keyboard opening is armed (M13.6) — the
+    // keyboard is shown. False while no opening is armed
+    // or no dispatch is wired. A read-only call.
+    bool keyboard_is_open() const {
+        return dispatch_ != nullptr && dispatch_->is_open();
+    }
 
     // The notifier's missed-messages latch (M13.5): true
     // once a poll has observed that messages were dropped
@@ -624,6 +737,8 @@ private:
     VrAppPanels wired_panels_;
     OnboardingGate* gate_ = nullptr;
     ChatToastNotifier* notifier_ = nullptr;
+    VrKeyboard* keyboard_ = nullptr;
+    KeyboardDispatch* dispatch_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;
