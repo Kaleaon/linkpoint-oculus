@@ -51,7 +51,13 @@
 //     fails a frame (the resumer's tick refusal is
 //     ignored the same way) — the notifier keeps its
 //     place at the refused message and retries it on the
-//     next frame.
+//     next frame. M17.2: while the wired chat panel is
+//     visible the drain is suppressed instead — the
+//     wearer is already reading the chat, so the tick
+//     marks the new lines seen (the notifier's resync(),
+//     seen without a toast) instead of posting them, and
+//     the missed latch never fires for a suppressed line;
+//     a toast already posted stays until its M16.4 expiry.
 //     A tick also polls the wired M12.5 onboarding gate
 //     (M14.2 — one update() per tick that passes
 //     validation, before the session check, so the gate

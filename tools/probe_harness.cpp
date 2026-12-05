@@ -31287,6 +31287,354 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M17.2 toast suppression while the chat panel is open -----------
+    // While the wired chat panel is visible, tick() marks new
+    // lines seen instead of posting them — the wearer is
+    // already reading the chat, so a toast would duplicate
+    // it. The notifier's resync() is that shape (seen
+    // without a toast): a suppressed line never toasts later
+    // and the missed latch never fires for it, and a latch
+    // left from before the panel opened clears on the first
+    // suppressed tick, the way start_session's resync
+    // (M14.1) clears one from the last session. A toast
+    // already posted stays until its M16.4 expiry; only new
+    // arrivals are suppressed. Hiding the panel resumes the
+    // drain on the next tick.
+    {
+        auto post = [](ChatLog& log, const std::string& agent,
+                       const std::string& name, const std::string& text,
+                       double t, bool self = false) {
+            ChatMessage message;
+            message.agent_id = agent;
+            message.display_name = name;
+            message.text = text;
+            message.from_self = self;
+            return log.post(message, t);
+        };
+        auto make_app = [](PlayTimeSession* session, IdleTracker* idle,
+                           const VrAppPanels& wired,
+                           ChatToastNotifier* notifier) {
+            return VrApp(session, idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), nullptr, nullptr, wired,
+                         nullptr, notifier);
+        };
+
+        // Visible suppresses: a message that arrives while
+        // the panel is up never toasts, counts as seen, and
+        // still reads as a panel row — the wearer reads it
+        // there instead.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            ChatPanel panel(&log, nullptr);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, wired, &notifier);
+            check(app.is_valid(), "apptoastsupp: visible app valid");
+            check(panel.visible(),
+                  "apptoastsupp: panel starts visible");
+            check(app.start_session(100.0),
+                  "apptoastsupp: visible start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "apptoastsupp: visible log posts");
+            check(app.tick(102.0, false),
+                  "apptoastsupp: visible tick runs");
+            check(toasts.count() == 0,
+                  "apptoastsupp: visible tick posts no toast");
+            check(app.events().empty(),
+                  "apptoastsupp: visible tick emits nothing");
+            check(notifier.seen_count() == 1,
+                  "apptoastsupp: visible line counts as seen");
+            check(!app.missed_chat_messages(),
+                  "apptoastsupp: visible line misses nothing");
+            check(panel.row_count() == 4,
+                  "apptoastsupp: panel lists the line plus its "
+                  "three fixed rows");
+            check(panel.row_label(0) == "Alice: one",
+                  "apptoastsupp: panel row reads the line");
+        }
+
+        // Hide, show, hide: the drain runs while the panel
+        // is hidden and suppresses while it is shown, and a
+        // line suppressed in the middle never toasts later.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            ChatPanel panel(&log, nullptr);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, wired, &notifier);
+            check(panel.hide(), "apptoastsupp: hide runs");
+            check(app.start_session(100.0),
+                  "apptoastsupp: toggle start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "apptoastsupp: toggle log posts first");
+            check(app.tick(102.0, false),
+                  "apptoastsupp: toggle first tick runs");
+            check(toasts.count() == 1,
+                  "apptoastsupp: hidden panel toasts");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kToastPosted &&
+                      app.events()[0].text == "Alice: one",
+                  "apptoastsupp: hidden tick forwards the toast");
+            check(panel.show(), "apptoastsupp: show runs");
+            check(post(log, "b", "Bob", "two", 103.0),
+                  "apptoastsupp: toggle log posts second");
+            check(app.tick(104.0, false),
+                  "apptoastsupp: toggle suppressed tick runs");
+            check(toasts.count() == 1,
+                  "apptoastsupp: shown panel posts nothing new");
+            check(toasts.visible()[0].text == "Alice: one",
+                  "apptoastsupp: shown tick leaves the old toast");
+            check(app.events().empty(),
+                  "apptoastsupp: shown tick emits nothing");
+            check(notifier.seen_count() == 2,
+                  "apptoastsupp: suppressed line counts as seen");
+            check(panel.hide(), "apptoastsupp: hide again runs");
+            check(post(log, "c", "Carol", "three", 105.0),
+                  "apptoastsupp: toggle log posts third");
+            check(app.tick(106.0, false),
+                  "apptoastsupp: toggle resumed tick runs");
+            check(toasts.count() == 2,
+                  "apptoastsupp: resumed drain toasts the new "
+                  "line only");
+            check(toasts.visible()[1].text == "Carol: three",
+                  "apptoastsupp: resumed toast is the new line");
+            check(app.events().size() == 1 &&
+                      app.events()[0].text == "Carol: three",
+                  "apptoastsupp: resumed tick forwards one event");
+        }
+
+        // A cap drop while the panel is open never latches:
+        // the lines the cap took were suppressed, not lost
+        // unseen — and the drain resumes cleanly once the
+        // panel hides.
+        {
+            ChatConfig cfg;
+            cfg.max_messages = 2;
+            ChatLog log(cfg);
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            ChatPanel panel(&log, nullptr);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, wired, &notifier);
+            check(app.start_session(100.0),
+                  "apptoastsupp: cap start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "apptoastsupp: cap log posts first");
+            check(post(log, "b", "Bob", "two", 102.0),
+                  "apptoastsupp: cap log posts second");
+            check(post(log, "c", "Carol", "three", 103.0),
+                  "apptoastsupp: cap log posts third");
+            check(log.count() == 2,
+                  "apptoastsupp: cap dropped the oldest unseen");
+            check(app.tick(104.0, false),
+                  "apptoastsupp: cap suppressed tick runs");
+            check(toasts.count() == 0,
+                  "apptoastsupp: cap posts no toast while shown");
+            check(!app.missed_chat_messages(),
+                  "apptoastsupp: suppressed drop never latches");
+            check(!notifier.missed_messages(),
+                  "apptoastsupp: notifier latched nothing either");
+            check(notifier.seen_count() == 2,
+                  "apptoastsupp: survivors count as seen");
+            check(panel.hide(), "apptoastsupp: cap hide runs");
+            check(post(log, "d", "Dave", "four", 105.0),
+                  "apptoastsupp: cap log posts fourth");
+            check(app.tick(106.0, false),
+                  "apptoastsupp: cap resumed tick runs");
+            check(toasts.count() == 1,
+                  "apptoastsupp: resumed drain toasts the new "
+                  "line");
+            check(toasts.visible()[0].text == "Dave: four",
+                  "apptoastsupp: resumed toast is the fourth "
+                  "line");
+            check(!app.missed_chat_messages(),
+                  "apptoastsupp: resumed drain still misses "
+                  "nothing");
+            check(notifier.seen_count() == 3,
+                  "apptoastsupp: resumed drain saw three");
+        }
+
+        // A toast already posted stays until its M16.4
+        // expiry: showing the panel suppresses only new
+        // arrivals, and hiding it again never re-posts
+        // the suppressed line.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            ChatPanel panel(&log, nullptr);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, wired, &notifier);
+            check(panel.hide(), "apptoastsupp: stays hide runs");
+            check(app.start_session(100.0),
+                  "apptoastsupp: stays start runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "apptoastsupp: stays log posts first");
+            check(app.tick(102.0, false),
+                  "apptoastsupp: stays first tick runs");
+            check(toasts.count() == 1,
+                  "apptoastsupp: posted toast is up");
+            check(panel.show(), "apptoastsupp: stays show runs");
+            check(post(log, "b", "Bob", "two", 103.0),
+                  "apptoastsupp: stays log posts second");
+            check(app.tick(104.0, false),
+                  "apptoastsupp: stays suppressed tick runs");
+            check(toasts.count() == 1,
+                  "apptoastsupp: posted toast stays up");
+            check(toasts.visible()[0].text == "Alice: one",
+                  "apptoastsupp: posted toast is still the first");
+            check(app.events().empty(),
+                  "apptoastsupp: suppressed tick emits nothing");
+            check(panel.hide(), "apptoastsupp: stays hide again runs");
+            check(app.tick(105.0, false),
+                  "apptoastsupp: stays resumed tick runs");
+            check(toasts.count() == 1,
+                  "apptoastsupp: suppressed line never toasts "
+                  "later");
+            check(app.events().empty(),
+                  "apptoastsupp: resumed tick emits nothing new");
+        }
+
+        // The wearer's own echo never toasts while the
+        // panel is shown either — it still counts as seen.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            ChatPanel panel(&log, nullptr);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, wired, &notifier);
+            check(app.start_session(100.0),
+                  "apptoastsupp: self start runs");
+            check(post(log, "me", "Me", "my line", 101.0, true),
+                  "apptoastsupp: self log posts");
+            check(app.tick(102.0, false),
+                  "apptoastsupp: self tick runs");
+            check(toasts.count() == 0,
+                  "apptoastsupp: self echo posts no toast");
+            check(notifier.seen_count() == 1,
+                  "apptoastsupp: self echo counts as seen");
+            check(app.events().empty(),
+                  "apptoastsupp: self tick emits nothing");
+        }
+
+        // A refused tick touches neither the poll nor the
+        // resync: the line stays unseen until a good tick
+        // with the panel hidden drains it.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            ChatPanel panel(&log, nullptr);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, wired, &notifier);
+            check(app.start_session(100.0),
+                  "apptoastsupp: refused start runs");
+            check(app.tick(100.0, false),
+                  "apptoastsupp: refused empty tick runs");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "apptoastsupp: refused log posts");
+            check(!app.tick(99.5, false),
+                  "apptoastsupp: backwards tick refuses");
+            check(notifier.seen_count() == 0,
+                  "apptoastsupp: refused tick marks nothing seen");
+            check(toasts.count() == 0,
+                  "apptoastsupp: refused tick posts nothing");
+            check(panel.hide(), "apptoastsupp: refused hide runs");
+            check(app.tick(102.0, false),
+                  "apptoastsupp: refused good tick runs");
+            check(toasts.count() == 1,
+                  "apptoastsupp: good tick toasts the line");
+            check(toasts.visible()[0].text == "Alice: one",
+                  "apptoastsupp: good tick toasts the right line");
+        }
+
+        // The manager path: registration hides the panel, so
+        // the drain runs until the manager opens the chat —
+        // and closing it resumes the drain on the next tick.
+        {
+            ChatLog log;
+            ToastQueue toasts;
+            ChatToastNotifier notifier(&log, &toasts);
+            ChatPanel panel(&log, nullptr);
+            VrAppPanels wired;
+            wired.chat = &panel;
+            PanelManager panels;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, &panels, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired,
+                      nullptr, &notifier);
+            check(app.is_valid(), "apptoastsupp: manager app valid");
+            check(panel.visible(),
+                  "apptoastsupp: manager panel visible pre-start");
+            check(app.start_session(100.0),
+                  "apptoastsupp: manager start runs");
+            check(!panel.visible(),
+                  "apptoastsupp: registration hides the panel");
+            check(post(log, "a", "Alice", "one", 101.0),
+                  "apptoastsupp: manager log posts first");
+            check(app.tick(102.0, false),
+                  "apptoastsupp: manager first tick runs");
+            check(toasts.count() == 1,
+                  "apptoastsupp: registered-hidden panel toasts");
+            check(panels.open(PanelId::kChat),
+                  "apptoastsupp: manager opens the chat");
+            check(panel.visible(),
+                  "apptoastsupp: manager open shows the panel");
+            check(post(log, "b", "Bob", "two", 103.0),
+                  "apptoastsupp: manager log posts second");
+            check(app.tick(104.0, false),
+                  "apptoastsupp: manager suppressed tick runs");
+            check(toasts.count() == 1,
+                  "apptoastsupp: manager open posts nothing new");
+            check(app.events().empty(),
+                  "apptoastsupp: manager suppressed tick emits "
+                  "nothing");
+            check(panels.close(),
+                  "apptoastsupp: manager closes");
+            check(!panel.visible(),
+                  "apptoastsupp: manager close hides the panel");
+            check(post(log, "c", "Carol", "three", 105.0),
+                  "apptoastsupp: manager log posts third");
+            check(app.tick(106.0, false),
+                  "apptoastsupp: manager resumed tick runs");
+            check(toasts.count() == 2,
+                  "apptoastsupp: manager resumed drain toasts");
+            check(toasts.visible()[1].text == "Carol: three",
+                  "apptoastsupp: manager resumed toast is the "
+                  "new line");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

@@ -477,8 +477,29 @@ bool VrApp::tick(double now_s, bool had_input) {
     // frame — the notifier keeps its place at the
     // refused message and retries it on the next frame,
     // and the toasts it did post before the refusal are
-    // still forwarded below.
-    if (notifier_ != nullptr) (void)notifier_->poll(now_s);
+    // still forwarded below. M17.2: while the wired chat
+    // panel is visible the drain is suppressed — the
+    // wearer is already reading the chat, so a toast
+    // would duplicate it. The tick marks the new lines
+    // seen instead of posting them: the notifier's
+    // resync() is that shape (seen without a toast), so
+    // a suppressed line never toasts later and the
+    // missed latch never fires for it. A resync also
+    // clears a latch left from before the panel opened —
+    // the wearer is reading the log now, the same way
+    // start_session's resync (M14.1) clears a latch from
+    // the last session. A toast already posted stays
+    // until its M16.4 expiry; only new arrivals are
+    // suppressed. With no chat panel wired, or the panel
+    // hidden, the poll runs as before.
+    if (notifier_ != nullptr) {
+        if (wired_panels_.chat != nullptr &&
+            wired_panels_.chat->visible()) {
+            (void)notifier_->resync();
+        } else {
+            (void)notifier_->poll(now_s);
+        }
+    }
     forward_toast_events();
     // M16.4: tick the notifier's toast queue once per
     // frame, so an expired toast leaves the queue on a

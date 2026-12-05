@@ -481,10 +481,12 @@ deferred. Full queue in docs/M17-APP.md.
   fills; a refused refresh never fails a frame —
   harness 9019 checks, 0 failures (67 new) — see
   docs/M17-RADAR-REFRESH.md.
-- [ ] M17.2 toast suppression while the chat panel is
-  open (the M13.5 follow-up decision: suppress — the
-  wearer is already reading the chat, so the poll
-  marks new lines seen instead of posting them).
+- [x] M17.2 toast suppression while the chat panel is
+  open (Dec 5, 2026): the M13.5 follow-up decision —
+  suppress, the wearer is already reading the chat,
+  so the poll marks new lines seen instead of posting
+  them — harness 9116 checks, 0 failures (97 new) —
+  see docs/M17-TOAST-SUPPRESSION.md.
 - [ ] M17.3 session summary chat watch owned by the
   app (the M13.1 follow-up: `tick()` notes newly-seen
   log lines into the wired summary, so the caller

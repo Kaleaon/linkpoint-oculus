@@ -105,7 +105,8 @@ log, so old chat never toasts as if it just arrived.
   no panel pointer — every incoming message toasts. If Joe
   wants the panel-open case suppressed, that is an app
   decision on the notifier's `poll()` call, not a change
-  to the drain.
+  to the drain. Decided in M17.2 (Dec 5, 2026): suppress
+  — see docs/M17-TOAST-SUPPRESSION.md.
 - Sending chat to the grid still waits on the `lp_*` chat
   surface in linkpoint-base, which does not exist yet
   (follow-up, not a blocker). The Filament leg drawing

@@ -40,21 +40,23 @@ linkpoint-base.
   docs/M17-RADAR-REFRESH.md. Harness 9019 checks, 0
   failures (67 new). The Filament leg drawing the
   radar ring stays Windows-gated.
-- [ ] **M17.2 toast suppression while the chat panel
-  is open**: the follow-up decision the M13.5 doc left
-  open — "Whether a toast fires while the chat panel
-  is open is still the app's decision on the poll
-  call". The decision is suppress: while the wired
-  chat panel is visible, the wearer is already reading
-  the chat, so a toast would duplicate it — the
-  per-frame poll marks the new lines seen instead of
-  posting them (the notifier's `resync()` is the shape
-  it would take: seen without a toast), and the
-  missed-messages latch never fires for a suppressed
-  line, because the wearer read it in the panel. A
-  toast already posted stays until its M16.4 expiry;
-  only new arrivals are suppressed. Sending chat to
-  the grid still waits on the `lp_*` chat surface.
+- [x] **M17.2 toast suppression while the chat panel
+  is open** (Dec 5, 2026): the follow-up decision the
+  M13.5 doc left open — "Whether a toast fires while
+  the chat panel is open is still the app's decision
+  on the poll call". The decision is suppress: while
+  the wired chat panel is visible, the wearer is
+  already reading the chat, so a toast would duplicate
+  it — the per-frame poll marks the new lines seen
+  instead of posting them (the notifier's `resync()`
+  is the shape it would take: seen without a toast),
+  and the missed-messages latch never fires for a
+  suppressed line, because the wearer read it in the
+  panel. A toast already posted stays until its M16.4
+  expiry; only new arrivals are suppressed. Sending
+  chat to the grid still waits on the `lp_*` chat
+  surface. See docs/M17-TOAST-SUPPRESSION.md.
+  Harness 9116 checks, 0 failures (97 new).
 - [ ] **M17.3 session summary chat watch owned by the
   app**: the follow-up the M13.1 doc left open — "The
   app does not watch the chat log, the gesture player,

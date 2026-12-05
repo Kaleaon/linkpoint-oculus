@@ -115,8 +115,10 @@ again.
   in-session arrivals toast is a follow-up decision,
   not part of this slice.
 - Whether a toast fires while the chat panel is open
-  is still the app's decision on the poll call (see
-  M12-CHAT-TOAST.md), not a change to the drain.
+  was the app's decision on the poll call — decided in
+  M17.2 (Dec 5, 2026): suppress, the tick marks new
+  lines seen instead of posting them while the wired
+  panel is visible; see docs/M17-TOAST-SUPPRESSION.md.
 - The Win32 leg calling the app's `tick()` once per
   frame and the mirror window printing the missed
   latch are Windows-gated (main.cpp does not
