@@ -94,6 +94,11 @@ bool VrApp::stop_session(double now_s) {
         hooks_.request_diagnostics_flush();
         flush_requested = true;
     }
+    // M12.7: the session is over — the cached block is
+    // cleared so the mirror window never shows a stale
+    // in-session block after logout.
+    cached_status_block_.clear();
+    cached_status_time_s_ = -1.0;
     last_now_s_ = now_s;
     events_.push_back(VrAppEvent{VrAppEventKind::kSessionStopped, 0.0});
     if (flush_requested) {
@@ -127,8 +132,27 @@ bool VrApp::tick(double now_s, bool had_input) {
     }
     forward_idle_events();
     if (resumer_ != nullptr) (void)resumer_->tick(now_s);
+    // M12.7: refresh the cached block once per
+    // successful tick, after the idle tracker and the
+    // resumer have advanced, so the block the mirror
+    // window paints is the frame's own.
+    refresh_status_block(now_s);
     last_now_s_ = now_s;
     return true;
+}
+
+void VrApp::refresh_status_block(double now_s) {
+    if (status_ == nullptr) return;
+    const std::string fresh = status_->block(now_s);
+    if (!fresh.empty()) {
+        cached_status_block_ = fresh;
+        cached_status_time_s_ = now_s;
+    }
+    // A refusal keeps the last good block (and its
+    // time): the mirror shows the previous frame's block
+    // rather than going blank. Unreachable after tick's
+    // own clock validation — block() only refuses a bad
+    // clock — but the cache must never depend on it.
 }
 
 std::string VrApp::status_block(double now_s) const {

@@ -22509,6 +22509,156 @@ int main(int argc, char** argv) {
         std::filesystem::remove_all(flush_tmp);
     }
 
+    // --- M12.7 mirror status live assembly per frame --------------
+    // The app refreshes the M7.3 block (including the M11.6
+    // voice line) once per successful tick and hands the
+    // mirror window the fresh block, so the desktop view
+    // never shows a stale block while the headset runs.
+    // A live status_block() read never moves the cache —
+    // only tick() does — and a successful stop clears it,
+    // so no stale in-session block survives logout.
+    {
+        // A wired app: the cache is empty before the first
+        // tick, refreshes once per tick with the frame's
+        // own lines, survives a refused tick and a live
+        // read untouched, and clears on stop.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            ComfortSettings comfort;
+            MicState mic;
+            MirrorStatus status(nullptr, nullptr, nullptr, &idle,
+                                &comfort, nullptr, &mic);
+            VrApp app(&session, &idle, nullptr, nullptr, &status);
+            check(app.cached_status_block().empty(),
+                  "mirrstat: cache empty before start");
+            check(app.status_block_time_s() == -1.0,
+                  "mirrstat: cache time -1 before start");
+            // A live read before the session still reads
+            // (the idle tracker reports idle since 0.0)
+            // and does not touch the cache.
+            check(app.status_block(100.0).find(
+                      "idle: active, idle 100 s") != std::string::npos,
+                  "mirrstat: live read idle-since-0 before start");
+            check(app.cached_status_block().empty(),
+                  "mirrstat: live read leaves cache empty");
+            check(app.status_block_time_s() == -1.0,
+                  "mirrstat: live read leaves cache time -1");
+            check(app.start_session(100.0), "mirrstat: start runs");
+            check(app.cached_status_block().empty(),
+                  "mirrstat: start does not refresh the cache");
+            check(app.status_block_time_s() == -1.0,
+                  "mirrstat: start leaves cache time -1");
+            check(app.tick(101.0, true), "mirrstat: first tick runs");
+            check(app.cached_status_block() == app.status_block(101.0),
+                  "mirrstat: cache is the frame's own block");
+            check(app.status_block_time_s() == 101.0,
+                  "mirrstat: cache time is the tick time");
+            check(app.cached_status_block().find(
+                      "idle: active, idle 0 s") != std::string::npos,
+                  "mirrstat: cached idle line reads 0 s");
+            check(app.cached_status_block().find(
+                      "voice: live (open mic) | no data | no data") !=
+                      std::string::npos,
+                  "mirrstat: cached voice line reads the mic");
+            const std::string first =
+                app.cached_status_block();
+            check(app.tick(120.0, false),
+                  "mirrstat: quiet tick runs");
+            check(app.cached_status_block().find(
+                      "idle: active, idle 19 s") != std::string::npos,
+                  "mirrstat: cached idle line advances to 19 s");
+            check(app.status_block_time_s() == 120.0,
+                  "mirrstat: cache time advances to the tick");
+            check(app.cached_status_block() != first,
+                  "mirrstat: cache changes between ticks");
+            const std::string second =
+                app.cached_status_block();
+            check(!app.tick(119.0, false),
+                  "mirrstat: backwards tick refused");
+            check(app.cached_status_block() == second,
+                  "mirrstat: refused tick leaves the cache");
+            check(app.status_block_time_s() == 120.0,
+                  "mirrstat: refused tick leaves the cache time");
+            check(app.tick(200.0, false), "mirrstat: away tick runs");
+            check(app.cached_status_block().find(
+                      "idle: away, idle 99 s") != std::string::npos,
+                  "mirrstat: cached idle line reads away at 99 s");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kWentAway,
+                  "mirrstat: away tick forwards went-away");
+            // A live read at a later time sees further ahead
+            // and still does not move the cache.
+            check(app.status_block(210.0).find(
+                      "idle: away, idle 109 s") != std::string::npos,
+                  "mirrstat: live read sees 109 s away");
+            check(app.cached_status_block().find(
+                      "idle: away, idle 99 s") != std::string::npos,
+                  "mirrstat: live read leaves the cached block");
+            check(app.status_block_time_s() == 200.0,
+                  "mirrstat: live read leaves the cache time");
+            check(mic.set_muted(true), "mirrstat: mic mutes");
+            check(app.tick(210.0, true),
+                  "mirrstat: return tick runs");
+            check(app.cached_status_block().find(
+                      "idle: active, idle 0 s") != std::string::npos,
+                  "mirrstat: cached idle line reads active again");
+            check(app.cached_status_block().find(
+                      "voice: muted | no data | no data") !=
+                      std::string::npos,
+                  "mirrstat: cached voice line reads muted");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kReturned,
+                  "mirrstat: return tick forwards returned");
+            check(app.stop_session(300.0), "mirrstat: stop runs");
+            check(app.cached_status_block().empty(),
+                  "mirrstat: stop clears the cache");
+            check(app.status_block_time_s() == -1.0,
+                  "mirrstat: stop resets the cache time");
+            check(!app.status_block(300.0).empty(),
+                  "mirrstat: live read still works after stop");
+            check(!app.tick(310.0, false),
+                  "mirrstat: tick after stop refused");
+            check(app.cached_status_block().empty(),
+                  "mirrstat: refused tick after stop leaves empty");
+        }
+
+        // An unwired app ticks fine and never assembles a
+        // block: the cache stays empty.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.start_session(100.0),
+                  "mirrstat: unwired start runs");
+            check(app.tick(101.0, true), "mirrstat: unwired tick runs");
+            check(app.cached_status_block().empty(),
+                  "mirrstat: unwired cache stays empty");
+            check(app.status_block_time_s() == -1.0,
+                  "mirrstat: unwired cache time stays -1");
+            check(app.stop_session(200.0),
+                  "mirrstat: unwired stop runs");
+        }
+
+        // An invalid app has no cache to assemble.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(nullptr, &idle);
+            check(app.cached_status_block().empty(),
+                  "mirrstat: invalid cache empty");
+            check(app.status_block_time_s() == -1.0,
+                  "mirrstat: invalid cache time -1");
+            check(!app.start_session(100.0),
+                  "mirrstat: invalid start refused");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

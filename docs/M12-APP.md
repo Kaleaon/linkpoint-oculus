@@ -97,13 +97,22 @@ on linkpoint-base.
   the M1 reporter; delivery still waits on the ingest
   endpoint; the Win32 leg wiring the hooks to
   `flush_reports_async()` is the next chunk.
-- [ ] **M12.7 mirror status live assembly per frame**: the
-  app refreshes the M7.3 block (including the M11.6
-  voice line) once per tick and hands the mirror window
-  the fresh block, so the desktop view never shows a
-  stale block while the headset runs. Pure shell
-  presentation; the Win32 leg painting the block is
-  Windows-gated.
+- [x] **M12.7 mirror status live assembly per frame**
+  (Dec 4, 2026): the app refreshes the M7.3 block
+  (including the M11.6 voice line) once per tick and
+  hands the mirror window the fresh block, so the
+  desktop view never shows a stale block while the
+  headset runs — `VrApp::cached_status_block()` /
+  `status_block_time_s()` ("" / -1 before the first
+  tick, while no status is wired, or after the session
+  stops), the refresh once per successful tick after the
+  idle tracker and the resumer advance, a block refusal
+  keeping the last good block, a live `status_block()`
+  read never moving the cache, a successful stop
+  clearing it — see docs/M12-MIRROR-STATUS-LIVE.md.
+  Harness 7037 checks, 0 failures (45 new). Pure shell
+  presentation; the Win32 leg painting the cached block
+  is Windows-gated. **The M12 queue is now complete.**
 
 ## Not in M12
 

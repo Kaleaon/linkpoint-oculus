@@ -130,7 +130,18 @@ M11 is complete. M12 is the queue that finishes the wiring job: the VrApp object
   Delivery still waits on the ingest endpoint; the Win32
   leg wiring the hooks to `flush_reports_async()` is the
   next chunk.
-- [ ] M12.7 mirror status live assembly per frame.
+- [x] M12.7 mirror status live assembly per frame (Dec 4,
+  2026): the app refreshes the M7.3 block (including the
+  M11.6 voice line) once per tick and hands the mirror
+  window the fresh block — `VrApp::cached_status_block()`
+  / `status_block_time_s()`, the refresh once per
+  successful tick, a block refusal keeping the last good
+  block, a live read never moving the cache, a successful
+  stop clearing it — harness 7037 checks, 0 failures
+  (45 new) — see docs/M12-MIRROR-STATUS-LIVE.md. Pure
+  shell presentation; the Win32 leg painting the cached
+  block is Windows-gated. **The M12 queue is now
+  complete.**
 
 ## Explicitly NOT in M1
 

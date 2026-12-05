@@ -16,6 +16,10 @@
 //     waiting for the next launch; the request runs the
 //     hook on the background thread mirror_window already
 //     uses at launch, never on the teardown path itself).
+//     A successful stop also clears the cached status
+//     block (M12.7), so the mirror window never shows a
+//     stale in-session block after logout — the M10.6
+//     session summary is the post-logout block instead.
 //     Starting notes activity on the idle tracker, so a
 //     fresh session starts active.
 //   * tick(now, had_input) — the per-frame heartbeat the
@@ -24,10 +28,24 @@
 //     resumer's retry schedule advances, and the idle
 //     tracker's away / returned transitions are forwarded
 //     as the app's own events, so the frame loop reads one
-//     list to learn what this frame did.
+//     list to learn what this frame did. A successful tick
+//     also refreshes the cached status block (M12.7), so
+//     the mirror window reads the block assembled on the
+//     latest frame instead of re-reading live mid-frame.
 //   * status_block(now) — the mirror window's block, read
 //     live from the wired MirrorStatus (M7.3 + the M11.6
-//     voice line); "" when no status is wired.
+//     voice line); "" when no status is wired. A live
+//     read never moves the cached block or its time.
+//   * cached_status_block() / status_block_time_s() —
+//     the block assembled on the latest successful tick
+//     and the time it was assembled at (M12.7): "" / -1
+//     before the first tick, while no status is wired, or
+//     after the session stops, so the mirror window never
+//     shows a stale in-session block. The refresh is once
+//     per tick, after the idle tracker and the resumer
+//     have advanced, so the login, idle, and voice lines
+//     are the frame's own; a block refusal keeps the last
+//     good block rather than blanking the mirror.
 // The subsystems are the app's, held as non-owning
 // pointers: the play-time session and the idle tracker are
 // required (a null either one makes an invalid app — every
@@ -172,9 +190,11 @@ public:
     // zeroes the stored password), request the M1
     // diagnostics flush (when the hook is wired — the
     // request runs on the background thread, never here).
-    // Refuses on an invalid app, a bad / backwards clock,
-    // or no session running — the subsystems untouched,
-    // last_error set, no event, and no flush requested.
+    // A successful stop also clears the cached status
+    // block (M12.7). Refuses on an invalid app, a bad /
+    // backwards clock, or no session running — the
+    // subsystems untouched, last_error set, no event, and
+    // no flush requested, and the cached block untouched.
     // See the header comment for the one partial case (a
     // play-time refusal after the panel closed). On
     // success emits kSessionStopped, then
@@ -193,7 +213,11 @@ public:
     // business and never fails a frame. On success
     // forwards the idle tracker's away / returned
     // transitions as the app's own kWentAway / kReturned
-    // events (a quiet frame emits nothing).
+    // events (a quiet frame emits nothing), then
+    // refreshes the cached status block (M12.7) — a
+    // refused tick leaves the cached block untouched, and
+    // a block refusal keeps the last good block rather
+    // than blanking the mirror.
     bool tick(double now_s, bool had_input);
 
     // The mirror window's status block at now_s, read live
@@ -201,8 +225,25 @@ public:
     // order, joined with '\n'. "" when no status is wired
     // or the block refuses the clock (last_error set from
     // the status's own error). A read-only call: it never
-    // moves the app's clock floor.
+    // moves the app's clock floor, and it never moves the
+    // cached block — only tick() refreshes the cache.
     std::string status_block(double now_s) const;
+
+    // The block assembled on the latest successful tick
+    // (M12.7) — what the mirror window paints while the
+    // headset runs, so it never re-reads live mid-frame
+    // and never shows a block older than the last frame.
+    // "" before the first tick, while no status is wired,
+    // or after the session stops (stop_session clears
+    // it). A read-only call.
+    const std::string& cached_status_block() const {
+        return cached_status_block_;
+    }
+
+    // The now_s the cached block was assembled at, or -1
+    // before the first tick, while no status is wired, or
+    // after the session stops. A read-only call.
+    double status_block_time_s() const { return cached_status_time_s_; }
 
     // The subsystems this app drives (non-owning; null
     // where unwired).
@@ -237,6 +278,15 @@ private:
     // emitted nothing.
     void forward_idle_events();
 
+    // Refresh the cached status block from the wired
+    // MirrorStatus at now_s (M12.7). No-op when no status
+    // is wired; a block refusal keeps the last good block
+    // (and its time) rather than blanking the mirror —
+    // the refresh never fails a tick, and it never sets
+    // last_error (the tick already validated the clock,
+    // so a refusal is unreachable in practice).
+    void refresh_status_block(double now_s);
+
     PlayTimeSession* play_time_ = nullptr;
     IdleTracker* idle_ = nullptr;
     SessionResumer* resumer_ = nullptr;
@@ -245,6 +295,8 @@ private:
     VrAppHooks hooks_;
     bool valid_ = false;
     double last_now_s_ = -1.0;
+    std::string cached_status_block_;
+    double cached_status_time_s_ = -1.0;
     std::vector<VrAppEvent> events_;
     mutable std::string last_error_;
 };
