@@ -1236,6 +1236,30 @@ bool VrApp::unmute_all() {
     return true;
 }
 
+bool VrApp::feed_local_voice_level(double level, double now_s) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (meter_ == nullptr) {
+        last_error_ = "VrApp: no voice level meter wired";
+        return false;
+    }
+    if (!valid_now(now_s)) return false;
+    // No session required: the mic is process state, not
+    // session state — the frame loop feeds from launch —
+    // but a clock call all the same, since the meter keeps
+    // time (its local timeout, its backwards-clock floor).
+    if (!meter_->set_local_level(level, now_s)) {
+        last_error_ = meter_->last_error();
+        return false;
+    }
+    last_now_s_ = now_s;
+    // The meter emits no events, so nothing forwards here.
+    return true;
+}
+
 bool VrApp::nametag_tag_state_for(const SocialRoster& roster,
                                   const std::string& agent_id,
                                   const double head_position[3],

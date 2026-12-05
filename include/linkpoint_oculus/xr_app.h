@@ -302,6 +302,34 @@
 //     avatars past the display cap, who have no row to
 //     click. Grid-side block / mute still waits on the lp_*
 //     presence surface.
+//   * feed_local_voice_level() — the app owns the M9.7
+//     voice level meter (M15.5): the wearer's mic level
+//     fed as an app call, so the frame loop feeds the
+//     level once per frame instead of driving the meter
+//     by hand, and the live levels read as one app call
+//     (voice_level_lines() / loudest_voice_line()) for
+//     the mirror window and the in-headset readout. The
+//     meter emits no events, so the feed emits none
+//     either. The feed does NOT require a session running
+//     — the mic is process state, not session state (the
+//     way the mic's mute and talk feed are), so the frame
+//     loop feeds from launch and the wearer speaks
+//     before login — but it IS a clock call: the meter
+//     keeps time (its local timeout, its backwards-clock
+//     floor), so the feed takes a now_s, refuses a
+//     non-finite or backwards clock, and moves the app's
+//     clock floor on success, the way play_gesture does.
+//     A stop never touches the meter: the local level
+//     goes quiet by its own 2 s timeout and the remote
+//     levels go stale by the roster's own windows, so
+//     the next session reads fresh levels. The reads
+//     never require a session either, and never set an
+//     error — a missing feed reads as silence (-1.0),
+//     and an unwired meter reads as nothing live. The
+//     levels themselves still wait on the lp_* voice
+//     surface in linkpoint-base, and the app never
+//     invents a level: the feed carries the mic's
+//     measured level.
 //   * clear_chat_search() — the app owns the M10.5
 //     filter's clear path (M14.3): one call clears the
 //     filter on the chat panel and, when the keyboard is
@@ -369,7 +397,8 @@
 // notifier, the keyboard, the keyboard dispatch, the mic,
 // the chat scope selector, the gesture player, the
 // typing indicator, the name-tag options store, the
-// canned phrases panel, and the mute panel are
+// canned phrases panel, the mute panel, and the voice
+// level meter are
 // optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
@@ -482,6 +511,7 @@
 #include "linkpoint_oculus/xr_settings_panel.h"
 #include "linkpoint_oculus/xr_teleport_panel.h"
 #include "linkpoint_oculus/xr_typing.h"
+#include "linkpoint_oculus/xr_voice_levels.h"
 
 namespace lpoculus {
 
@@ -682,7 +712,8 @@ struct VrAppPanels {
 // notifier, the keyboard, the keyboard dispatch, the
 // mic, the chat scope selector, the gesture player,
 // the typing indicator, the name-tag options store,
-// the canned phrases panel, and the mute panel
+// the canned phrases panel, the mute panel, and the
+// voice level meter
 // are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
@@ -733,7 +764,13 @@ struct VrAppPanels {
 // and the mute ownership (M15.4); a trailing panel, when one
 // is given, wins. A panels struct with no mute panel fills
 // nothing — the app simply has no panel wired, and the unmute
-// calls refuse.
+// calls refuse. A wired voice level meter must be valid too —
+// a meter on a null roster or with a bad config makes an
+// invalid app, the way a wired mute panel does. The meter is
+// a readout view, not a UiPanel, so it is not in VrAppPanels
+// and there is no fill rule: the caller hands it as the
+// trailing argument, the way the typing indicator is handed
+// (M15.1).
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -754,7 +791,8 @@ public:
           TypingIndicator* typing = nullptr,
           NameTagOptionsStore* nametag_store = nullptr,
           CannedPhrasesPanel* phrases = nullptr,
-          MutePanel* mute = nullptr)
+          MutePanel* mute = nullptr,
+          VoiceLevelMeter* meter = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -779,6 +817,7 @@ public:
           nametag_store_(nametag_store),
           phrases_(phrases != nullptr ? phrases : wired.canned_phrases),
           mute_(mute != nullptr ? mute : wired.mute),
+          meter_(meter),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -792,7 +831,8 @@ public:
                  (typing == nullptr ||
                   valid_typing_config(typing->config())) &&
                  (phrases_ == nullptr || phrases_->is_valid()) &&
-                 (mute_ == nullptr || mute_->is_valid())) {}
+                 (mute_ == nullptr || mute_->is_valid()) &&
+                 (meter_ == nullptr || meter_->is_valid())) {}
 
     // True when the app was built on a live play-time
     // session and idle tracker. False apps refuse every
@@ -1501,6 +1541,73 @@ public:
         return mute_ != nullptr ? mute_->summary_line() : "";
     }
 
+    // Feed the wearer's mic level (M15.5): the app owns the
+    // M9.7 voice level meter — the frame loop feeds the
+    // measured level once per frame here instead of driving
+    // the meter by hand, so the mirror window and the
+    // in-headset readout read one voice_level_lines() from
+    // the app. The meter emits no events, so this emits
+    // none either — a successful feed clears events() and
+    // pushes nothing. Refuses on an invalid app, with no
+    // meter wired, or when the meter refuses (a level
+    // outside [0, 1], a non-finite level, or a backwards
+    // clock — reachable when something drove the meter
+    // past the app clock by hand) — the meter untouched,
+    // last_error from the meter. Does NOT require a session
+    // running: the mic is process state, not session state,
+    // the way the mic's mute and talk feed are, so the
+    // frame loop feeds from launch and the wearer speaks
+    // before login. A clock call: it takes a now_s, refuses
+    // a non-finite or backwards clock, and moves the app's
+    // clock floor on success, the way play_gesture does.
+    // A stop never touches the meter: the local level goes
+    // quiet by its own timeout and the remote levels go
+    // stale by the roster's own windows. The app never
+    // invents a level: the feed carries the mic's measured
+    // level, and a missing feed reads as silence.
+    bool feed_local_voice_level(double level, double now_s);
+
+    // The wearer's mic level at now_s (M15.5), or -1.0 when
+    // no meter is wired, no level was ever fed, or the last
+    // feed is older than the meter's local timeout (the
+    // boundary inclusive — exactly at the timeout the level
+    // still lives). A read-only call: it never requires a
+    // session running, and it never sets an error.
+    double local_voice_level(double now_s) const {
+        return meter_ != nullptr ? meter_->local_level(now_s) : -1.0;
+    }
+    // One avatar's live level at now_s (M15.5), or -1.0 when
+    // no meter is wired, the id is not in the roster, the
+    // avatar is muted, or its level is stale. A read-only
+    // call.
+    double voice_level_of(const std::string& agent_id,
+                          double now_s) const {
+        return meter_ != nullptr ? meter_->level_of(agent_id, now_s)
+                                 : -1.0;
+    }
+    // How many live levels there are at now_s (M15.5) —
+    // remote avatars plus the wearer when live. 0 with no
+    // meter wired. A read-only call.
+    std::size_t voice_level_count(double now_s) const {
+        return meter_ != nullptr ? meter_->count(now_s) : 0;
+    }
+    // The readout lines at now_s (M15.5): one line per live
+    // level, loudest first, ties by display name ("You" for
+    // the wearer) — the lines the mirror window and the
+    // in-headset readout draw. Empty with no meter wired or
+    // nothing live. A read-only call.
+    std::vector<std::string> voice_level_lines(double now_s) const {
+        return meter_ != nullptr ? meter_->level_lines(now_s)
+                                 : std::vector<std::string>();
+    }
+    // The one-line headline at now_s (M15.5): "Loudest:
+    // Alice (0.80)" — "You" when the wearer is loudest —
+    // or "" when nothing is live or no meter is wired. A
+    // read-only call.
+    std::string loudest_voice_line(double now_s) const {
+        return meter_ != nullptr ? meter_->loudest_line(now_s) : "";
+    }
+
     // The scope the next message goes to (M14.5), read
     // live from the wired selector — kNearby when no
     // selector is wired. A read-only call: it never
@@ -1628,6 +1735,11 @@ public:
     // summary line through the app, not through this
     // pointer. A read-only call.
     MutePanel* mute_panel() const { return mute_; }
+    // The wired voice level meter (M15.5) — the trailing
+    // argument when one was given; null when none is
+    // wired. The Win32 leg reads the lines through the
+    // app, not through this pointer. A read-only call.
+    VoiceLevelMeter* voice_meter() const { return meter_; }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -1798,6 +1910,7 @@ private:
     NameTagOptionsStore* nametag_store_ = nullptr;
     CannedPhrasesPanel* phrases_ = nullptr;
     MutePanel* mute_ = nullptr;
+    VoiceLevelMeter* meter_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;

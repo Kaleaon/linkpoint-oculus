@@ -28488,6 +28488,352 @@ int main(int argc, char** argv) {
               "appmute: unmuted-all event named");
     }
 
+    // --- M15.5 voice level meter owned by the app ------------------------
+    // The app owns the M9.7 voice level meter:
+    // feed_local_voice_level() feeds the wearer's mic level
+    // as an app call, so the frame loop feeds once per frame
+    // instead of driving the meter by hand, and the live
+    // levels read as one app call (voice_level_lines() /
+    // loudest_voice_line()) for the mirror window and the
+    // in-headset readout. The meter emits no events, so the
+    // feed emits none either. The feed needs no session
+    // running — the mic is process state, like its mute and
+    // talk feed — but it is a clock call: the meter keeps
+    // time, so the feed moves the app's clock floor. The
+    // reads never require a session and never set an error:
+    // a missing feed reads as silence (-1.0). A stop never
+    // touches the meter: the local level goes quiet by its
+    // own 2 s timeout and the remote levels go stale by the
+    // roster's own windows.
+    {
+        auto make_presence = [](const char* id, const char* name,
+                                double x, double y, double z,
+                                double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        const std::string kAda =
+            "00000000-0000-0000-0000-000000000001";
+        const std::string kBo =
+            "00000000-0000-0000-0000-000000000002";
+        // A roster with Ada (0.8) + Bo (0.3) listed at
+        // t=100, and a meter + app over it. The meter is
+        // the last (21st) trailing argument.
+        auto leveled_roster = [&]() {
+            SocialRoster roster;
+            roster.update_presence(
+                make_presence(kAda.c_str(), "Ada", 2.0, 0.0, 0.0, 0.8),
+                100.0);
+            roster.update_presence(
+                make_presence(kBo.c_str(), "Bo", 5.0, 0.0, 0.0, 0.3),
+                100.0);
+            return roster;
+        };
+        auto make_app = [](PlayTimeSession* session, IdleTracker* idle,
+                           VoiceLevelMeter* meter) {
+            return VrApp(session, idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, nullptr, nullptr, nullptr, nullptr,
+                         nullptr, meter);
+        };
+
+        // The wired case: a fresh app keeps the meter, feeds
+        // the wearer's level with no session running — the
+        // mic is process state — and reads the live levels
+        // as one call: the lines loudest first, the headline,
+        // the count, the per-avatar reads.
+        {
+            SocialRoster roster = leveled_roster();
+            VoiceLevelMeter meter(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &meter);
+            check(app.is_valid(), "appvoice: wired app valid");
+            check(app.voice_meter() == &meter,
+                  "appvoice: meter kept");
+            check(near(app.local_voice_level(100.0), -1.0),
+                  "appvoice: no feed reads silence");
+            check(app.voice_level_count(100.0) == 2,
+                  "appvoice: count before the feed");
+            check(app.feed_local_voice_level(0.5, 100.0),
+                  "appvoice: no-session feed runs");
+            check(near(app.local_voice_level(100.0), 0.5),
+                  "appvoice: local level fed");
+            check(app.voice_level_count(100.0) == 3,
+                  "appvoice: count after the feed");
+            check(near(app.voice_level_of(kAda, 100.0), 0.8),
+                  "appvoice: Ada level read");
+            check(near(app.voice_level_of(kBo, 100.0), 0.3),
+                  "appvoice: Bo level read");
+            check(near(app.voice_level_of("nobody", 100.0), -1.0),
+                  "appvoice: unknown id reads silence");
+            const std::vector<std::string> want_lines = {
+                "Ada [########--] 0.80",
+                "You [#####-----] 0.50",
+                "Bo [###-------] 0.30",
+            };
+            check(app.voice_level_lines(100.0) == want_lines,
+                  "appvoice: lines loudest first");
+            check(app.loudest_voice_line(100.0) ==
+                      "Loudest: Ada (0.80)",
+                  "appvoice: loudest headline");
+            check(app.events().empty(),
+                  "appvoice: feed emits nothing");
+            check(near(app.last_seen_s(), 100.0),
+                  "appvoice: feed moves the clock floor");
+            // The clock floor the feed moved blocks an
+            // earlier start, the way any clock call does.
+            check(!app.start_session(99.0),
+                  "appvoice: earlier start refuses");
+            check(!app.is_running(),
+                  "appvoice: refused start leaves no session");
+            check(app.start_session(100.0),
+                  "appvoice: start at the floor runs");
+            check(app.stop_session(101.0),
+                  "appvoice: stop runs");
+        }
+
+        // The loudest wearer: a feed above every remote
+        // level puts "You" on top of the lines and the
+        // headline.
+        {
+            SocialRoster roster = leveled_roster();
+            VoiceLevelMeter meter(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &meter);
+            check(app.feed_local_voice_level(0.9, 100.0),
+                  "appvoice: loud feed runs");
+            check(app.voice_level_lines(100.0).front() ==
+                      "You [#########-] 0.90",
+                  "appvoice: wearer tops the lines");
+            check(app.loudest_voice_line(100.0) ==
+                      "Loudest: You (0.90)",
+                  "appvoice: wearer tops the headline");
+        }
+
+        // The local timeout: a feed at 100.0 is still live
+        // exactly at 102.0 (the inclusive boundary) and
+        // quiet just after, while the remote levels — on
+        // the roster's 10 s staleness — stay live.
+        {
+            SocialRoster roster = leveled_roster();
+            VoiceLevelMeter meter(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &meter);
+            check(app.feed_local_voice_level(0.5, 100.0),
+                  "appvoice: timeout feed runs");
+            check(near(app.local_voice_level(102.0), 0.5),
+                  "appvoice: level live at the timeout");
+            check(app.voice_level_count(102.0) == 3,
+                  "appvoice: count live at the timeout");
+            check(near(app.local_voice_level(102.01), -1.0),
+                  "appvoice: level quiet past the timeout");
+            check(app.voice_level_count(102.01) == 2,
+                  "appvoice: count drops past the timeout");
+            check(app.voice_level_lines(102.01).size() == 2,
+                  "appvoice: lines drop the wearer");
+            check(app.loudest_voice_line(102.01) ==
+                      "Loudest: Ada (0.80)",
+                  "appvoice: headline drops the wearer");
+        }
+
+        // Remote staleness: the roster's 10 s window holds
+        // at exactly 110.0 and drops just after, and the
+        // readout empties with it — no feed can revive a
+        // stale remote level.
+        {
+            SocialRoster roster = leveled_roster();
+            VoiceLevelMeter meter(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &meter);
+            check(app.voice_level_count(110.0) == 2,
+                  "appvoice: remote live at staleness");
+            check(near(app.voice_level_of(kAda, 110.0), 0.8),
+                  "appvoice: remote level at staleness");
+            check(app.voice_level_count(110.5) == 0,
+                  "appvoice: remote stale past staleness");
+            check(app.voice_level_lines(110.5).empty(),
+                  "appvoice: lines empty when stale");
+            check(app.loudest_voice_line(110.5).empty(),
+                  "appvoice: headline empty when stale");
+        }
+
+        // Muted shows nothing: muting Ada drops her from
+        // the readout without a fresh report, and unmuting
+        // restores her — the meter reads the roster live.
+        {
+            SocialRoster roster = leveled_roster();
+            VoiceLevelMeter meter(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &meter);
+            check(app.feed_local_voice_level(0.5, 100.0),
+                  "appvoice: muted-case feed runs");
+            check(roster.mute(kAda), "appvoice: Ada muted");
+            check(app.voice_level_count(100.0) == 2,
+                  "appvoice: muted avatar drops out");
+            check(near(app.voice_level_of(kAda, 100.0), -1.0),
+                  "appvoice: muted level reads silence");
+            check(app.loudest_voice_line(100.0) ==
+                      "Loudest: You (0.50)",
+                  "appvoice: headline skips the muted");
+            check(roster.unmute(kAda), "appvoice: Ada unmuted");
+            check(app.voice_level_count(100.0) == 3,
+                  "appvoice: unmute restores the level");
+            check(near(app.voice_level_of(kAda, 100.0), 0.8),
+                  "appvoice: unmuted level back");
+        }
+
+        // The in-session + stop case: the feed runs during
+        // a session, still runs after the stop with no
+        // session — the meter is not session state — and
+        // the next session starts on the live feed.
+        {
+            SocialRoster roster = leveled_roster();
+            VoiceLevelMeter meter(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &meter);
+            check(app.start_session(100.0),
+                  "appvoice: stop-case start runs");
+            check(app.feed_local_voice_level(0.6, 101.0),
+                  "appvoice: in-session feed runs");
+            check(near(app.local_voice_level(101.0), 0.6),
+                  "appvoice: in-session level fed");
+            check(app.stop_session(102.0),
+                  "appvoice: stop-case stop runs");
+            check(app.feed_local_voice_level(0.4, 103.0),
+                  "appvoice: feed after stop runs");
+            check(near(app.local_voice_level(103.0), 0.4),
+                  "appvoice: level after stop fed");
+            check(app.start_session(104.0),
+                  "appvoice: stop-case restart runs");
+            check(app.feed_local_voice_level(0.7, 105.0),
+                  "appvoice: restart feed runs");
+            check(app.stop_session(106.0),
+                  "appvoice: restart stop runs");
+        }
+
+        // The level boundaries: 0.0 and 1.0 both feed, and
+        // the bars show empty and full.
+        {
+            SocialRoster roster;
+            VoiceLevelMeter meter(&roster);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &meter);
+            check(app.feed_local_voice_level(0.0, 100.0),
+                  "appvoice: zero level feeds");
+            check(app.voice_level_lines(100.0).front() ==
+                      "You [----------] 0.00",
+                  "appvoice: zero bar empty");
+            check(app.feed_local_voice_level(1.0, 101.0),
+                  "appvoice: full level feeds");
+            check(app.voice_level_lines(101.0).front() ==
+                      "You [##########] 1.00",
+                  "appvoice: full bar filled");
+        }
+
+        // The refusals: no meter, an out-of-range level, a
+        // non-finite level, a backwards clock, and a
+        // non-finite time — each leaves the meter alone,
+        // emits nothing, and sets an error. A meter driven
+        // past the app clock by hand refuses the next app
+        // feed with the meter's own error.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp unwired(&session, &idle);
+            check(!unwired.feed_local_voice_level(0.5, 100.0),
+                  "appvoice: unwired feed refuses");
+            check(near(unwired.local_voice_level(100.0), -1.0),
+                  "appvoice: unwired local reads silence");
+            check(unwired.voice_level_lines(100.0).empty(),
+                  "appvoice: unwired lines empty");
+            check(unwired.loudest_voice_line(100.0).empty(),
+                  "appvoice: unwired headline empty");
+            check(unwired.voice_level_count(100.0) == 0,
+                  "appvoice: unwired count 0");
+            check(near(unwired.voice_level_of(kAda, 100.0), -1.0),
+                  "appvoice: unwired level reads silence");
+            check(unwired.events().empty(),
+                  "appvoice: unwired feed emits nothing");
+
+            SocialRoster roster = leveled_roster();
+            VoiceLevelMeter meter(&roster);
+            VrApp app = make_app(&session, &idle, &meter);
+            check(!app.feed_local_voice_level(1.5, 100.0),
+                  "appvoice: level over 1 refuses");
+            check(!app.feed_local_voice_level(-0.1, 100.0),
+                  "appvoice: level below 0 refuses");
+            check(!app.feed_local_voice_level(
+                      std::numeric_limits<double>::quiet_NaN(), 100.0),
+                  "appvoice: NaN level refuses");
+            check(!app.feed_local_voice_level(
+                      0.5, std::numeric_limits<double>::infinity()),
+                  "appvoice: infinite time refuses");
+            check(near(app.local_voice_level(100.0), -1.0),
+                  "appvoice: refusals leave no level");
+            check(!app.last_error().empty(),
+                  "appvoice: refusal sets an error");
+            check(app.feed_local_voice_level(0.5, 100.0),
+                  "appvoice: refusal-case feed runs");
+            check(!app.feed_local_voice_level(0.6, 99.0),
+                  "appvoice: backwards feed refuses");
+            check(near(app.local_voice_level(100.0), 0.5),
+                  "appvoice: backwards refusal keeps the level");
+            check(app.events().empty(),
+                  "appvoice: refusals emit nothing");
+            check(meter.set_local_level(0.7, 105.0),
+                  "appvoice: hand-driven meter feed runs");
+            check(!app.feed_local_voice_level(0.6, 104.0),
+                  "appvoice: meter-ahead feed refuses");
+            check(app.last_error() == "clock moved backwards",
+                  "appvoice: meter-ahead error carried");
+            check(near(app.local_voice_level(105.0), 0.7),
+                  "appvoice: meter-ahead keeps the hand feed");
+        }
+
+        // An invalid meter makes an invalid app, and the
+        // invalid app refuses the feed.
+        {
+            VoiceLevelMeter bad(nullptr);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app = make_app(&session, &idle, &bad);
+            check(!app.is_valid(),
+                  "appvoice: invalid meter makes invalid app");
+            check(!app.feed_local_voice_level(0.5, 100.0),
+                  "appvoice: invalid app feed refuses");
+            VoiceLevelConfig bad_cfg;
+            bad_cfg.max_display = 0;
+            SocialRoster roster;
+            VoiceLevelMeter bad_config(&roster, bad_cfg);
+            VrApp app2 = make_app(&session, &idle, &bad_config);
+            check(!app2.is_valid(),
+                  "appvoice: bad config makes invalid app");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

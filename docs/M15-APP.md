@@ -86,18 +86,20 @@ linkpoint-base.
   failures (60 new) — see docs/M15-MUTE-PANEL.md. Grid-side
   block / mute still waits on the `lp_*` presence surface
   in linkpoint-base.
-- [ ] **M15.5 voice level meter owned by the app**:
-  `VrApp` takes an optional trailing `VoiceLevelMeter*`
-  and owns the M9.7 meter — the wearer's own mic level
-  fed as an app call, so the frame loop feeds the level
-  once per frame instead of driving the meter by hand,
-  and the live levels read as one app call for the
-  mirror window and the in-headset readout. The meter's
-  own liveness windows are unchanged — a level reads
-  live for 2 s and then goes quiet — and the app never
-  invents a level: the feed carries the mic's measured
-  level, and a missing feed reads as silence. The
-  levels themselves still wait on the `lp_*` voice
+- [x] **M15.5 voice level meter owned by the app**
+  (Dec 5, 2026): `VrApp` takes an optional trailing
+  `VoiceLevelMeter*` and owns the M9.7 meter — the
+  wearer's own mic level fed as an app call, so the
+  frame loop feeds the level once per frame instead of
+  driving the meter by hand, and the live levels read
+  as one app call for the mirror window and the
+  in-headset readout. The meter's own liveness windows
+  are unchanged — a level reads live for 2 s and then
+  goes quiet — and the app never invents a level: the
+  feed carries the mic's measured level, and a missing
+  feed reads as silence. Harness 8490 checks, 0
+  failures (78 new) — see docs/M15-VOICE-LEVELS.md.
+  The levels themselves still wait on the `lp_*` voice
   surface in linkpoint-base.
 - [ ] **M15.6 diagnostics auto-send owned by the app**:
   `VrApp` takes an optional trailing

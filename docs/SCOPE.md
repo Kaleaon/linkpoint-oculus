@@ -383,9 +383,13 @@ docs/M15-APP.md.
   failures (60 new) — see docs/M15-MUTE-PANEL.md.
   Grid-side block / mute still waits on the `lp_*`
   presence surface.
-- [ ] M15.5 voice level meter owned by the app (M9.7
+- [x] M15.5 voice level meter owned by the app (M9.7
   meter — the wearer's mic level fed as an app call,
-  live levels read as one app call).
+  live levels read as one app call — `include/
+  linkpoint_oculus/xr_app.h` + `src/xr_app.cpp`,
+  harness 8490 checks, 0 failures (78 new) — see
+  docs/M15-VOICE-LEVELS.md. The levels themselves
+  still wait on the `lp_*` voice surface.)
 - [ ] M15.6 diagnostics auto-send owned by the app (M1
   toggle as an app call, applied at startup, persisted
   write-through).
