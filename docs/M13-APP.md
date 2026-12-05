@@ -27,18 +27,20 @@ the grid waits on linkpoint-base.
   docs/M13-SESSION-SUMMARY.md. Pure shell lifecycle on
   subsystems that already exist. The Win32 leg printing
   the stopped block at logout is Windows-gated.
-- [ ] **M13.2 friends panel → avatar details open chain**:
-  when the M8.3 friends panel emits kFaced, the app
-  opens the M9.2 avatar details panel for that avatar
-  through the panel manager — the details panel is the
-  one panel that opens for a specific avatar, so the
-  app carries the id across the open the way the
-  M11.1 router carries the object across the menu.
-  The face turn stays local only until the core
-  agent-update path exists; the mute toggle on the
-  details panel is local only until the `lp_*`
-  presence surface exists. The Filament leg drawing
-  the panels is Windows-gated.
+- [x] **M13.2 friends panel → avatar details open chain**
+  (Dec 4, 2026): when the M8.3 friends panel emits
+  kFaced, the app opens the M9.2 avatar details panel
+  for that avatar through the panel manager — the
+  details panel is the one panel that opens for a
+  specific avatar, so the app carries the id across
+  the open the way the M11.1 router carries the
+  object across the menu — see
+  docs/M13-AVATAR-DETAILS-CHAIN.md. The face turn
+  stays local only until the core agent-update path
+  exists; the mute toggle on the details panel is
+  local only until the `lp_*` presence surface
+  exists. The Filament leg drawing the panels is
+  Windows-gated.
 - [ ] **M13.3 panel registration owned by the app**: the
   app registers the panels it knows — settings,
   teleport, chat (through the show/hide form, so

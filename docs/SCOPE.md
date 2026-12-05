@@ -164,7 +164,22 @@ docs/M13-APP.md.
   — see docs/M13-SESSION-SUMMARY.md. Pure shell lifecycle on
   subsystems that already exist. The Win32 leg printing
   the stopped block at logout is Windows-gated.
-- [ ] M13.2 friends panel → avatar details open chain.
+- [x] M13.2 friends panel → avatar details open chain
+  (Dec 4, 2026): when the M8.3 friends panel emits
+  kFaced, the app opens the M9.2 avatar details panel
+  for that avatar through the panel manager — the
+  details panel is the one panel that opens for a
+  specific avatar, so the app carries the id across
+  the open the way the M11.1 router carries the
+  object across the menu — `include/linkpoint_oculus/
+  xr_app.h` + `src/xr_app.cpp`, harness 7202 checks,
+  0 failures (90 new) — see
+  docs/M13-AVATAR-DETAILS-CHAIN.md. The face turn
+  stays local only until the core agent-update path
+  exists; the mute toggle on the details panel is
+  local only until the `lp_*` presence surface
+  exists. The Filament leg drawing the panels is
+  Windows-gated.
 - [ ] M13.3 panel registration owned by the app.
 - [ ] M13.4 VrApp startup: onboarding gate before first session.
 - [ ] M13.5 per-frame chat-toast polling.

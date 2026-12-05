@@ -62,16 +62,30 @@
 //     the mirror window — then resets the counters, so
 //     the next session starts at 0; start_session resets
 //     them too and clears the stopped block.
+//   * open_avatar_details(event) — the app opens the
+//     M9.2 avatar details panel for the avatar a M8.3
+//     friends-panel click just faced (M13.2): the kFaced
+//     event carries the agent id across the open the way
+//     the M11.1 router carries the object across the
+//     menu, and the open goes through the panel manager
+//     when one is wired, so the friends panel closes and
+//     the one-open invariant holds. The face turn itself
+//     stays the friends panel's — it already turned the
+//     rig when it emitted the event — and the mute toggle
+//     on the details panel stays local only until the
+//     lp_* presence surface exists.
 // The subsystems are the app's, held as non-owning
 // pointers: the play-time session and the idle tracker are
 // required (a null either one makes an invalid app — every
 // mutating call refuses), the resumer, the panel manager,
-// the mirror status, and the session summary are optional
+// the mirror status, the session summary, and the avatar
+// details panel are optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
 // means no panel to close, no status means no block, no
-// summary means no counts and no post-logout block). A
-// wired summary must be built on the play-time session's
+// summary means no counts and no post-logout block, no
+// details panel means no friends-to-details chain).
+// A wired summary must be built on the play-time session's
 // own clock — the app's time line is that clock's — so a
 // summary on any other clock (or on no clock) makes an
 // invalid app too. The app never owns a subsystem and never
@@ -111,6 +125,8 @@
 #include <string>
 #include <vector>
 
+#include "linkpoint_oculus/xr_avatar_details.h"
+#include "linkpoint_oculus/xr_friends_panel.h"
 #include "linkpoint_oculus/xr_idle.h"
 #include "linkpoint_oculus/xr_mirror_status.h"
 #include "linkpoint_oculus/xr_panel_manager.h"
@@ -164,9 +180,10 @@ struct VrAppHooks {
 // heartbeat over the subsystems the caller hands it.
 // The play-time session and the idle tracker are
 // required; the resumer, the panel manager, the mirror
-// status, and the session summary are optional (null
-// means unwired). A wired summary must be built on the
-// play-time session's own clock (see the file comment).
+// status, the session summary, and the avatar details
+// panel are optional (null means unwired). A wired
+// summary must be built on the play-time session's own
+// clock (see the file comment).
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -174,7 +191,8 @@ public:
           PanelManager* panels = nullptr,
           MirrorStatus* status = nullptr,
           const VrAppHooks& hooks = VrAppHooks(),
-          SessionSummary* summary = nullptr)
+          SessionSummary* summary = nullptr,
+          AvatarDetailsPanel* details = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -182,6 +200,7 @@ public:
           status_(status),
           hooks_(hooks),
           summary_(summary),
+          details_(details),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -305,6 +324,30 @@ public:
     // the app's clock floor, and it emits no app event.
     bool note_teleport();
 
+    // Open the avatar details panel for the avatar a
+    // friends-panel click just faced (M13.2): the kFaced
+    // event carries the agent id across the open, and the
+    // open goes through the panel manager when one is
+    // wired, so the friends panel closes and the
+    // one-open invariant holds. The details panel opens
+    // first, so the subject is set: a refusal (the
+    // avatar left the roster since the click, or a
+    // non-kFaced event) leaves the friends panel open
+    // and the manager untouched. With a manager wired
+    // the details panel must already be registered with
+    // it — registration is M13.3's job — so an
+    // unregistered id refuses before anything opens,
+    // rather than opening outside the manager. With no
+    // manager wired the details panel opens directly
+    // and the friends panel stays as it was. Refuses on
+    // an invalid app, with no details panel wired, or
+    // with no session running — the panels untouched,
+    // last_error set. Not a clock call: it never moves
+    // the app's clock floor, and it emits no app event
+    // (the details panel's own kOpened and the
+    // manager's kClosed / kOpened carry the open).
+    bool open_avatar_details(const FriendsPanelEvent& event);
+
     // The session summary block at now_s, read live from
     // the wired summary — the five lines in order (see
     // xr_session_summary.h), the time read live from the
@@ -341,6 +384,7 @@ public:
     PanelManager* panels() const { return panels_; }
     MirrorStatus* status() const { return status_; }
     SessionSummary* summary() const { return summary_; }
+    AvatarDetailsPanel* details() const { return details_; }
 
     // The latest session time any mutating call has seen;
     // the backwards-clock floor for the next call (-1
@@ -383,6 +427,7 @@ private:
     MirrorStatus* status_ = nullptr;
     VrAppHooks hooks_;
     SessionSummary* summary_ = nullptr;
+    AvatarDetailsPanel* details_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;

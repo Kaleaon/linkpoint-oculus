@@ -251,6 +251,62 @@ bool VrApp::note_teleport() {
     return true;
 }
 
+bool VrApp::open_avatar_details(const FriendsPanelEvent& event) {
+    if (!valid_) {
+        last_error_ =
+            "VrApp: invalid app (null play-time or idle, or mis-wired "
+            "summary)";
+        return false;
+    }
+    if (details_ == nullptr) {
+        last_error_ = "VrApp: no avatar details panel wired";
+        return false;
+    }
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    if (event.kind != FriendsPanelEventKind::kFaced) {
+        last_error_ = "VrApp: only a faced event opens the details panel";
+        return false;
+    }
+    // With a manager wired, the details panel must
+    // already be registered with it before anything
+    // opens: otherwise the manager would not know the
+    // panel is open and the one-open invariant would
+    // break. Registration is M13.3's job; until then
+    // the app refuses rather than opening outside the
+    // manager.
+    if (panels_ != nullptr &&
+        !panels_->registered(PanelId::kAvatarDetails)) {
+        last_error_ =
+            "VrApp: avatar details not registered with the panel manager";
+        return false;
+    }
+    // Open the details panel first, so the subject is
+    // set: a refusal (the avatar left the roster since
+    // the click) leaves the friends panel open and the
+    // manager untouched.
+    if (!details_->open_from_friends_event(event)) {
+        last_error_ = details_->last_error();
+        return false;
+    }
+    // Then open through the manager, so the friends
+    // panel closes and the details panel is recorded as
+    // the open one. The registered check above makes a
+    // refusal unreachable here — open's only refusals
+    // are kNone and unregistered — but if it ever did
+    // refuse, the details panel is closed again so the
+    // call leaves everything as it was.
+    if (panels_ != nullptr &&
+        !panels_->open(PanelId::kAvatarDetails)) {
+        last_error_ = panels_->last_error();
+        (void)details_->close();
+        return false;
+    }
+    return true;
+}
+
 std::string VrApp::summary_block(double now_s) const {
     if (summary_ == nullptr) return "";
     std::string block = summary_->block(now_s);

@@ -22913,6 +22913,354 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M13.2 friends panel -> avatar details open chain ---------
+    // The app opens the M9.2 avatar details panel for the
+    // avatar a M8.3 friends-panel click just faced: the
+    // kFaced event carries the agent id across the open,
+    // and the open goes through the panel manager when
+    // one is wired, so the friends panel closes and the
+    // one-open invariant holds. The details panel opens
+    // first (the subject is set before the manager is
+    // touched), so a refusal — the avatar left since the
+    // click, a non-kFaced event, no session running —
+    // leaves the friends panel open and the manager
+    // untouched. With a manager wired the details panel
+    // must already be registered with it (M13.3 owns
+    // registration); with no manager wired the details
+    // panel opens directly and the friends panel stays
+    // as it was.
+    {
+        auto make_presence = [](const char* id, const char* name, double x,
+                                double y, double z, double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        // v for the middle of `row` on a panel with `count` rows.
+        auto v_for_row = [](int row, int count) {
+            return 1.0 - (static_cast<double>(row) + 0.5) /
+                             static_cast<double>(count);
+        };
+        // Three avatars: Cy 5 m, Ada 10 m, Bo 20 m on the
+        // ground plane — rows 0..2 in that order, Close
+        // row 3. Ada is at (+10, 0): yaw 0. Bo is at
+        // (0, +20): yaw 90.
+        auto fill_roster = [&make_presence](SocialRoster* roster) {
+            return roster->update_presence(
+                       make_presence("a1", "Ada", 10.0, 0.0, 0.0, 0.0),
+                       0.0) &&
+                   roster->update_presence(
+                       make_presence("a2", "Bo", 0.0, 20.0, 0.0, 0.0),
+                       0.0) &&
+                   roster->update_presence(
+                       make_presence("a3", "Cy", -5.0, 0.0, 100.0, 0.0),
+                       0.0);
+        };
+
+        // The wired app: through the manager, the friends
+        // panel closes and the details panel opens for
+        // the faced avatar.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SocialRoster roster;
+            AvatarRig rig;
+            check(fill_roster(&roster), "appface: roster fills");
+            FriendsPanel friends(&roster, &rig);
+            AvatarDetailsPanel details(&roster, &rig);
+            PanelManager panels;
+            check(panels.register_panel(PanelId::kFriends, &friends),
+                  "appface: friends registers");
+            check(panels.register_panel(PanelId::kAvatarDetails, &details),
+                  "appface: details registers");
+            VrApp app(&session, &idle, nullptr, &panels, nullptr,
+                      VrAppHooks(), nullptr, &details);
+            check(app.is_valid(), "appface: wired app valid");
+            check(app.details() == &details,
+                  "appface: wired app holds the details panel");
+            check(app.panels() == &panels,
+                  "appface: wired app holds the manager");
+            check(!details.visible(),
+                  "appface: details starts hidden");
+            check(details.subject_id().empty(),
+                  "appface: details starts with no subject");
+            // No session running yet: the open refuses
+            // and the panels stay as they are.
+            FriendsPanelEvent early;
+            early.kind = FriendsPanelEventKind::kFaced;
+            early.agent_id = "a1";
+            early.name = "Ada";
+            early.yaw_degrees = 0.0;
+            check(!app.open_avatar_details(early),
+                  "appface: open refused before start");
+            check(!details.visible(),
+                  "appface: refused open keeps details hidden");
+            check(app.start_session(100.0), "appface: start runs");
+            check(panels.open(PanelId::kFriends),
+                  "appface: friends opens");
+            check(friends.visible(), "appface: friends visible");
+            check(friends.handle_click(0.5, v_for_row(1, 4)),
+                  "appface: click Ada runs");
+            check(friends.events().size() == 1 &&
+                      friends.events()[0].kind ==
+                          FriendsPanelEventKind::kFaced &&
+                      friends.events()[0].agent_id == "a1",
+                  "appface: click Ada faces Ada");
+            const FriendsPanelEvent faced_ada = friends.events()[0];
+            check(app.open_avatar_details(faced_ada),
+                  "appface: open for Ada runs");
+            check(details.visible(),
+                  "appface: details visible after open");
+            check(details.subject_id() == "a1",
+                  "appface: details subject is Ada");
+            check(details.subject_name() == "Ada",
+                  "appface: details name is Ada");
+            check(details.row_count() == 5,
+                  "appface: details has five rows");
+            check(details.row_label(0) == "Name: Ada",
+                  "appface: details name row reads Ada");
+            check(details.row_label(1) == "Distance: 10.0 m",
+                  "appface: details distance row reads 10 m");
+            check(panels.current() == PanelId::kAvatarDetails,
+                  "appface: manager current is details");
+            check(!friends.visible(),
+                  "appface: friends closed by the open");
+            check(panels.events().size() == 2 &&
+                      panels.events()[0].kind ==
+                          PanelManagerEventKind::kClosed &&
+                      panels.events()[0].id == PanelId::kFriends &&
+                      panels.events()[1].kind ==
+                          PanelManagerEventKind::kOpened &&
+                      panels.events()[1].id == PanelId::kAvatarDetails,
+                  "appface: manager closes friends then opens details");
+            check(details.events().size() == 1 &&
+                      details.events()[0].kind ==
+                          AvatarDetailsEventKind::kOpened &&
+                      details.events()[0].agent_id == "a1",
+                  "appface: details emits opened for Ada");
+            // Not a clock call, and it emits no app event:
+            // the start event is still the only one, and
+            // the clock floor is still the start time.
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStarted,
+                  "appface: open emits no app event");
+            check(app.last_seen_s() == 100.0,
+                  "appface: open does not move the clock floor");
+            // Re-face for another avatar: the subject
+            // switches, the manager still records details.
+            check(panels.open(PanelId::kFriends),
+                  "appface: friends reopens");
+            check(friends.handle_click(0.5, v_for_row(2, 4)),
+                  "appface: click Bo runs");
+            const FriendsPanelEvent faced_bo = friends.events()[0];
+            check(faced_bo.agent_id == "a2",
+                  "appface: click Bo faces Bo");
+            check(near(rig.yaw_degrees(), 90.0),
+                  "appface: click Bo turns the rig to 90");
+            check(app.open_avatar_details(faced_bo),
+                  "appface: open for Bo runs");
+            check(details.subject_id() == "a2",
+                  "appface: details subject switches to Bo");
+            check(details.row_label(0) == "Name: Bo",
+                  "appface: details name row reads Bo");
+            check(panels.current() == PanelId::kAvatarDetails,
+                  "appface: manager still current is details");
+            // A non-kFaced event refuses and leaves the
+            // open details panel alone.
+            FriendsPanelEvent closed;
+            closed.kind = FriendsPanelEventKind::kClosed;
+            check(!app.open_avatar_details(closed),
+                  "appface: closed event refused");
+            check(details.visible() && details.subject_id() == "a2",
+                  "appface: refused close-event leaves Bo open");
+            check(panels.current() == PanelId::kAvatarDetails,
+                  "appface: refused close-event leaves manager alone");
+            // The avatar left since the click: the friends
+            // panel already turned the rig, but the open
+            // refuses and the friends panel stays open.
+            check(panels.open(PanelId::kFriends),
+                  "appface: friends reopens for the left case");
+            check(friends.handle_click(0.5, v_for_row(1, 4)),
+                  "appface: click Ada again runs");
+            const FriendsPanelEvent faced_left = friends.events()[0];
+            check(faced_left.agent_id == "a1",
+                  "appface: click Ada again faces Ada");
+            check(roster.remove_presence("a1"),
+                  "appface: Ada leaves the roster");
+            check(!app.open_avatar_details(faced_left),
+                  "appface: open refused for a left avatar");
+            check(app.last_error() == "avatar is not in the roster",
+                  "appface: left-avatar error is the roster's");
+            check(!details.visible(),
+                  "appface: refused open keeps details hidden");
+            check(details.subject_id() == "a2",
+                  "appface: refused open keeps the old subject");
+            check(panels.current() == PanelId::kFriends,
+                  "appface: refused open keeps friends current");
+            check(friends.visible(),
+                  "appface: refused open keeps friends visible");
+            // An unknown id refuses the same way, without
+            // touching the panels.
+            FriendsPanelEvent unknown;
+            unknown.kind = FriendsPanelEventKind::kFaced;
+            unknown.agent_id = "a9";
+            unknown.name = "Nobody";
+            unknown.yaw_degrees = 45.0;
+            check(!app.open_avatar_details(unknown),
+                  "appface: unknown id refused");
+            check(panels.current() == PanelId::kFriends,
+                  "appface: unknown id leaves friends current");
+            // No session running: a good event still
+            // refuses, and the panels stay as they are.
+            // (The stop closed the friends panel, so it
+            // reopens first — the click itself is outside
+            // the session, the open is not.)
+            check(app.stop_session(200.0), "appface: stop runs");
+            check(!friends.visible(),
+                  "appface: stop closed the friends panel");
+            check(panels.open(PanelId::kFriends),
+                  "appface: friends reopens after stop");
+            check(friends.handle_click(0.5, v_for_row(0, 3)),
+                  "appface: click Cy runs after stop");
+            const FriendsPanelEvent faced_cy = friends.events()[0];
+            check(faced_cy.agent_id == "a3",
+                  "appface: click Cy faces Cy");
+            check(!app.open_avatar_details(faced_cy),
+                  "appface: open refused after stop");
+            check(!details.visible(),
+                  "appface: refused open after stop keeps details hidden");
+            check(panels.current() == PanelId::kFriends,
+                  "appface: refused open after stop keeps friends current");
+        }
+
+        // A manager with the details panel unregistered
+        // refuses before anything opens: the app never
+        // opens outside the manager.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SocialRoster roster;
+            AvatarRig rig;
+            check(fill_roster(&roster),
+                  "appface: unregistered roster fills");
+            FriendsPanel friends(&roster, &rig);
+            AvatarDetailsPanel details(&roster, &rig);
+            PanelManager panels;
+            check(panels.register_panel(PanelId::kFriends, &friends),
+                  "appface: unregistered friends registers");
+            VrApp app(&session, &idle, nullptr, &panels, nullptr,
+                      VrAppHooks(), nullptr, &details);
+            check(app.is_valid(), "appface: unregistered app valid");
+            check(app.start_session(100.0),
+                  "appface: unregistered start runs");
+            check(panels.open(PanelId::kFriends),
+                  "appface: unregistered friends opens");
+            check(friends.handle_click(0.5, v_for_row(1, 4)),
+                  "appface: unregistered click Ada runs");
+            const FriendsPanelEvent faced = friends.events()[0];
+            check(!app.open_avatar_details(faced),
+                  "appface: unregistered details refused");
+            check(!details.visible(),
+                  "appface: unregistered refusal keeps details hidden");
+            check(panels.current() == PanelId::kFriends,
+                  "appface: unregistered refusal keeps friends current");
+            check(friends.visible(),
+                  "appface: unregistered refusal keeps friends visible");
+        }
+
+        // No manager wired: the details panel opens
+        // directly, and the friends panel stays as it was
+        // — the one-open invariant needs the manager.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SocialRoster roster;
+            AvatarRig rig;
+            check(fill_roster(&roster),
+                  "appface: no-manager roster fills");
+            FriendsPanel friends(&roster, &rig);
+            AvatarDetailsPanel details(&roster, &rig);
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, &details);
+            check(app.is_valid(), "appface: no-manager app valid");
+            check(app.start_session(100.0),
+                  "appface: no-manager start runs");
+            check(friends.visible(), "appface: no-manager friends visible");
+            check(friends.handle_click(0.5, v_for_row(1, 4)),
+                  "appface: no-manager click Ada runs");
+            const FriendsPanelEvent faced = friends.events()[0];
+            check(app.open_avatar_details(faced),
+                  "appface: no-manager open runs");
+            check(details.visible() && details.subject_id() == "a1",
+                  "appface: no-manager details opens for Ada");
+            check(friends.visible(),
+                  "appface: no-manager friends stays visible");
+        }
+
+        // No details panel wired: the open refuses even
+        // in a session, and the friends panel stays open.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SocialRoster roster;
+            AvatarRig rig;
+            check(fill_roster(&roster),
+                  "appface: unwired roster fills");
+            FriendsPanel friends(&roster, &rig);
+            PanelManager panels;
+            check(panels.register_panel(PanelId::kFriends, &friends),
+                  "appface: unwired friends registers");
+            VrApp app(&session, &idle, nullptr, &panels);
+            check(app.is_valid(), "appface: unwired app valid");
+            check(app.details() == nullptr,
+                  "appface: unwired app holds no details panel");
+            check(app.start_session(100.0),
+                  "appface: unwired start runs");
+            check(panels.open(PanelId::kFriends),
+                  "appface: unwired friends opens");
+            check(friends.handle_click(0.5, v_for_row(1, 4)),
+                  "appface: unwired click Ada runs");
+            const FriendsPanelEvent faced = friends.events()[0];
+            check(!app.open_avatar_details(faced),
+                  "appface: unwired open refused");
+            check(panels.current() == PanelId::kFriends,
+                  "appface: unwired refusal keeps friends current");
+        }
+
+        // An invalid app refuses, details wired or not.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            SocialRoster roster;
+            AvatarRig rig;
+            check(fill_roster(&roster), "appface: invalid roster fills");
+            AvatarDetailsPanel details(&roster, &rig);
+            VrApp app(nullptr, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, &details);
+            check(!app.is_valid(), "appface: invalid app invalid");
+            FriendsPanelEvent faced;
+            faced.kind = FriendsPanelEventKind::kFaced;
+            faced.agent_id = "a1";
+            faced.name = "Ada";
+            faced.yaw_degrees = 0.0;
+            check(!app.open_avatar_details(faced),
+                  "appface: invalid open refused");
+            check(!details.visible(),
+                  "appface: invalid refusal keeps details hidden");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,
