@@ -8296,6 +8296,425 @@ int main(int argc, char** argv) {
               "voiceline: wired block is no warning");
     }
 
+    // --- M11.7 teleport panel history rows --------------------------
+    // The M7.5 panel gains Back / Forward rows from the M8.4
+    // history: Home and landmark teleports record their
+    // departure, and Back / Forward step the history — never
+    // recorded, with their own event kinds. Without a history
+    // the panel behaves exactly as before.
+    {
+        // Names.
+        check(std::string(TeleportPanel::event_name(
+                  TeleportPanelEventKind::kWentBack)) == "went-back",
+              "histpanel: event name went-back");
+        check(std::string(TeleportPanel::event_name(
+                  TeleportPanelEventKind::kWentForward)) ==
+                  "went-forward",
+              "histpanel: event name went-forward");
+        check(std::string(TeleportPanel::row_kind_name(
+                  TeleportPanelRowKind::kBack)) == "back",
+              "histpanel: row kind name back");
+        check(std::string(TeleportPanel::row_kind_name(
+                  TeleportPanelRowKind::kForward)) == "forward",
+              "histpanel: row kind name forward");
+
+        // Unwired: no history, no Back / Forward rows.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel panel(&store, &rig);
+            check(panel.history() == nullptr,
+                  "histpanel: no history by default");
+            check(!panel.can_go_back(),
+                  "histpanel: unwired cannot go back");
+            check(!panel.can_go_forward(),
+                  "histpanel: unwired cannot go forward");
+            check(panel.row_count() == 2,
+                  "histpanel: unwired is two rows");
+            check(panel.row_kind(1) == TeleportPanelRowKind::kClose,
+                  "histpanel: unwired row 1 is Close");
+            check(panel.row_label(1) == "Close",
+                  "histpanel: unwired Close label");
+        }
+        // An explicit null history is the same as none, in
+        // both constructor shapes.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel panel(&store, &rig, nullptr);
+            check(panel.history() == nullptr,
+                  "histpanel: null history unwired");
+            check(panel.row_count() == 2,
+                  "histpanel: null history is two rows");
+            TeleportPanel panel_geom(&store, &rig, nullptr,
+                                     default_teleport_panel(3));
+            check(panel_geom.history() == nullptr,
+                  "histpanel: null history unwired with geometry");
+            check(panel_geom.row_count() == 2,
+                  "histpanel: null history two rows with geometry");
+        }
+        // An invalid history is unwired too — it must not
+        // invent rows for a history that cannot step.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory bad(nullptr);
+            check(!bad.is_valid(), "histpanel: null-rig history invalid");
+            TeleportPanel panel(&store, &rig, &bad);
+            check(panel.history() == nullptr,
+                  "histpanel: invalid history unwired");
+            check(panel.row_count() == 2,
+                  "histpanel: invalid history is two rows");
+        }
+        // Wired layout with an empty store: Home, Back,
+        // Forward, Close — and the height follows.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            TeleportPanel panel(&store, &rig, &history);
+            check(panel.history() == &history,
+                  "histpanel: history pointer kept");
+            check(panel.row_count() == 4,
+                  "histpanel: wired empty store is four rows");
+            check(near(panel.panel().height_m, 0.4),
+                  "histpanel: wired height 0.4 m");
+            check(panel.row_kind(0) == TeleportPanelRowKind::kHome,
+                  "histpanel: wired row 0 is Home");
+            check(panel.row_kind(1) == TeleportPanelRowKind::kBack,
+                  "histpanel: wired row 1 is Back");
+            check(panel.row_kind(2) == TeleportPanelRowKind::kForward,
+                  "histpanel: wired row 2 is Forward");
+            check(panel.row_kind(3) == TeleportPanelRowKind::kClose,
+                  "histpanel: wired row 3 is Close");
+            check(panel.row_kind(4) == TeleportPanelRowKind::kInvalid,
+                  "histpanel: wired row 4 invalid");
+            check(panel.row_label(0) == "Home",
+                  "histpanel: wired Home label");
+            check(panel.row_label(1) == "Back",
+                  "histpanel: wired Back label");
+            check(panel.row_label(2) == "Forward",
+                  "histpanel: wired Forward label");
+            check(panel.row_label(3) == "Close",
+                  "histpanel: wired Close label");
+            check(!panel.can_go_back(),
+                  "histpanel: empty history cannot go back");
+            check(!panel.can_go_forward(),
+                  "histpanel: empty history cannot go forward");
+        }
+        // row_at with four rows: the boundary rule still
+        // belongs to the row below.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            TeleportPanel panel(&store, &rig, &history);
+            check(panel.row_at(0.9) == 0, "histpanel: row_at top");
+            check(panel.row_at(0.75) == 1,
+                  "histpanel: row_at boundary belongs below");
+            check(panel.row_at(0.6) == 1, "histpanel: row_at Back");
+            check(panel.row_at(0.5) == 2,
+                  "histpanel: row_at boundary belongs below");
+            check(panel.row_at(0.4) == 2, "histpanel: row_at Forward");
+            check(panel.row_at(0.25) == 3,
+                  "histpanel: row_at boundary belongs below");
+            check(panel.row_at(0.1) == 3, "histpanel: row_at Close");
+            check(panel.row_at(0.0) == 3, "histpanel: row_at bottom");
+        }
+        // Wired with landmarks: Back / Forward sit above the
+        // landmark rows, which shift down by two.
+        {
+            auto mark = [](const char* id, const char* name,
+                           const char* region, double x, double y,
+                           double z) {
+                Landmark m;
+                m.id = id;
+                m.name = name;
+                m.region = region;
+                m.position[0] = x;
+                m.position[1] = y;
+                m.position[2] = z;
+                return m;
+            };
+            LandmarkStore store;
+            AvatarRig rig;
+            check(store.add_landmark(mark("l1", "Zebra", "Caledon", 200,
+                                         200, 10)) &&
+                      store.add_landmark(mark("l2", "Apple", "Caledon",
+                                             10, 20, 30)),
+                  "histpanel: landmarks added");
+            TeleportHistory history(&rig);
+            TeleportPanel panel(&store, &rig, &history);
+            check(panel.row_count() == 6,
+                  "histpanel: two landmarks wired is six rows");
+            check(near(panel.panel().height_m, 0.6),
+                  "histpanel: wired landmark height 0.6 m");
+            check(panel.row_label(1) == "Back",
+                  "histpanel: Back above the landmarks");
+            check(panel.row_label(2) == "Forward",
+                  "histpanel: Forward above the landmarks");
+            check(panel.row_label(3) == "Apple",
+                  "histpanel: first landmark shifted to row 3");
+            check(panel.row_label(4) == "Zebra",
+                  "histpanel: second landmark shifted to row 4");
+            check(panel.row_label(5) == "Close",
+                  "histpanel: Close last with landmarks");
+            check(panel.row_kind(3) == TeleportPanelRowKind::kLandmark,
+                  "histpanel: row 3 is a landmark");
+            check(panel.row_kind(4) == TeleportPanelRowKind::kLandmark,
+                  "histpanel: row 4 is a landmark");
+            check(panel.row_at(0.75) == 1,
+                  "histpanel: six-row Back v");
+            check(panel.row_at(0.6) == 2,
+                  "histpanel: six-row Forward v");
+            check(panel.row_at(0.4) == 3,
+                  "histpanel: six-row Apple v");
+            check(panel.row_at(0.25) == 4,
+                  "histpanel: six-row Zebra v");
+        }
+        // Back / Forward with empty stacks are refused, rig
+        // untouched, no events.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            TeleportPanel panel(&store, &rig, &history);
+            const double start[3] = {7.0, 8.0, 0.0};
+            check(rig.reset(start, 15.0),
+                  "histpanel: rig reset for empty-stack refusals");
+            check(!panel.handle_click(0.5, 0.6),
+                  "histpanel: Back with no history refused");
+            check(!panel.handle_click(0.5, 0.4),
+                  "histpanel: Forward with no history refused");
+            check(near3(rig.feet(), 7.0, 8.0, 0.0),
+                  "histpanel: refused steps leave the rig alone");
+            check(near(rig.yaw_degrees(), 15.0),
+                  "histpanel: refused steps leave the yaw alone");
+            check(panel.events().empty(),
+                  "histpanel: refused steps emit no events");
+            check(!panel.last_error().empty(),
+                  "histpanel: refused step sets an error");
+        }
+        // The full flow: Home and landmark clicks record
+        // their departure, Back / Forward step through it,
+        // a new teleport abandons the forward path, and the
+        // last Back restores the original feet and yaw.
+        {
+            auto mark = [](const char* id, const char* name,
+                           const char* region, double x, double y,
+                           double z) {
+                Landmark m;
+                m.id = id;
+                m.name = name;
+                m.region = region;
+                m.position[0] = x;
+                m.position[1] = y;
+                m.position[2] = z;
+                return m;
+            };
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            TeleportPanel panel(&store, &rig, &history);
+            const double home[3] = {128.0, 128.0, 25.0};
+            check(panel.set_home(home, 45.0),
+                  "histpanel: home set for the flow");
+            const double start[3] = {10.0, 20.0, 0.0};
+            check(rig.reset(start, 90.0),
+                  "histpanel: rig reset for the flow");
+            check(!panel.can_go_back(),
+                  "histpanel: no history before the first hop");
+            check(panel.handle_click(0.5, 0.9),
+                  "histpanel: Home click runs in the flow");
+            check(near3(rig.feet(), 128.0, 128.0, 25.0),
+                  "histpanel: Home click moves the rig");
+            check(history.back_depth() == 1,
+                  "histpanel: Home records the departure");
+            check(panel.can_go_back(),
+                  "histpanel: can go back after Home");
+            check(!panel.can_go_forward(),
+                  "histpanel: cannot go forward after Home");
+            check(store.add_landmark(mark("l1", "Apple", "Caledon", 10,
+                                         20, 30)),
+                  "histpanel: Apple added in the flow");
+            check(panel.row_count() == 5,
+                  "histpanel: row count follows the store live");
+            panel.refresh();
+            check(panel.handle_click(0.5, 0.3),
+                  "histpanel: Apple click runs in the flow");
+            check(near3(rig.feet(), 10.0, 20.0, 30.0),
+                  "histpanel: Apple click moves the rig");
+            check(near(rig.yaw_degrees(), 45.0),
+                  "histpanel: Apple click preserves yaw");
+            check(history.back_depth() == 2,
+                  "histpanel: Apple records home as the departure");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          TeleportPanelEventKind::kTeleported &&
+                      panel.events()[0].name == "Apple",
+                  "histpanel: Apple click is still a teleport event");
+            check(panel.handle_click(0.5, 0.7),
+                  "histpanel: Back click runs");
+            check(near3(rig.feet(), 128.0, 128.0, 25.0),
+                  "histpanel: Back returns home");
+            check(near(rig.yaw_degrees(), 45.0),
+                  "histpanel: Back restores the home yaw");
+            check(history.back_depth() == 1 &&
+                      history.forward_depth() == 1,
+                  "histpanel: Back shifts one entry to forward");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          TeleportPanelEventKind::kWentBack &&
+                      panel.events()[0].name == "Back",
+                  "histpanel: Back emits went-back, not teleported");
+            check(near3(panel.events()[0].position, 128.0, 128.0, 25.0),
+                  "histpanel: Back event carries the destination");
+            check(panel.handle_click(0.5, 0.5),
+                  "histpanel: Forward click runs");
+            check(near3(rig.feet(), 10.0, 20.0, 30.0),
+                  "histpanel: Forward returns to Apple");
+            check(history.back_depth() == 2 &&
+                      history.forward_depth() == 0,
+                  "histpanel: Forward shifts the entry back");
+            check(panel.events()[0].kind ==
+                      TeleportPanelEventKind::kWentForward &&
+                      panel.events()[0].name == "Forward",
+                  "histpanel: Forward emits went-forward");
+            check(panel.handle_click(0.5, 0.7),
+                  "histpanel: second Back click runs");
+            check(near3(rig.feet(), 128.0, 128.0, 25.0),
+                  "histpanel: second Back is home again");
+            check(panel.can_go_forward(),
+                  "histpanel: can go forward after the second Back");
+            check(panel.handle_click(0.5, 0.3),
+                  "histpanel: new teleport after Back runs");
+            check(near3(rig.feet(), 10.0, 20.0, 30.0),
+                  "histpanel: new teleport lands on Apple");
+            check(!panel.can_go_forward(),
+                  "histpanel: new teleport abandons the forward path");
+            check(history.back_depth() == 2,
+                  "histpanel: new teleport records its departure");
+            check(panel.handle_click(0.5, 0.7),
+                  "histpanel: Back after the new teleport runs");
+            check(near3(rig.feet(), 128.0, 128.0, 25.0),
+                  "histpanel: Back after the new teleport is home");
+            check(panel.handle_click(0.5, 0.7),
+                  "histpanel: last Back click runs");
+            check(near3(rig.feet(), 10.0, 20.0, 0.0),
+                  "histpanel: last Back is the start position");
+            check(near(rig.yaw_degrees(), 90.0),
+                  "histpanel: last Back restores the start yaw");
+            check(!panel.can_go_back(),
+                  "histpanel: back stack empty at the start");
+            check(!panel.handle_click(0.5, 0.7),
+                  "histpanel: Back past the start refused");
+            check(near3(rig.feet(), 10.0, 20.0, 0.0),
+                  "histpanel: refused Back leaves the rig alone");
+        }
+        // A teleport to where the wearer already is records
+        // once, not twice: the duplicate departure is a
+        // no-op, so one Back is the whole chain.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            TeleportPanel panel(&store, &rig, &history);
+            check(panel.handle_click(0.5, 0.9),
+                  "histpanel: Home click at home runs");
+            check(history.back_depth() == 1,
+                  "histpanel: first Home at home records once");
+            check(panel.handle_click(0.5, 0.9),
+                  "histpanel: second Home click at home runs");
+            check(history.back_depth() == 1,
+                  "histpanel: duplicate departure is not recorded");
+            check(panel.handle_click(0.5, 0.6),
+                  "histpanel: Back after the duplicate runs");
+            check(history.back_depth() == 0 &&
+                      history.forward_depth() == 1,
+                  "histpanel: one Back empties the chain");
+        }
+        // set_history() wires and unwires after construction;
+        // the row count follows live, the height waits for
+        // refresh() — the same split as landmarks.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            TeleportHistory bad(nullptr);
+            TeleportPanel panel(&store, &rig);
+            check(panel.row_count() == 2,
+                  "histpanel: set_history starts unwired");
+            panel.set_history(&bad);
+            check(panel.history() == nullptr,
+                  "histpanel: set_history refuses an invalid history");
+            check(panel.row_count() == 2,
+                  "histpanel: invalid set_history adds no rows");
+            panel.set_history(&history);
+            check(panel.history() == &history,
+                  "histpanel: set_history wires the history");
+            check(panel.row_count() == 4,
+                  "histpanel: row count grows on wiring");
+            check(near(panel.panel().height_m, 0.2),
+                  "histpanel: height is stale until refresh");
+            check(panel.row_label(1) == "Back",
+                  "histpanel: Back label live before refresh");
+            panel.refresh();
+            check(near(panel.panel().height_m, 0.4),
+                  "histpanel: refresh grows the height");
+            panel.set_history(nullptr);
+            check(panel.history() == nullptr,
+                  "histpanel: set_history null unwires");
+            check(panel.row_count() == 2,
+                  "histpanel: row count shrinks on unwiring");
+            panel.refresh();
+            check(near(panel.panel().height_m, 0.2),
+                  "histpanel: refresh shrinks the height");
+        }
+        // The UiPointer wiring: a click on the Back row steps
+        // the history, and only a click on this panel's id
+        // applies.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            UiPanel panel_geom = default_teleport_panel(11);
+            TeleportPanel panel(&store, &rig, &history, panel_geom);
+            const double home[3] = {1.0, 2.0, 3.0};
+            check(panel.set_home(home, 10.0),
+                  "histpanel: home set for ui-event run");
+            const double start[3] = {9.0, 9.0, 0.0};
+            check(rig.reset(start, 60.0),
+                  "histpanel: rig reset for ui-event run");
+            UiEvent other_panel{UiEventKind::kClick, 99, 0.5, 0.9};
+            check(!panel.handle_ui_event(other_panel),
+                  "histpanel: click on another panel ignored");
+            UiEvent hover{UiEventKind::kHoverEnter, 11, 0.5, 0.6};
+            check(!panel.handle_ui_event(hover),
+                  "histpanel: hover is not a click");
+            UiEvent home_click{UiEventKind::kClick, 11, 0.5, 0.9};
+            check(panel.handle_ui_event(home_click),
+                  "histpanel: ui click on the Home row runs");
+            check(near3(rig.feet(), 1.0, 2.0, 3.0),
+                  "histpanel: ui Home click teleports");
+            check(history.back_depth() == 1,
+                  "histpanel: ui Home click records the departure");
+            UiEvent back_click{UiEventKind::kClick, 11, 0.5, 0.6};
+            check(panel.handle_ui_event(back_click),
+                  "histpanel: ui click on the Back row runs");
+            check(near3(rig.feet(), 9.0, 9.0, 0.0),
+                  "histpanel: ui Back click steps back");
+            check(near(rig.yaw_degrees(), 60.0),
+                  "histpanel: ui Back click restores the yaw");
+            check(panel.events().size() == 1 &&
+                      panel.events()[0].kind ==
+                          TeleportPanelEventKind::kWentBack,
+                  "histpanel: ui Back click emits went-back");
+            panel.set_visible(false);
+            check(!panel.handle_ui_event(back_click),
+                  "histpanel: ui click on a hidden panel ignored");
+        }
+    }
+
     {
         // --- M7.4 in-VR logout / quit flow -------------------------
         // The confirm panel (M7.1 pattern) and the teardown

@@ -228,7 +228,9 @@ endif()
 # (landmarks + home on one panel, the M5.5 store wired to
 # the M3 rig through the M7.1 panel pattern — no OpenXR
 # calls, no rendering, no grid traffic; the rig move is
-# local only until the core agent-update path exists), and
+# local only until the core agent-update path exists; the
+# M11.7 Back / Forward rows step the M8.4 history, the
+# departure recorded on every panel teleport), and
 # the M7 first-run onboarding in VR (a four-step walkthrough
 # — welcome, Terms, comfort defaults, done — on the M7.1
 # panel pattern, the M1 ToS record + the M6 defaults, the

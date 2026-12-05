@@ -29,6 +29,10 @@ const char* TeleportPanel::event_name(TeleportPanelEventKind kind) {
             return "teleported";
         case TeleportPanelEventKind::kClosed:
             return "closed";
+        case TeleportPanelEventKind::kWentBack:
+            return "went-back";
+        case TeleportPanelEventKind::kWentForward:
+            return "went-forward";
     }
     return "unknown";
 }
@@ -41,6 +45,10 @@ const char* TeleportPanel::row_kind_name(TeleportPanelRowKind kind) {
             return "landmark";
         case TeleportPanelRowKind::kClose:
             return "close";
+        case TeleportPanelRowKind::kBack:
+            return "back";
+        case TeleportPanelRowKind::kForward:
+            return "forward";
         case TeleportPanelRowKind::kInvalid:
             return "invalid";
     }
@@ -48,6 +56,7 @@ const char* TeleportPanel::row_kind_name(TeleportPanelRowKind kind) {
 }
 
 TeleportPanel::TeleportPanel(LandmarkStore* store, AvatarRig* rig,
+                             TeleportHistory* history,
                              const UiPanel& panel)
     : store_(store), rig_(rig), panel_(panel) {
     if (store_ == nullptr) {
@@ -62,18 +71,38 @@ TeleportPanel::TeleportPanel(LandmarkStore* store, AvatarRig* rig,
         last_error_ = "invalid panel";
         return;
     }
+    // A null or invalid history leaves the panel unwired:
+    // the history's own validity never changes after
+    // construction, so this decision stays correct for the
+    // panel's life.
+    history_ = (history != nullptr && history->is_valid()) ? history
+                                                           : nullptr;
     valid_ = true;
     refresh();
 }
 
+TeleportPanel::TeleportPanel(LandmarkStore* store, AvatarRig* rig,
+                             TeleportHistory* history)
+    : TeleportPanel(store, rig, history, default_teleport_panel()) {}
+
+TeleportPanel::TeleportPanel(LandmarkStore* store, AvatarRig* rig,
+                             const UiPanel& panel)
+    : TeleportPanel(store, rig, nullptr, panel) {}
+
 TeleportPanel::TeleportPanel(LandmarkStore* store, AvatarRig* rig)
     : TeleportPanel(store, rig, default_teleport_panel()) {}
 
+void TeleportPanel::set_history(TeleportHistory* history) {
+    history_ = (history != nullptr && history->is_valid()) ? history
+                                                           : nullptr;
+}
+
 int TeleportPanel::row_count() const {
     if (!valid_) return 0;
-    // Home + one row per landmark + Close. The store's count
+    // Home + one row per landmark + Close, plus Back and
+    // Forward when a history is wired. The store's count
     // fits in an int: it is capped at 4096 by its config.
-    return 2 + static_cast<int>(store_->count());
+    return 2 + static_cast<int>(store_->count()) + (history_ ? 2 : 0);
 }
 
 TeleportPanelRowKind TeleportPanel::row_kind(int row) const {
@@ -83,6 +112,10 @@ TeleportPanelRowKind TeleportPanel::row_kind(int row) const {
     }
     if (row == 0) return TeleportPanelRowKind::kHome;
     if (row == count - 1) return TeleportPanelRowKind::kClose;
+    if (history_ != nullptr) {
+        if (row == 1) return TeleportPanelRowKind::kBack;
+        if (row == 2) return TeleportPanelRowKind::kForward;
+    }
     return TeleportPanelRowKind::kLandmark;
 }
 
@@ -109,10 +142,12 @@ int TeleportPanel::row_at(double v) const {
 bool TeleportPanel::landmark_for_row(int row, Landmark* out) const {
     if (out == nullptr) return false;
     if (row_kind(row) != TeleportPanelRowKind::kLandmark) return false;
-    // Landmark rows are 1..N in the store's order (name
-    // ascending, id breaks ties).
+    // Landmark rows start after Home — or after Home, Back,
+    // Forward when a history is wired — in the store's order
+    // (name ascending, id breaks ties).
     const std::vector<Landmark> landmarks = store_->landmarks();
-    const std::size_t index = static_cast<std::size_t>(row - 1);
+    const std::size_t index =
+        static_cast<std::size_t>(row - landmark_row_offset());
     if (index >= landmarks.size()) return false;
     *out = landmarks[index];
     return true;
@@ -123,6 +158,10 @@ std::string TeleportPanel::row_label(int row) const {
     switch (row_kind(row)) {
         case TeleportPanelRowKind::kHome:
             return "Home";
+        case TeleportPanelRowKind::kBack:
+            return "Back";
+        case TeleportPanelRowKind::kForward:
+            return "Forward";
         case TeleportPanelRowKind::kClose:
             return "Close";
         case TeleportPanelRowKind::kLandmark: {
@@ -166,10 +205,25 @@ bool TeleportPanel::teleport_to(const double feet[3], double yaw_degrees,
     // landmarks can sit on an elevated platform), yaw as
     // given. It refuses non-finite input, leaving the rig
     // untouched.
+    //
+    // The departure is read before the move and recorded
+    // only once the move has succeeded: a refused move
+    // records nothing, so Back never returns the wearer to
+    // a position they never left. record() itself cannot
+    // fail here — the history is valid by construction and
+    // the rig's feet and yaw are always finite — but a
+    // failure would not undo the move, which is the primary
+    // action; the history is best-effort wiring around it.
+    const double departure[3] = {rig_->feet()[0], rig_->feet()[1],
+                                 rig_->feet()[2]};
+    const double departure_yaw = rig_->yaw_degrees();
     if (!rig_->reset(feet, yaw_degrees)) {
         last_error_ = rig_->last_error();
         events_.clear();
         return false;
+    }
+    if (history_ != nullptr) {
+        history_->record(departure, departure_yaw);
     }
     TeleportPanelEvent event;
     event.kind = TeleportPanelEventKind::kTeleported;
@@ -177,6 +231,29 @@ bool TeleportPanel::teleport_to(const double feet[3], double yaw_degrees,
     event.position[0] = feet[0];
     event.position[1] = feet[1];
     event.position[2] = feet[2];
+    events_.push_back(event);
+    return true;
+}
+
+bool TeleportPanel::history_step(bool go_forward) {
+    // History navigation, not a new teleport: the history
+    // moves the rig itself through AvatarRig::reset(), and
+    // nothing is recorded — recording a Back would corrupt
+    // the stacks (the next Back would undo it). An empty
+    // stack is refused with the rig untouched.
+    const bool moved =
+        go_forward ? history_->forward() : history_->back();
+    if (!moved) {
+        last_error_ = history_->last_error();
+        return false;
+    }
+    TeleportPanelEvent event;
+    event.kind = go_forward ? TeleportPanelEventKind::kWentForward
+                            : TeleportPanelEventKind::kWentBack;
+    event.name = go_forward ? "Forward" : "Back";
+    event.position[0] = rig_->feet()[0];
+    event.position[1] = rig_->feet()[1];
+    event.position[2] = rig_->feet()[2];
     events_.push_back(event);
     return true;
 }
@@ -203,6 +280,10 @@ bool TeleportPanel::handle_click(double u, double v) {
     switch (row_kind(row)) {
         case TeleportPanelRowKind::kHome:
             return teleport_to(home_feet_, home_yaw_degrees_, "Home");
+        case TeleportPanelRowKind::kBack:
+            return history_step(false);
+        case TeleportPanelRowKind::kForward:
+            return history_step(true);
         case TeleportPanelRowKind::kLandmark: {
             Landmark landmark;
             if (!landmark_for_row(row, &landmark)) {

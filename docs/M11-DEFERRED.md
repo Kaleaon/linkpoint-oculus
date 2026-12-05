@@ -68,13 +68,17 @@ on linkpoint-base.
   none of the three is wired) — see docs/M11-VOICE-LINE.md.
   Pure shell presentation; the Win32 leg painting the block is
   Windows-gated.
-- [ ] **M11.7 teleport panel history rows**: the M7.5
+- [x] **M11.7 teleport panel history rows** (Dec 4, 2026): the M7.5
   panel gains Back / Forward rows from the M8.4 history,
   so the wearer can step back through visited positions
   from the panel instead of only from the history object.
-  The rig move stays local only until the core
-  agent-update path exists; the Filament leg drawing the
-  panel is Windows-gated.
+  Home / landmark teleports record their departure; Back /
+  Forward step the history with their own event kinds and
+  are never recorded — see
+  docs/M11-TELEPORT-HISTORY.md. The rig move stays local
+  only until the core agent-update path exists; the Filament
+  leg drawing the panel is Windows-gated. **The M11 queue is
+  now complete.**
 
 ## Not in M11
 
