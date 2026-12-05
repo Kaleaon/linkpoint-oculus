@@ -25856,6 +25856,456 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M14.5 VrApp owns the chat scope ---
+    // set_chat_scope() / set_chat_whisper_target() drive
+    // the wired M9.6 selector as app calls, and the app
+    // emits the change as its own event (the selector's
+    // set_* paths emit nothing themselves) — so main.cpp
+    // stops driving the scope by hand. The sets require a
+    // session running, the reads never do, and a stop
+    // never resets the scope.
+    {
+        auto scope_events_are = [](const VrApp& app,
+                                    std::vector<VrAppEvent> want) {
+            if (app.events().size() != want.size()) return false;
+            for (size_t i = 0; i < want.size(); ++i) {
+                const VrAppEvent& got = app.events()[i];
+                const VrAppEvent& exp = want[i];
+                if (got.kind != exp.kind ||
+                    got.scope != exp.scope ||
+                    got.agent_id != exp.agent_id ||
+                    got.name != exp.name) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        auto scope_changed = [](ChatScope scope,
+                                const std::string& id,
+                                const std::string& name) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kChatScopeChanged;
+            e.scope = scope;
+            e.agent_id = id;
+            e.name = name;
+            return e;
+        };
+        auto target_changed = [](const std::string& id,
+                                  const std::string& name) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kChatScopeTargetChanged;
+            e.scope = ChatScope::kWhisper;
+            e.agent_id = id;
+            e.name = name;
+            return e;
+        };
+        auto add_avatar = [](SocialRoster& roster, const char* id,
+                             const char* name, double x) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.voice_level = 0.0;
+            return roster.update_presence(p, 0.0);
+        };
+
+        // The scope set case: Shout sets, the same scope
+        // again is a no-op success with no event, Nearby
+        // sets back, an out-of-range scope refuses with
+        // the scope untouched, and the calls never move
+        // the app's clock.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector scope(&roster, &rig);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &scope);
+            check(app.is_valid(), "appscope: wired app valid");
+            check(app.scope() == &scope, "appscope: scope kept");
+            check(app.chat_scope() == ChatScope::kNearby,
+                  "appscope: scope reads nearby at start");
+            check(app.chat_scope_target_id().empty(),
+                  "appscope: no target id at start");
+            check(app.chat_scope_target_name().empty(),
+                  "appscope: no target name at start");
+            check(app.chat_scope_ready_to_send(),
+                  "appscope: nearby ready at start");
+            check(app.start_session(100.0),
+                  "appscope: scope-set start runs");
+            check(app.set_chat_scope(ChatScope::kShout),
+                  "appscope: set shout runs");
+            check(app.chat_scope() == ChatScope::kShout,
+                  "appscope: scope reads shout");
+            check(app.chat_scope_ready_to_send(),
+                  "appscope: shout ready");
+            check(scope_events_are(
+                      app, {scope_changed(ChatScope::kShout, "", "")}),
+                  "appscope: shout emits scope-changed");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kChatScopeChanged)) ==
+                      "chat-scope-changed",
+                  "appscope: scope-changed event named");
+            check(app.set_chat_scope(ChatScope::kShout),
+                  "appscope: same scope set runs");
+            check(app.events().empty(),
+                  "appscope: same scope set emits nothing");
+            check(app.set_chat_scope(ChatScope::kNearby),
+                  "appscope: set nearby runs");
+            check(scope_events_are(
+                      app, {scope_changed(ChatScope::kNearby, "", "")}),
+                  "appscope: nearby emits scope-changed");
+            check(!app.set_chat_scope(static_cast<ChatScope>(99)),
+                  "appscope: out-of-range scope refuses");
+            check(app.chat_scope() == ChatScope::kNearby,
+                  "appscope: refused scope keeps nearby");
+            check(!app.last_error().empty(),
+                  "appscope: refused scope sets an error");
+            check(app.events().empty(),
+                  "appscope: refused scope emits nothing");
+            check(app.last_seen_s() == 100.0,
+                  "appscope: scope sets move no clock");
+        }
+
+        // The whisper target case: Whisper picks the
+        // nearest avatar, picking another target emits
+        // one target-changed, picking the same target is
+        // a no-op, Nearby clears the target, and an
+        // unlisted id or an empty id refuses.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector scope(&roster, &rig);
+            check(add_avatar(roster, "a1", "Ada", 1.0),
+                  "appscope: ada listed");
+            check(add_avatar(roster, "b2", "Bo", 5.0),
+                  "appscope: bo listed");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &scope);
+            check(app.start_session(100.0),
+                  "appscope: whisper start runs");
+            check(app.set_chat_scope(ChatScope::kWhisper),
+                  "appscope: set whisper runs");
+            check(app.chat_scope() == ChatScope::kWhisper,
+                  "appscope: scope reads whisper");
+            check(app.chat_scope_target_id() == "a1",
+                  "appscope: whisper picks nearest id");
+            check(app.chat_scope_target_name() == "Ada",
+                  "appscope: whisper picks nearest name");
+            check(app.chat_scope_ready_to_send(),
+                  "appscope: whisper with target ready");
+            check(scope_events_are(
+                      app,
+                      {scope_changed(ChatScope::kWhisper, "a1",
+                                     "Ada")}),
+                  "appscope: whisper emits scope-changed "
+                  "with the picked target");
+            check(app.set_chat_whisper_target("b2"),
+                  "appscope: pick bo runs");
+            check(app.chat_scope_target_id() == "b2",
+                  "appscope: target reads bo");
+            check(app.chat_scope_target_name() == "Bo",
+                  "appscope: target name reads bo");
+            check(scope_events_are(app, {target_changed("b2", "Bo")}),
+                  "appscope: pick emits target-changed");
+            check(std::string(VrApp::event_name(
+                      VrAppEventKind::kChatScopeTargetChanged)) ==
+                      "chat-scope-target-changed",
+                  "appscope: target-changed event named");
+            check(app.set_chat_whisper_target("b2"),
+                  "appscope: same target set runs");
+            check(app.events().empty(),
+                  "appscope: same target set emits nothing");
+            check(app.set_chat_scope(ChatScope::kNearby),
+                  "appscope: whisper nearby runs");
+            check(app.chat_scope_target_id().empty(),
+                  "appscope: nearby clears the target id");
+            check(app.chat_scope_target_name().empty(),
+                  "appscope: nearby clears the target name");
+            check(scope_events_are(
+                      app, {scope_changed(ChatScope::kNearby, "", "")}),
+                  "appscope: nearby after whisper emits "
+                  "scope-changed with no target");
+            check(!app.set_chat_whisper_target("nobody"),
+                  "appscope: unlisted target refuses");
+            check(app.chat_scope() == ChatScope::kNearby,
+                  "appscope: refused target keeps nearby");
+            check(!app.last_error().empty(),
+                  "appscope: refused target sets an error");
+            check(app.events().empty(),
+                  "appscope: refused target emits nothing");
+            check(!app.set_chat_whisper_target(""),
+                  "appscope: empty target refuses");
+            check(app.chat_scope() == ChatScope::kNearby,
+                  "appscope: empty target keeps nearby");
+        }
+
+        // Whisper with an empty roster: the scope sets
+        // with no target, and ready_to_send() reads false
+        // until a target is picked.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector scope(&roster, &rig);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &scope);
+            check(app.start_session(100.0),
+                  "appscope: empty whisper start runs");
+            check(app.set_chat_scope(ChatScope::kWhisper),
+                  "appscope: empty whisper set runs");
+            check(app.chat_scope() == ChatScope::kWhisper,
+                  "appscope: empty whisper scope set");
+            check(app.chat_scope_target_id().empty(),
+                  "appscope: empty whisper no target");
+            check(!app.chat_scope_ready_to_send(),
+                  "appscope: empty whisper not ready");
+            check(scope_events_are(
+                      app,
+                      {scope_changed(ChatScope::kWhisper, "", "")}),
+                  "appscope: empty whisper emits "
+                  "scope-changed with no target");
+        }
+
+        // The target-left case: the stored target id and
+        // name survive the avatar leaving, ready reads
+        // false, and setting Whisper again clears the
+        // target it can no longer reach.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector scope(&roster, &rig);
+            check(add_avatar(roster, "a1", "Ada", 1.0),
+                  "appscope: left ada listed");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &scope);
+            check(app.start_session(100.0),
+                  "appscope: left start runs");
+            check(app.set_chat_scope(ChatScope::kWhisper),
+                  "appscope: left whisper runs");
+            check(app.chat_scope_ready_to_send(),
+                  "appscope: listed target ready");
+            check(roster.remove_presence("a1"),
+                  "appscope: ada leaves");
+            check(!app.chat_scope_ready_to_send(),
+                  "appscope: left target not ready");
+            check(app.chat_scope_target_id() == "a1",
+                  "appscope: left target id kept");
+            check(app.chat_scope_target_name() == "Ada",
+                  "appscope: left target name kept");
+            check(app.set_chat_scope(ChatScope::kWhisper),
+                  "appscope: whisper again runs");
+            check(app.chat_scope_target_id().empty(),
+                  "appscope: whisper again clears the left "
+                  "target");
+            check(scope_events_are(
+                      app,
+                      {scope_changed(ChatScope::kWhisper, "", "")}),
+                  "appscope: whisper again emits "
+                  "scope-changed with no target");
+        }
+
+        // The no-session case: the sets refuse before the
+        // first start and after logout, the reads work
+        // without a session, and neither start nor stop
+        // touches the scope.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector scope(&roster, &rig);
+            check(add_avatar(roster, "a1", "Ada", 1.0),
+                  "appscope: no-session ada listed");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &scope);
+            check(!app.set_chat_scope(ChatScope::kShout),
+                  "appscope: set before start refuses");
+            check(app.chat_scope() == ChatScope::kNearby,
+                  "appscope: refused set before start keeps "
+                  "nearby");
+            check(app.chat_scope_ready_to_send(),
+                  "appscope: nearby reads ready before start");
+            check(!app.set_chat_whisper_target("a1"),
+                  "appscope: target before start refuses");
+            check(app.start_session(100.0),
+                  "appscope: no-session start runs");
+            check(app.set_chat_scope(ChatScope::kWhisper),
+                  "appscope: no-session whisper runs");
+            check(app.chat_scope_target_id() == "a1",
+                  "appscope: no-session whisper picks ada");
+            check(app.stop_session(200.0),
+                  "appscope: no-session stop runs");
+            check(app.chat_scope() == ChatScope::kWhisper,
+                  "appscope: stop keeps the scope");
+            check(app.chat_scope_target_id() == "a1",
+                  "appscope: stop keeps the target");
+            check(app.chat_scope_ready_to_send(),
+                  "appscope: kept target reads ready after "
+                  "stop");
+            check(!app.set_chat_scope(ChatScope::kNearby),
+                  "appscope: set after stop refuses");
+            check(app.chat_scope() == ChatScope::kWhisper,
+                  "appscope: refused set after stop keeps "
+                  "whisper");
+            check(app.last_seen_s() == 200.0,
+                  "appscope: scope calls after stop move no "
+                  "clock");
+        }
+
+        // Refusals: no scope wired, and an invalid app —
+        // each leaves the selector exactly as it was, and
+        // the reads fall back to their unwired defaults.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.is_valid(), "appscope: no-scope app valid");
+            check(app.scope() == nullptr,
+                  "appscope: no-scope app holds null");
+            check(app.chat_scope() == ChatScope::kNearby,
+                  "appscope: no-scope scope reads nearby");
+            check(app.chat_scope_target_id().empty(),
+                  "appscope: no-scope target id empty");
+            check(app.chat_scope_target_name().empty(),
+                  "appscope: no-scope target name empty");
+            check(!app.chat_scope_ready_to_send(),
+                  "appscope: no-scope not ready");
+            check(app.start_session(100.0),
+                  "appscope: no-scope start runs");
+            check(!app.set_chat_scope(ChatScope::kShout),
+                  "appscope: no-scope set refuses");
+            check(!app.set_chat_whisper_target("a1"),
+                  "appscope: no-scope target refuses");
+            check(!app.last_error().empty(),
+                  "appscope: no-scope refusal sets an error");
+            check(app.events().empty(),
+                  "appscope: no-scope refusals emit nothing");
+        }
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector scope(&roster, &rig);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            KeyboardDispatch bad(nullptr, nullptr);
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, &bad, nullptr,
+                      &scope);
+            check(!app.is_valid(), "appscope: invalid app invalid");
+            check(!app.set_chat_scope(ChatScope::kShout),
+                  "appscope: invalid app set refuses");
+            check(!app.set_chat_whisper_target("a1"),
+                  "appscope: invalid app target refuses");
+            check(scope.scope() == ChatScope::kNearby,
+                  "appscope: invalid refusals keep nearby");
+            check(app.events().empty(),
+                  "appscope: invalid refusals emit nothing");
+        }
+
+        // Wiring: a selector wired only through
+        // VrAppPanels drives the app's scope calls, a
+        // trailing selector wins over the panels one, and
+        // a wired invalid selector makes an invalid app.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector panel_scope(&roster, &rig);
+            VrAppPanels wired;
+            wired.chat_scope = &panel_scope;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired);
+            check(app.is_valid(),
+                  "appscope: panels-only app valid");
+            check(app.scope() == &panel_scope,
+                  "appscope: panels-only scope kept");
+            check(app.start_session(100.0),
+                  "appscope: panels-only start runs");
+            check(app.set_chat_scope(ChatScope::kShout),
+                  "appscope: panels-only set runs");
+            check(panel_scope.scope() == ChatScope::kShout,
+                  "appscope: panels-only set drives the "
+                  "panel selector");
+        }
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector panel_scope(&roster, &rig);
+            ChatScopeSelector trailing_scope(&roster, &rig);
+            VrAppPanels wired;
+            wired.chat_scope = &panel_scope;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired,
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      &trailing_scope);
+            check(app.is_valid(),
+                  "appscope: trailing-wins app valid");
+            check(app.scope() == &trailing_scope,
+                  "appscope: trailing selector wins");
+            check(app.start_session(100.0),
+                  "appscope: trailing-wins start runs");
+            check(app.set_chat_scope(ChatScope::kShout),
+                  "appscope: trailing-wins set runs");
+            check(trailing_scope.scope() == ChatScope::kShout,
+                  "appscope: trailing-wins set drives the "
+                  "trailing selector");
+            check(panel_scope.scope() == ChatScope::kNearby,
+                  "appscope: trailing-wins set leaves the "
+                  "panel selector alone");
+        }
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            ChatScopeSelector bad(nullptr, &rig);
+            VrAppPanels wired;
+            wired.chat_scope = &bad;
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired);
+            check(!app.is_valid(),
+                  "appscope: invalid wired selector makes an "
+                  "invalid app");
+            check(!app.set_chat_scope(ChatScope::kShout),
+                  "appscope: invalid wired set refuses");
+            check(app.events().empty(),
+                  "appscope: invalid wired set emits nothing");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

@@ -66,14 +66,21 @@ linkpoint-base.
   (95 new) — see docs/M14-MIC-STATE.md. No audio
   capture; the transport stays a base/core question
   (M5.6).
-- [ ] **M14.5 chat scope owned by the app**: `VrApp`
-  takes an optional trailing `ChatScopeSelector*`
-  (the panel already registers through
-  `VrAppPanels`) and owns the M9.6 scope — set /
-  read / `ready_to_send()` as app calls — so the app,
-  not main.cpp, decides what scope the next message
-  goes to. Sending with a scope still waits on the
-  `lp_*` chat surface in linkpoint-base.
+- [x] **M14.5 chat scope owned by the app** (Dec 5,
+  2026): `VrApp` takes an optional trailing
+  `ChatScopeSelector*` (the panel already registers
+  through `VrAppPanels`) and owns the M9.6 scope — set
+  / read / `ready_to_send()` as app calls, the change
+  emitted as the app's own `kChatScopeChanged` /
+  `kChatScopeTargetChanged` event (the selector's `set_*`
+  paths emit nothing themselves) — so the app, not
+  main.cpp, decides what scope the next message goes to.
+  The sets require a session running, the reads never do,
+  and a stop never resets the scope. Sending with a scope
+  still waits on the `lp_*` chat surface in
+  linkpoint-base. `include/linkpoint_oculus/xr_app.h` +
+  `src/xr_app.cpp`, harness 7954 checks, 0 failures (109
+  new) — see docs/M14-CHAT-SCOPE.md.
 - [ ] **M14.6 gesture play owned by the app**: `VrApp`
   takes an optional trailing `GesturePlayer*` and owns
   the M9.4 player — play / stop at the app clock,

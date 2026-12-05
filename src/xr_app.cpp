@@ -20,11 +20,15 @@ bool VrApp::valid_now(double now_s) const {
 void VrApp::forward_idle_events() {
     for (const IdleEvent& e : idle_->events()) {
         if (e.kind == IdleEventKind::kWentAway) {
-            events_.push_back(
-                VrAppEvent{VrAppEventKind::kWentAway, e.idle_s, ""});
+            VrAppEvent forwarded;
+            forwarded.kind = VrAppEventKind::kWentAway;
+            forwarded.idle_s = e.idle_s;
+            events_.push_back(forwarded);
         } else if (e.kind == IdleEventKind::kReturned) {
-            events_.push_back(
-                VrAppEvent{VrAppEventKind::kReturned, e.idle_s, ""});
+            VrAppEvent forwarded;
+            forwarded.kind = VrAppEventKind::kReturned;
+            forwarded.idle_s = e.idle_s;
+            events_.push_back(forwarded);
         }
         // kReset is the tracker's own business (start_session
         // notes activity); the app's events carry only the
@@ -196,7 +200,9 @@ bool VrApp::start_session(double now_s) {
     stopped_summary_block_.clear();
     stopped_summary_time_s_ = -1.0;
     last_now_s_ = now_s;
-    events_.push_back(VrAppEvent{VrAppEventKind::kSessionStarted, 0.0, ""});
+    VrAppEvent started;
+    started.kind = VrAppEventKind::kSessionStarted;
+    events_.push_back(started);
     return true;
 }
 
@@ -264,10 +270,13 @@ bool VrApp::stop_session(double now_s) {
     stopped_summary_time_s_ = summary_ != nullptr ? now_s : -1.0;
     if (summary_ != nullptr) (void)summary_->reset();
     last_now_s_ = now_s;
-    events_.push_back(VrAppEvent{VrAppEventKind::kSessionStopped, 0.0, ""});
+    VrAppEvent stopped;
+    stopped.kind = VrAppEventKind::kSessionStopped;
+    events_.push_back(stopped);
     if (flush_requested) {
-        events_.push_back(VrAppEvent{
-            VrAppEventKind::kDiagnosticsFlushRequested, 0.0, ""});
+        VrAppEvent flush;
+        flush.kind = VrAppEventKind::kDiagnosticsFlushRequested;
+        events_.push_back(flush);
     }
     return true;
 }
@@ -668,6 +677,86 @@ bool VrApp::set_mic_talk_held(bool held) {
     return true;
 }
 
+bool VrApp::set_chat_scope(ChatScope scope) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (scope_ == nullptr) {
+        last_error_ = "VrApp: no chat scope wired";
+        return false;
+    }
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    // The scope change may move the whisper target too
+    // (Whisper keeps a listed stored target, otherwise
+    // picks the nearest avatar; Nearby / Shout clears
+    // it), so the before / after comparison — not the
+    // call's return — decides whether anything changed.
+    // The selector's set_* paths emit no events of their
+    // own, so the app emits the change itself.
+    const ChatScope before_scope = scope_->scope();
+    const std::string before_id = scope_->whisper_target_id();
+    const std::string before_name = scope_->whisper_target_name();
+    if (!scope_->set_scope(scope)) {
+        last_error_ = scope_->last_error();
+        return false;
+    }
+    if (scope_->scope() == before_scope &&
+        scope_->whisper_target_id() == before_id &&
+        scope_->whisper_target_name() == before_name) {
+        return true;
+    }
+    VrAppEvent changed;
+    changed.kind = VrAppEventKind::kChatScopeChanged;
+    changed.scope = scope_->scope();
+    changed.agent_id = scope_->whisper_target_id();
+    changed.name = scope_->whisper_target_name();
+    events_.push_back(changed);
+    return true;
+}
+
+bool VrApp::set_chat_whisper_target(const std::string& agent_id) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (scope_ == nullptr) {
+        last_error_ = "VrApp: no chat scope wired";
+        return false;
+    }
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    // Picking a target also flips the scope to Whisper,
+    // so the comparison covers the scope as well as the
+    // id — the name follows the id and cannot change on
+    // its own. One event, like the selector's target-row
+    // click, which emits only kTargetChanged.
+    const ChatScope before_scope = scope_->scope();
+    const std::string before_id = scope_->whisper_target_id();
+    if (!scope_->set_whisper_target(agent_id)) {
+        last_error_ = scope_->last_error();
+        return false;
+    }
+    if (scope_->scope() == before_scope &&
+        scope_->whisper_target_id() == before_id) {
+        return true;
+    }
+    VrAppEvent changed;
+    changed.kind = VrAppEventKind::kChatScopeTargetChanged;
+    changed.scope = scope_->scope();
+    changed.agent_id = scope_->whisper_target_id();
+    changed.name = scope_->whisper_target_name();
+    events_.push_back(changed);
+    return true;
+}
+
 std::string VrApp::summary_block(double now_s) const {
     if (summary_ == nullptr) return "";
     std::string block = summary_->block(now_s);
@@ -689,6 +778,9 @@ const char* VrApp::event_name(VrAppEventKind kind) {
         case VrAppEventKind::kMicTalkStarted: return "mic-talk-started";
         case VrAppEventKind::kMicTalkStopped: return "mic-talk-stopped";
         case VrAppEventKind::kMicModeChanged: return "mic-mode-changed";
+        case VrAppEventKind::kChatScopeChanged: return "chat-scope-changed";
+        case VrAppEventKind::kChatScopeTargetChanged:
+            return "chat-scope-target-changed";
     }
     return "unknown";
 }

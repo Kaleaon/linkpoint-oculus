@@ -128,6 +128,28 @@
 //     kSubmitted event carries the text, and the app
 //     hands it to the dispatch — the Win32 leg calls
 //     submit_text() from that event.
+//   * set_chat_scope() / set_chat_whisper_target() — the app owns
+//     the M9.6 chat scope (M14.5): the scope the next message goes
+//     to, as app calls, so main.cpp stops driving the selector by
+//     hand and the M11.6 voice line reads state the app itself
+//     keeps current. set_chat_scope() changes the scope (Whisper
+//     keeps a listed stored target, otherwise picks the nearest
+//     avatar, like the selector itself) and
+//     set_chat_whisper_target() picks the whisper target (and
+//     flips the scope to Whisper); each emits one app event
+//     carrying the scope + target after the change
+//     (kChatScopeChanged / kChatScopeTargetChanged), and a set
+//     that changes nothing is a no-op success with no event.
+//     chat_scope() / chat_scope_target_id() /
+//     chat_scope_target_name() / chat_scope_ready_to_send() read
+//     the scope without a session. The sets require a session
+//     running — the scope is chosen in-world, on the panel the
+//     session registers — but a stop never resets it: the choice
+//     survives logout, like the mic's mute, and the next session
+//     starts on the scope the wearer last picked. The sets are
+//     not clock calls: the selector keeps no time, so they take
+//     no now_s and never move the app's clock floor. Sending chat
+//     with a scope still waits on the lp_* chat surface.
 //   * clear_chat_search() — the app owns the M10.5
 //     filter's clear path (M14.3): one call clears the
 //     filter on the chat panel and, when the keyboard is
@@ -192,8 +214,8 @@
 // mutating call refuses), the resumer, the panel manager,
 // the mirror status, the session summary, the avatar
 // details panel, the onboarding gate, the chat-toast
-// notifier, the keyboard, the keyboard dispatch, and the
-// mic are optional
+// notifier, the keyboard, the keyboard dispatch, the mic,
+// and the chat scope selector are optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
 // means no panel to close, no status means no block, no
@@ -213,7 +235,13 @@
 // argument left null), it fills the open chain too — the
 // struct is the one place the caller lists the panels, and
 // the app does not make the caller name the details panel
-// twice to get both halves of M13.2 / M13.3.
+// twice to get both halves of M13.2 / M13.3. The chat scope
+// selector fills the app's scope calls the same way: when it
+// is wired only through VrAppPanels (the trailing scope
+// argument left null), it is the selector the app drives —
+// the caller names it once, in the struct, and gets both the
+// panel registration (M13.3) and the scope ownership
+// (M14.5); a trailing selector, when one is given, wins.
 // A wired summary must be built on the play-time session's
 // own clock — the app's time line is that clock's — so a
 // summary on any other clock (or on no clock) makes an
@@ -299,6 +327,12 @@ namespace lpoculus {
 // own events forwarded as the app's (M14.4): the action
 // first, then the live change it caused, in the mic's own
 // order — the same order the mic's events() holds them in.
+// kChatScopeChanged / kChatScopeTargetChanged are the
+// M9.6 scope's changes as the app's own events (M14.5):
+// the selector's set_* paths emit nothing themselves, so
+// the app emits the change — the scope + whisper target
+// after the call, in the scope / agent_id / name fields.
+// A set that changes nothing emits no event.
 enum class VrAppEventKind : int {
     kSessionStarted = 0,
     kSessionStopped = 1,
@@ -311,6 +345,8 @@ enum class VrAppEventKind : int {
     kMicTalkStarted = 8,
     kMicTalkStopped = 9,
     kMicModeChanged = 10,
+    kChatScopeChanged = 11,
+    kChatScopeTargetChanged = 12,
 };
 
 struct VrAppEvent {
@@ -320,6 +356,19 @@ struct VrAppEvent {
     // "Name: message" label the notifier posted); empty
     // for every other kind.
     std::string text;
+    // The scope after the change, for kChatScopeChanged /
+    // kChatScopeTargetChanged; kNearby for every other kind.
+    ChatScope scope = ChatScope::kNearby;
+    // The whisper target id after the change, for
+    // kChatScopeChanged / kChatScopeTargetChanged; empty
+    // for every other kind (and for a scope with no
+    // target).
+    std::string agent_id;
+    // The whisper target name after the change, for
+    // kChatScopeChanged / kChatScopeTargetChanged; empty
+    // for every other kind (and for a scope with no
+    // target).
+    std::string name;
 };
 
 // --- App hooks --------------------------------------------------------
@@ -387,7 +436,9 @@ struct VrAppPanels {
 // must have a valid config — a keyboard whose
 // max_chars is outside [1, 4096] makes an invalid app
 // the same way, since its keys would refuse every
-// press. The mic is always valid — it keeps no clock
+// press. A wired scope selector must be valid too —
+// a selector on a null roster or rig makes an invalid
+// app the same way. The mic is always valid — it keeps no clock
 // and no pointers — so a wired mic never makes an
 // invalid app.
 class VrApp {
@@ -404,7 +455,8 @@ public:
           ChatToastNotifier* notifier = nullptr,
           VrKeyboard* keyboard = nullptr,
           KeyboardDispatch* dispatch = nullptr,
-          MicState* mic = nullptr)
+          MicState* mic = nullptr,
+          ChatScopeSelector* scope = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -419,6 +471,7 @@ public:
           keyboard_(keyboard),
           dispatch_(dispatch),
           mic_(mic),
+          scope_(scope != nullptr ? scope : wired.chat_scope),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -427,7 +480,8 @@ public:
                  (notifier == nullptr || notifier->is_valid()) &&
                  (keyboard == nullptr ||
                   valid_keyboard_config(keyboard->config())) &&
-                 (dispatch == nullptr || dispatch->is_valid())) {}
+                 (dispatch == nullptr || dispatch->is_valid()) &&
+                 (scope_ == nullptr || scope_->is_valid())) {}
 
     // True when the app was built on a live play-time
     // session and idle tracker. False apps refuse every
@@ -761,6 +815,67 @@ public:
     // tick, which already validates the clock.
     bool set_mic_talk_held(bool held);
 
+    // Set the chat scope (M14.5): the scope the next
+    // message goes to, as an app call, so the scope
+    // panel's rows and the mirror window never drive the
+    // selector by hand. Whisper keeps a listed stored
+    // target, otherwise picks the nearest avatar when
+    // one is nearby (an empty roster leaves no target —
+    // ready_to_send() reads false until one is picked);
+    // Nearby / Shout clear the target. The change may
+    // move the target as well as the scope, so the app
+    // emits one kChatScopeChanged carrying the scope +
+    // target after the call; a set that changes nothing
+    // (the current scope, with the same target the
+    // re-pick would keep) is a no-op success with no
+    // event. Refuses on an invalid app, with no scope
+    // selector wired, with no session running, or on an
+    // out-of-range scope — the selector untouched,
+    // last_error set. Requires a session: the scope is
+    // chosen in-world, on the panel the session
+    // registers. Not a clock call: it never moves the
+    // app's clock floor.
+    bool set_chat_scope(ChatScope scope);
+    // Set the whisper target (M14.5): pick the avatar
+    // the next Whisper goes to, as an app call — the
+    // scope becomes Whisper. The app emits one
+    // kChatScopeTargetChanged carrying the scope +
+    // target after the call; setting the target already
+    // picked is a no-op success with no event. Refuses
+    // on an invalid app, with no scope selector wired,
+    // with no session running, or on an empty id / an id
+    // not listed in the roster — the selector untouched,
+    // last_error from the selector. Requires a session
+    // and is not a clock call, like set_chat_scope.
+    bool set_chat_whisper_target(const std::string& agent_id);
+
+    // The scope the next message goes to (M14.5), read
+    // live from the wired selector — kNearby when no
+    // selector is wired. A read-only call: it never
+    // requires a session running.
+    ChatScope chat_scope() const {
+        return scope_ != nullptr ? scope_->scope() : ChatScope::kNearby;
+    }
+    // The whisper target id (M14.5), "" with no target
+    // or no selector wired. A read-only call.
+    std::string chat_scope_target_id() const {
+        return scope_ != nullptr ? scope_->whisper_target_id() : "";
+    }
+    // The whisper target name (M14.5), "" with no target
+    // or no selector wired — the stored name even after
+    // the target left. A read-only call.
+    std::string chat_scope_target_name() const {
+        return scope_ != nullptr ? scope_->whisper_target_name() : "";
+    }
+    // True when a message can be sent with the current
+    // scope (M14.5): always true for Nearby / Shout,
+    // true for Whisper only when the target is listed in
+    // the roster right now. False with no selector wired.
+    // A read-only call.
+    bool chat_scope_ready_to_send() const {
+        return scope_ != nullptr && scope_->ready_to_send();
+    }
+
     // The session summary block at now_s, read live from
     // the wired summary — the five lines in order (see
     // xr_session_summary.h), the time read live from the
@@ -803,6 +918,13 @@ public:
     VrKeyboard* keyboard() const { return keyboard_; }
     KeyboardDispatch* dispatch() const { return dispatch_; }
     MicState* mic() const { return mic_; }
+    // The wired chat scope selector (M14.5) — the
+    // trailing argument when one was given, otherwise the
+    // selector from VrAppPanels (the panel the session
+    // registers); null when neither is wired. The Win32
+    // leg reads summary_line() through it. A read-only
+    // call.
+    ChatScopeSelector* scope() const { return scope_; }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -919,6 +1041,7 @@ private:
     VrKeyboard* keyboard_ = nullptr;
     KeyboardDispatch* dispatch_ = nullptr;
     MicState* mic_ = nullptr;
+    ChatScopeSelector* scope_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;
