@@ -23261,6 +23261,366 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M13.3 panel registration owned by the app --------------------
+    // The app registers the thirteen plain in-VR panels it knows
+    // with the panel manager at session start, so the one-open
+    // invariant holds from the first frame instead of depending
+    // on main.cpp remembering to register every panel before
+    // the first open. Chat goes through the show/hide form, so
+    // opening it still marks the log read; the rest go through
+    // the plain set_visible() / visible() form. A panel already
+    // registered — by hand, or by an earlier session — is
+    // skipped, so a stop / start registers nothing twice. With
+    // no manager wired nothing registers and the session starts
+    // as before. When the details panel is wired only through
+    // VrAppPanels it fills the open chain too, so the caller
+    // does not name it twice.
+    {
+        auto make_presence = [](const char* id, const char* name, double x,
+                                double y, double z, double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        auto v_for_row = [](int row, int count) {
+            return 1.0 - (static_cast<double>(row) + 0.5) /
+                             static_cast<double>(count);
+        };
+        auto fill_roster = [&make_presence](SocialRoster* roster) {
+            return roster->update_presence(
+                       make_presence("a1", "Ada", 10.0, 0.0, 0.0, 0.0),
+                       0.0) &&
+                   roster->update_presence(
+                       make_presence("a2", "Bo", 0.0, 20.0, 0.0, 0.0),
+                       0.0) &&
+                   roster->update_presence(
+                       make_presence("a3", "Cy", -5.0, 0.0, 100.0, 0.0),
+                       0.0);
+        };
+        auto make_message = [](const char* id, const char* name,
+                               const char* text, bool self = false) {
+            ChatMessage m;
+            m.agent_id = id;
+            m.display_name = name;
+            m.text = text;
+            m.from_self = self;
+            return m;
+        };
+        // Build the full set of thirteen panels on live
+        // subsystems, and the struct that hands them to the
+        // app. LandmarkStore / ChatLog / roster start empty;
+        // the panels only need their owners alive.
+        struct FullPanels {
+            ComfortSettings comfort;
+            SettingsPanel settings;
+            LandmarkStore landmarks;
+            AvatarRig rig;
+            TeleportPanel teleport;
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatPanel chat;
+            SocialRoster roster;
+            FriendsPanel friends;
+            HelpPanel help;
+            MutePanel mute;
+            GesturePlayer player;
+            GesturePickerPanel picker;
+            CannedPhrasesPanel canned;
+            RegionInfoPanel region;
+            NameTagOptions options;
+            NameTagPanel nametags;
+            ChatScopeSelector scope;
+            AvatarDetailsPanel details;
+            TosAcceptance tos;
+            OnboardingFlow onboarding;
+            FullPanels()
+                : settings(&comfort),
+                  teleport(&landmarks, &rig),
+                  chat(&log, &keyboard),
+                  friends(&roster, &rig),
+                  mute(&roster),
+                  picker(&player),
+                  canned(&keyboard, &log, "me", "Me"),
+                  region(&rig),
+                  nametags(&options),
+                  scope(&roster, &rig),
+                  details(&roster, &rig),
+                  tos(""),
+                  onboarding(&tos, &comfort, "aditi") {}
+        };
+        auto make_wired = [](FullPanels* p) {
+            VrAppPanels wired;
+            wired.settings = &p->settings;
+            wired.teleport = &p->teleport;
+            wired.chat = &p->chat;
+            wired.friends = &p->friends;
+            wired.help = &p->help;
+            wired.mute = &p->mute;
+            wired.gesture_picker = &p->picker;
+            wired.canned_phrases = &p->canned;
+            wired.region = &p->region;
+            wired.name_tags = &p->nametags;
+            wired.chat_scope = &p->scope;
+            wired.avatar_details = &p->details;
+            wired.onboarding = &p->onboarding;
+            return wired;
+        };
+        const PanelId kAllIds[13] = {
+            PanelId::kSettings, PanelId::kTeleport, PanelId::kChat,
+            PanelId::kFriends, PanelId::kHelp, PanelId::kMute,
+            PanelId::kGesturePicker, PanelId::kCannedPhrases,
+            PanelId::kRegion, PanelId::kNameTag, PanelId::kChatScope,
+            PanelId::kAvatarDetails, PanelId::kOnboarding,
+        };
+
+        // The fully wired app: start registers all thirteen,
+        // hides every panel, and the one-open invariant holds
+        // from the first frame — including the friends-to-
+        // details chain, with no hand registration at all.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            FullPanels p;
+            PanelManager panels;
+            check(fill_roster(&p.roster), "appreg: roster fills");
+            check(p.log.post(make_message("a1", "Ada", "hi"), 1.0) &&
+                      p.log.unread_count() == 1,
+                  "appreg: chat log holds one unread");
+            VrAppPanels wired = make_wired(&p);
+            VrApp app(&session, &idle, nullptr, &panels, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired);
+            check(app.is_valid(), "appreg: wired app valid");
+            check(app.details() == &p.details,
+                  "appreg: struct details fills the open chain");
+            check(app.wired_panels().settings == &p.settings,
+                  "appreg: wired panels accessor kept");
+            check(app.wired_panels().chat == &p.chat,
+                  "appreg: wired chat accessor kept");
+            check(panels.registered_count() == 0,
+                  "appreg: nothing registered before start");
+            check(p.settings.visible(), "appreg: settings visible pre-start");
+            check(p.teleport.visible(), "appreg: teleport visible pre-start");
+            check(p.chat.visible(), "appreg: chat visible pre-start");
+            check(p.friends.visible(), "appreg: friends visible pre-start");
+            check(!p.details.visible(), "appreg: details hidden pre-start");
+            check(!p.onboarding.visible(),
+                  "appreg: onboarding hidden pre-start");
+            check(app.start_session(100.0), "appreg: start runs");
+            check(panels.registered_count() == 13,
+                  "appreg: start registers thirteen panels");
+            for (PanelId id : kAllIds) {
+                check(panels.registered(id), "appreg: every id registered");
+            }
+            check(!p.settings.visible(),
+                  "appreg: settings hidden by registration");
+            check(!p.teleport.visible(),
+                  "appreg: teleport hidden by registration");
+            check(!p.chat.visible(), "appreg: chat hidden by registration");
+            check(!p.friends.visible(),
+                  "appreg: friends hidden by registration");
+            check(!p.help.visible(), "appreg: help hidden by registration");
+            check(!p.mute.visible(), "appreg: mute hidden by registration");
+            check(!p.picker.visible(),
+                  "appreg: picker hidden by registration");
+            check(!p.canned.visible(),
+                  "appreg: canned hidden by registration");
+            check(!p.region.visible(),
+                  "appreg: region hidden by registration");
+            check(!p.nametags.visible(),
+                  "appreg: name tags hidden by registration");
+            check(!p.scope.visible(),
+                  "appreg: chat scope hidden by registration");
+            check(!p.details.visible(),
+                  "appreg: details hidden by registration");
+            check(!p.onboarding.visible(),
+                  "appreg: onboarding hidden by registration");
+            check(panels.current() == PanelId::kNone,
+                  "appreg: nothing open after start");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStarted,
+                  "appreg: registration emits no app event");
+            check(app.last_seen_s() == 100.0,
+                  "appreg: registration does not move the clock floor");
+            // Chat went through the show/hide form: opening
+            // it marks the log read.
+            check(panels.open(PanelId::kChat), "appreg: chat opens");
+            check(p.chat.visible(), "appreg: chat visible after open");
+            check(p.log.unread_count() == 0,
+                  "appreg: chat open marks the log read");
+            check(p.chat.unread_badge().empty(),
+                  "appreg: chat badge clears on open");
+            // Opening another panel closes chat, as the
+            // manager promises.
+            check(panels.open(PanelId::kSettings),
+                  "appreg: settings opens");
+            check(p.settings.visible(),
+                  "appreg: settings visible after open");
+            check(!p.chat.visible(),
+                  "appreg: settings open closes chat");
+            check(panels.current() == PanelId::kSettings,
+                  "appreg: manager current is settings");
+            // The friends-to-details chain now works with
+            // no hand registration: the app registered the
+            // details panel itself at start.
+            check(panels.open(PanelId::kFriends),
+                  "appreg: friends opens");
+            check(p.friends.handle_click(0.5, v_for_row(1, 4)),
+                  "appreg: click Ada runs");
+            const FriendsPanelEvent faced = p.friends.events()[0];
+            check(faced.agent_id == "a1", "appreg: click Ada faces Ada");
+            check(app.open_avatar_details(faced),
+                  "appreg: open for Ada runs without hand registration");
+            check(p.details.visible() && p.details.subject_id() == "a1",
+                  "appreg: details opens for Ada");
+            check(panels.current() == PanelId::kAvatarDetails,
+                  "appreg: manager current is details");
+            // A stop / start registers nothing twice.
+            check(app.stop_session(200.0), "appreg: stop runs");
+            check(panels.registered_count() == 13,
+                  "appreg: stop keeps thirteen registered");
+            check(app.start_session(300.0), "appreg: restart runs");
+            check(panels.registered_count() == 13,
+                  "appreg: restart still thirteen registered");
+            check(panels.current() == PanelId::kNone,
+                  "appreg: restart opens nothing");
+            check(!p.settings.visible(),
+                  "appreg: restart keeps settings hidden");
+        }
+
+        // Partial wiring: only the panels in the struct
+        // register, the rest stay unregistered.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            FullPanels p;
+            PanelManager panels;
+            VrAppPanels wired;
+            wired.settings = &p.settings;
+            wired.friends = &p.friends;
+            VrApp app(&session, &idle, nullptr, &panels, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired);
+            check(app.is_valid(), "appreg: partial app valid");
+            check(app.start_session(100.0), "appreg: partial start runs");
+            check(panels.registered_count() == 2,
+                  "appreg: partial start registers two");
+            check(panels.registered(PanelId::kSettings),
+                  "appreg: partial settings registered");
+            check(panels.registered(PanelId::kFriends),
+                  "appreg: partial friends registered");
+            check(!panels.registered(PanelId::kChat),
+                  "appreg: partial chat unregistered");
+            check(!panels.registered(PanelId::kAvatarDetails),
+                  "appreg: partial details unregistered");
+            check(!p.settings.visible(),
+                  "appreg: partial settings hidden");
+            check(p.chat.visible(), "appreg: partial chat stays visible");
+        }
+
+        // No manager wired: the session starts as before
+        // and nothing registers — the panels stay as they
+        // were, since no manager hides them.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            FullPanels p;
+            VrAppPanels wired = make_wired(&p);
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired);
+            check(app.is_valid(), "appreg: no-manager app valid");
+            check(app.start_session(100.0),
+                  "appreg: no-manager start runs");
+            check(p.settings.visible(),
+                  "appreg: no-manager settings stays visible");
+            check(p.chat.visible(), "appreg: no-manager chat stays visible");
+            check(app.details() == &p.details,
+                  "appreg: no-manager details still fills the chain");
+        }
+
+        // A panel registered by hand before start is
+        // skipped, not double-registered: the start still
+        // lands all thirteen.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            FullPanels p;
+            PanelManager panels;
+            check(panels.register_panel(PanelId::kSettings, &p.settings),
+                  "appreg: hand settings registers");
+            VrAppPanels wired = make_wired(&p);
+            VrApp app(&session, &idle, nullptr, &panels, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired);
+            check(app.start_session(100.0),
+                  "appreg: hand-registered start runs");
+            check(panels.registered_count() == 13,
+                  "appreg: hand-registered start still thirteen");
+        }
+
+        // The trailing details argument wins over the
+        // struct when both name a details panel.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            FullPanels p;
+            AvatarDetailsPanel other(&p.roster, &p.rig);
+            VrAppPanels wired = make_wired(&p);
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, &other, wired);
+            check(app.details() == &other,
+                  "appreg: explicit details wins over the struct");
+            check(app.wired_panels().avatar_details == &p.details,
+                  "appreg: struct details kept for registration");
+        }
+
+        // An invalid app refuses the start and registers
+        // nothing.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            FullPanels p;
+            PanelManager panels;
+            VrAppPanels wired = make_wired(&p);
+            VrApp app(nullptr, &idle, nullptr, &panels, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired);
+            check(!app.is_valid(), "appreg: invalid app invalid");
+            check(!app.start_session(100.0),
+                  "appreg: invalid start refused");
+            check(panels.registered_count() == 0,
+                  "appreg: invalid start registers nothing");
+            check(p.settings.visible(),
+                  "appreg: invalid start leaves settings visible");
+        }
+
+        // An empty struct: the session starts and nothing
+        // registers.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            FullPanels p;
+            PanelManager panels;
+            VrApp app(&session, &idle, nullptr, &panels);
+            check(app.is_valid(), "appreg: empty-struct app valid");
+            check(app.start_session(100.0),
+                  "appreg: empty-struct start runs");
+            check(panels.registered_count() == 0,
+                  "appreg: empty-struct start registers nothing");
+            check(p.settings.visible(),
+                  "appreg: empty-struct settings stays visible");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

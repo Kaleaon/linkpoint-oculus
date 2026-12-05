@@ -74,6 +74,18 @@
 //     rig when it emitted the event — and the mute toggle
 //     on the details panel stays local only until the
 //     lp_* presence surface exists.
+//   * register_panels() at session start (M13.3) —
+//     start_session registers every wired panel from
+//     VrAppPanels with the panel manager (chat through
+//     the show/hide form, so opening it still marks the
+//     log read), so the one-open invariant holds from
+//     the first frame instead of depending on main.cpp
+//     remembering to register every panel before the
+//     first open. A panel already registered — by hand,
+//     or by an earlier session — is skipped, so a
+//     stop / start registers nothing twice. With no
+//     manager wired nothing registers and the session
+//     starts as before.
 // The subsystems are the app's, held as non-owning
 // pointers: the play-time session and the idle tracker are
 // required (a null either one makes an invalid app — every
@@ -85,6 +97,13 @@
 // means no panel to close, no status means no block, no
 // summary means no counts and no post-logout block, no
 // details panel means no friends-to-details chain).
+// The panels in VrAppPanels are optional the same way:
+// a null entry is never registered. When the details panel
+// is wired only through VrAppPanels (the trailing details
+// argument left null), it fills the open chain too — the
+// struct is the one place the caller lists the panels, and
+// the app does not make the caller name the details panel
+// twice to get both halves of M13.2 / M13.3.
 // A wired summary must be built on the play-time session's
 // own clock — the app's time line is that clock's — so a
 // summary on any other clock (or on no clock) makes an
@@ -126,13 +145,24 @@
 #include <vector>
 
 #include "linkpoint_oculus/xr_avatar_details.h"
+#include "linkpoint_oculus/xr_canned_phrases.h"
+#include "linkpoint_oculus/xr_chat_panel.h"
+#include "linkpoint_oculus/xr_chat_scope.h"
 #include "linkpoint_oculus/xr_friends_panel.h"
+#include "linkpoint_oculus/xr_gesture_picker.h"
+#include "linkpoint_oculus/xr_help_panel.h"
 #include "linkpoint_oculus/xr_idle.h"
 #include "linkpoint_oculus/xr_mirror_status.h"
+#include "linkpoint_oculus/xr_mute_panel.h"
+#include "linkpoint_oculus/xr_nametag_panel.h"
+#include "linkpoint_oculus/xr_onboarding.h"
 #include "linkpoint_oculus/xr_panel_manager.h"
 #include "linkpoint_oculus/xr_play_time_session.h"
+#include "linkpoint_oculus/xr_region_panel.h"
 #include "linkpoint_oculus/xr_session_resume.h"
 #include "linkpoint_oculus/xr_session_summary.h"
+#include "linkpoint_oculus/xr_settings_panel.h"
+#include "linkpoint_oculus/xr_teleport_panel.h"
 
 namespace lpoculus {
 
@@ -175,15 +205,43 @@ struct VrAppHooks {
     std::function<void()> request_diagnostics_flush;
 };
 
+// --- The panels the app registers -------------------------------------
+// VrAppPanels: the thirteen plain in-VR panels the app knows
+// (M13.3) — settings, teleport, chat, friends, help, mute,
+// gesture picker, canned phrases, region, name tags, chat scope,
+// avatar details, onboarding. Every pointer is optional (null
+// means that panel is not wired, and the app simply never
+// registers it); the caller keeps the panels alive for the
+// app's lifetime, the same as every other subsystem. LogoutFlow
+// and ObjectContextMenu stay outside by design — they open with
+// a mode / an object, which open(id) cannot express (see
+// xr_panel_manager.h) — so they are not in this struct.
+struct VrAppPanels {
+    SettingsPanel* settings = nullptr;
+    TeleportPanel* teleport = nullptr;
+    ChatPanel* chat = nullptr;
+    FriendsPanel* friends = nullptr;
+    HelpPanel* help = nullptr;
+    MutePanel* mute = nullptr;
+    GesturePickerPanel* gesture_picker = nullptr;
+    CannedPhrasesPanel* canned_phrases = nullptr;
+    RegionInfoPanel* region = nullptr;
+    NameTagPanel* name_tags = nullptr;
+    ChatScopeSelector* chat_scope = nullptr;
+    AvatarDetailsPanel* avatar_details = nullptr;
+    OnboardingFlow* onboarding = nullptr;
+};
+
 // --- The app ----------------------------------------------------------
 // Owns the in-world session lifecycle and the per-frame
 // heartbeat over the subsystems the caller hands it.
 // The play-time session and the idle tracker are
 // required; the resumer, the panel manager, the mirror
 // status, the session summary, and the avatar details
-// panel are optional (null means unwired). A wired
-// summary must be built on the play-time session's own
-// clock (see the file comment).
+// panel are optional (null means unwired). The panels in
+// VrAppPanels are optional the same way (see the file
+// comment). A wired summary must be built on the
+// play-time session's own clock (see the file comment).
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -192,7 +250,8 @@ public:
           MirrorStatus* status = nullptr,
           const VrAppHooks& hooks = VrAppHooks(),
           SessionSummary* summary = nullptr,
-          AvatarDetailsPanel* details = nullptr)
+          AvatarDetailsPanel* details = nullptr,
+          const VrAppPanels& wired = VrAppPanels())
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -200,7 +259,8 @@ public:
           status_(status),
           hooks_(hooks),
           summary_(summary),
-          details_(details),
+          details_(details != nullptr ? details : wired.avatar_details),
+          wired_panels_(wired),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -220,10 +280,19 @@ public:
 
     // Start the in-world session at now_s: notes activity
     // on the idle tracker (a fresh session starts active),
-    // then starts the play-time session. Refuses on an
+    // then starts the play-time session. Before either,
+    // registers every wired panel from VrAppPanels with
+    // the panel manager (M13.3 — the one-open invariant
+    // from the first frame; a panel already registered is
+    // skipped, so a stop / start registers nothing twice,
+    // and with no manager wired nothing registers). Refuses on an
     // invalid app, a bad / backwards clock, or a session
     // already running — the play-time session untouched,
-    // last_error set, no event. An idle reset refusal (only
+    // last_error set, no event. A registration refusal
+    // (unreachable for a real panel — the manager refuses
+    // only a double registration, which the skip already
+    // covers, or a null callback) also
+    // refuses before the play-time session starts. An idle reset refusal (only
     // reachable when something outside the app drove the
     // idle clock) also refuses, before the play-time
     // session starts. On success resets the session
@@ -386,6 +455,11 @@ public:
     SessionSummary* summary() const { return summary_; }
     AvatarDetailsPanel* details() const { return details_; }
 
+    // The panels this app registers at session start
+    // (M13.3) — the VrAppPanels the caller handed it, as
+    // given (null where unwired).
+    const VrAppPanels& wired_panels() const { return wired_panels_; }
+
     // The latest session time any mutating call has seen;
     // the backwards-clock floor for the next call (-1
     // before any call).
@@ -420,6 +494,24 @@ private:
     // so a refusal is unreachable in practice).
     void refresh_status_block(double now_s);
 
+    // Register every wired panel from VrAppPanels with
+    // the panel manager (M13.3), in PanelId order: the
+    // plain set_visible() / visible() panels through
+    // register_panel(), chat through
+    // register_panel_with_show_hide() so opening it
+    // still marks the log read. No-op (true) when no
+    // manager is wired. A panel that is not wired is
+    // skipped; a panel already registered — by hand, or
+    // by an earlier session — is skipped too, so a stop /
+    // start registers nothing twice. A registration
+    // refusal sets last_error from the manager and
+    // returns false (unreachable for a real panel: the
+    // manager refuses only an already-registered id,
+    // which the skip covers, or a null callback).
+    // Registration hides the panel, so nothing is open
+    // until the app opens it.
+    bool register_panels();
+
     PlayTimeSession* play_time_ = nullptr;
     IdleTracker* idle_ = nullptr;
     SessionResumer* resumer_ = nullptr;
@@ -428,6 +520,7 @@ private:
     VrAppHooks hooks_;
     SessionSummary* summary_ = nullptr;
     AvatarDetailsPanel* details_ = nullptr;
+    VrAppPanels wired_panels_;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;

@@ -32,6 +32,52 @@ void VrApp::forward_idle_events() {
     }
 }
 
+bool VrApp::register_panels() {
+    if (panels_ == nullptr) return true;
+    // Register one plain panel: skip it when it is not
+    // wired, skip it when it is already registered (a
+    // second session, or a caller that registered by
+    // hand), refuse anything else — the manager's only
+    // other refusals are a null callback, unreachable
+    // for a real panel.
+    auto reg = [this](PanelId id, auto* panel) -> bool {
+        if (panel == nullptr) return true;
+        if (panels_->registered(id)) return true;
+        if (!panels_->register_panel(id, panel)) {
+            last_error_ = panels_->last_error();
+            return false;
+        }
+        return true;
+    };
+    // Chat goes through the show/hide form, so opening
+    // it still marks the log read (see
+    // xr_panel_manager.h) — the plain form would
+    // silently skip the read-marking the panel promises.
+    auto reg_chat = [this]() -> bool {
+        if (wired_panels_.chat == nullptr) return true;
+        if (panels_->registered(PanelId::kChat)) return true;
+        if (!panels_->register_panel_with_show_hide(PanelId::kChat,
+                                                    wired_panels_.chat)) {
+            last_error_ = panels_->last_error();
+            return false;
+        }
+        return true;
+    };
+    return reg(PanelId::kSettings, wired_panels_.settings) &&
+           reg(PanelId::kTeleport, wired_panels_.teleport) &&
+           reg_chat() &&
+           reg(PanelId::kFriends, wired_panels_.friends) &&
+           reg(PanelId::kHelp, wired_panels_.help) &&
+           reg(PanelId::kMute, wired_panels_.mute) &&
+           reg(PanelId::kGesturePicker, wired_panels_.gesture_picker) &&
+           reg(PanelId::kCannedPhrases, wired_panels_.canned_phrases) &&
+           reg(PanelId::kRegion, wired_panels_.region) &&
+           reg(PanelId::kNameTag, wired_panels_.name_tags) &&
+           reg(PanelId::kChatScope, wired_panels_.chat_scope) &&
+           reg(PanelId::kAvatarDetails, wired_panels_.avatar_details) &&
+           reg(PanelId::kOnboarding, wired_panels_.onboarding);
+}
+
 bool VrApp::start_session(double now_s) {
     events_.clear();
     if (!valid_) {
@@ -43,6 +89,12 @@ bool VrApp::start_session(double now_s) {
         last_error_ = "VrApp: session already running";
         return false;
     }
+    // M13.3: register the wired panels first, so the
+    // one-open invariant holds from the first frame. A
+    // refusal here leaves the session untouched — the
+    // idle tracker and the play-time session have not
+    // been touched yet.
+    if (!register_panels()) return false;
     // Activity first: a fresh session starts active. The
     // reset is benign if the play-time start then refuses
     // (it only notes activity), and it must run before the

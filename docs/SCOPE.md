@@ -180,7 +180,21 @@ docs/M13-APP.md.
   local only until the `lp_*` presence surface
   exists. The Filament leg drawing the panels is
   Windows-gated.
-- [ ] M13.3 panel registration owned by the app.
+- [x] M13.3 panel registration owned by the app
+  (Dec 4, 2026): the app registers the thirteen plain
+  in-VR panels it knows with the panel manager at
+  session start — chat through the show/hide form, so
+  opening it still marks the log read — so the one-open
+  invariant holds from the first frame; a panel already
+  registered is skipped, so a stop / start registers
+  nothing twice; the details panel wired only through
+  the struct fills the open chain too —
+  `include/linkpoint_oculus/xr_app.h` +
+  `src/xr_app.cpp`, harness 7293 checks, 0 failures
+  (91 new) — see docs/M13-PANEL-REGISTRATION.md.
+  LogoutFlow and ObjectContextMenu stay outside by
+  design. The Win32 leg painting the panels is
+  Windows-gated.
 - [ ] M13.4 VrApp startup: onboarding gate before first session.
 - [ ] M13.5 per-frame chat-toast polling.
 - [ ] M13.6 keyboard openings owned by the app.

@@ -41,18 +41,21 @@ the grid waits on linkpoint-base.
   local only until the `lp_*` presence surface
   exists. The Filament leg drawing the panels is
   Windows-gated.
-- [ ] **M13.3 panel registration owned by the app**: the
-  app registers the panels it knows — settings,
-  teleport, chat (through the show/hide form, so
-  opening it still marks the log read), friends, help,
-  mute, gesture picker, canned phrases, region, name
+- [x] **M13.3 panel registration owned by the app**
+  (Dec 4, 2026): the app registers the panels it knows
+  — settings, teleport, chat (through the show/hide
+  form, so opening it still marks the log read), friends,
+  help, mute, gesture picker, canned phrases, region, name
   tags, chat scope, avatar details, onboarding — with
-  the panel manager at session start, so the
-  one-open invariant holds from the first frame
-  instead of depending on main.cpp remembering to
-  register every panel before the first open.
+  the panel manager at session start, so the one-open
+  invariant holds from the first frame instead of
+  depending on main.cpp remembering to register every
+  panel before the first open. A panel already registered
+  is skipped, so a stop / start registers nothing twice.
   LogoutFlow and ObjectContextMenu stay outside by
-  design (they open with a mode / an object).
+  design (they open with a mode / an object) — see
+  docs/M13-PANEL-REGISTRATION.md. The Win32 leg painting
+  the panels is Windows-gated.
 - [ ] **M13.4 VrApp startup: onboarding gate before first
   session**: the app owns `startup()` — it runs the
   M12.5 onboarding gate, and start_session refuses
