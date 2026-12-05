@@ -238,6 +238,7 @@
 #include "linkpoint_oculus/xr_gizmo.h"
 #include "linkpoint_oculus/xr_inventory.h"
 #include "linkpoint_oculus/xr_keyboard.h"
+#include "linkpoint_oculus/xr_keyboard_dispatch.h"
 #include "linkpoint_oculus/xr_search.h"
 #include "linkpoint_oculus/xr_social.h"
 #include "linkpoint_oculus/xr_ui.h"
@@ -20987,6 +20988,394 @@ int main(int argc, char** argv) {
                   "frameinput: unwired hand decides nothing");
             check(near3(rig.feet(), 0.0, 0.0, 0.0),
                   "frameinput: unwired hand never teleports blind");
+        }
+    }
+
+    // --- M12.3 keyboard submit dispatch --------------------------
+    // One submit target per keyboard opening: the app arms chat
+    // (the Type row) or search (the Search row) and the submitted
+    // text goes to exactly one destination — the log as a local
+    // echo, or the filter as a query — never both, never
+    // neither. A refusal leaves the target armed so the app can
+    // retry with the same text.
+    {
+        // A log with three messages for the filter to match on.
+        auto post = [](ChatLog& log, const std::string& agent,
+                       const std::string& name, const std::string& text,
+                       double t) {
+            ChatMessage message;
+            message.agent_id = agent;
+            message.display_name = name;
+            message.text = text;
+            return log.post(message, t);
+        };
+
+        // Construction: valid with at least one destination,
+        // invalid with neither; every call refuses on an
+        // invalid dispatch.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            KeyboardDispatch both(&log, &filter);
+            check(both.is_valid(), "kbdispatch: log+filter valid");
+            check(both.target() == KeyboardSubmitTarget::kNone,
+                  "kbdispatch: starts with no target");
+            check(!both.is_open(), "kbdispatch: starts closed");
+            check(both.log() == &log, "kbdispatch: log kept");
+            check(both.filter() == &filter, "kbdispatch: filter kept");
+            KeyboardDispatch chat_only(&log);
+            check(chat_only.is_valid(), "kbdispatch: log-only valid");
+            check(chat_only.filter() == nullptr,
+                  "kbdispatch: log-only has no filter");
+            KeyboardDispatch search_only(nullptr, &filter);
+            check(search_only.is_valid(),
+                  "kbdispatch: filter-only valid");
+            check(search_only.log() == nullptr,
+                  "kbdispatch: filter-only has no log");
+            KeyboardDispatch neither(nullptr, nullptr);
+            check(!neither.is_valid(), "kbdispatch: no destination invalid");
+            check(!neither.open_for_chat(),
+                  "kbdispatch: invalid open_for_chat refuses");
+            check(!neither.open_for_search(),
+                  "kbdispatch: invalid open_for_search refuses");
+            check(!neither.submit_text("hi", "a", "Me", 100.0),
+                  "kbdispatch: invalid submit refuses");
+            check(!neither.close(), "kbdispatch: invalid close refuses");
+            check(neither.events().empty(),
+                  "kbdispatch: invalid calls emit nothing");
+            check(!neither.last_error().empty(),
+                  "kbdispatch: invalid calls set an error");
+        }
+
+        // Opening: one target at a time, the second open
+        // refused, close disarms (and is a no-op success
+        // with nothing open).
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            KeyboardDispatch dispatch(&log, &filter);
+            check(dispatch.open_for_chat(),
+                  "kbdispatch: open_for_chat runs");
+            check(dispatch.target() == KeyboardSubmitTarget::kChat,
+                  "kbdispatch: chat target armed");
+            check(dispatch.is_open(), "kbdispatch: open while armed");
+            check(dispatch.events().size() == 1 &&
+                      dispatch.events()[0].kind ==
+                          KeyboardDispatchEventKind::kTargetOpened &&
+                      dispatch.events()[0].text == "chat",
+                  "kbdispatch: open_for_chat event is chat");
+            check(!dispatch.open_for_search(),
+                  "kbdispatch: second open refuses");
+            check(dispatch.target() == KeyboardSubmitTarget::kChat,
+                  "kbdispatch: refused open keeps the target");
+            check(!dispatch.open_for_chat(),
+                  "kbdispatch: re-open for chat refuses");
+            check(dispatch.events().empty(),
+                  "kbdispatch: refused open emits nothing");
+            check(dispatch.close(), "kbdispatch: close runs");
+            check(dispatch.target() == KeyboardSubmitTarget::kNone,
+                  "kbdispatch: close disarms");
+            check(!dispatch.is_open(), "kbdispatch: closed after close");
+            check(dispatch.events().size() == 1 &&
+                      dispatch.events()[0].kind ==
+                          KeyboardDispatchEventKind::kTargetClosed,
+                  "kbdispatch: close event is target_closed");
+            check(dispatch.close(),
+                  "kbdispatch: close with nothing open succeeds");
+            check(dispatch.events().empty(),
+                  "kbdispatch: no-op close emits nothing");
+            check(dispatch.open_for_search(),
+                  "kbdispatch: open_for_search runs");
+            check(dispatch.events().size() == 1 &&
+                      dispatch.events()[0].text == "search",
+                  "kbdispatch: open_for_search event is search");
+            check(dispatch.close(), "kbdispatch: close after search runs");
+        }
+
+        // Opening without the destination: search needs a
+        // filter (and a valid one), chat needs a log.
+        {
+            ChatLog log;
+            KeyboardDispatch chat_only(&log);
+            check(!chat_only.open_for_search(),
+                  "kbdispatch: search without a filter refuses");
+            check(chat_only.open_for_chat(),
+                  "kbdispatch: chat without a filter runs");
+            ChatLogFilter bad_filter(nullptr);
+            check(!bad_filter.is_valid(),
+                  "kbdispatch: null-log filter invalid");
+            KeyboardDispatch bad(&log, &bad_filter);
+            check(bad.is_valid(),
+                  "kbdispatch: log + invalid filter still valid");
+            check(!bad.open_for_search(),
+                  "kbdispatch: search with an invalid filter refuses");
+            check(bad.open_for_chat(),
+                  "kbdispatch: chat with an invalid filter runs");
+            KeyboardDispatch search_only(nullptr, &bad_filter);
+            check(!search_only.open_for_chat(),
+                  "kbdispatch: chat without a log refuses");
+            check(!search_only.open_for_search(),
+                  "kbdispatch: search with an invalid filter refuses");
+        }
+
+        // Chat submit end to end through the real keyboard:
+        // type "hi", press enter, the keyboard emits
+        // kSubmitted and clears, the dispatch posts the event
+        // text to the log and never touches the filter.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            VrKeyboard keyboard;
+            KeyboardDispatch dispatch(&log, &filter);
+            check(dispatch.open_for_chat(),
+                  "kbdispatch: chat open for the keyboard path");
+            check(keyboard.press_key(2, 5),
+                  "kbdispatch: keyboard types h");
+            check(keyboard.press_key(1, 7),
+                  "kbdispatch: keyboard types i");
+            check(keyboard.press_key(4, 1),
+                  "kbdispatch: keyboard enter submits");
+            check(keyboard.events().size() == 1 &&
+                      keyboard.events()[0].kind ==
+                          KeyboardEventKind::kSubmitted &&
+                      keyboard.events()[0].text == "hi",
+                  "kbdispatch: keyboard submit event carries hi");
+            check(keyboard.empty(),
+                  "kbdispatch: keyboard draft cleared by enter");
+            check(dispatch.submit_text("hi", "agent-1", "Me", 100.0),
+                  "kbdispatch: chat submit runs");
+            check(dispatch.events().size() == 1 &&
+                      dispatch.events()[0].kind ==
+                          KeyboardDispatchEventKind::kSubmittedToChat &&
+                      dispatch.events()[0].text == "hi",
+                  "kbdispatch: chat submit event carries hi");
+            check(dispatch.target() == KeyboardSubmitTarget::kNone,
+                  "kbdispatch: chat submit disarms");
+            check(log.count() == 1, "kbdispatch: log gains one message");
+            check(log.messages()[0].text == "hi" &&
+                      log.messages()[0].from_self &&
+                      log.messages()[0].agent_id == "agent-1" &&
+                      log.messages()[0].display_name == "Me" &&
+                      near(log.messages()[0].posted_s, 100.0),
+                  "kbdispatch: log message is the local echo");
+            check(filter.query().empty(),
+                  "kbdispatch: chat submit never touches the filter");
+        }
+
+        // Search submit end to end: the query lands on the
+        // filter, the rows filter, and the log gains nothing.
+        {
+            ChatLog log;
+            check(post(log, "a", "Alice", "hello bob", 100.0),
+                  "kbdispatch: search log posts alice");
+            check(post(log, "c", "Carol", "goodbye", 101.0),
+                  "kbdispatch: search log posts carol");
+            check(post(log, "d", "Dave", "bob is here", 102.0),
+                  "kbdispatch: search log posts dave");
+            ChatLogFilter filter(&log);
+            KeyboardDispatch dispatch(&log, &filter);
+            check(dispatch.open_for_search(),
+                  "kbdispatch: search open for the filter path");
+            check(dispatch.submit_text("bob", "agent-1", "Me", 103.0),
+                  "kbdispatch: search submit runs");
+            check(dispatch.events().size() == 1 &&
+                      dispatch.events()[0].kind ==
+                          KeyboardDispatchEventKind::kSubmittedToSearch &&
+                      dispatch.events()[0].text == "bob",
+                  "kbdispatch: search submit event carries bob");
+            check(dispatch.target() == KeyboardSubmitTarget::kNone,
+                  "kbdispatch: search submit disarms");
+            check(filter.query() == "bob",
+                  "kbdispatch: filter query is bob");
+            check(filter.match_count() == 2,
+                  "kbdispatch: filter matches the two bob lines");
+            check(filter.filtered().size() == 2 &&
+                      filter.filtered()[0].display_name == "Dave",
+                  "kbdispatch: newest bob match first");
+            check(log.count() == 3,
+                  "kbdispatch: search submit never posts to the log");
+            // A message that arrives after the query still
+            // matches live, like the panel re-reads.
+            check(post(log, "e", "Eve", "bob again", 104.0),
+                  "kbdispatch: late bob message posts");
+            check(filter.match_count() == 3,
+                  "kbdispatch: late match joins the filter live");
+            // A second search replaces the query.
+            check(dispatch.open_for_search(),
+                  "kbdispatch: second search opening runs");
+            check(dispatch.submit_text("carol", "agent-1", "Me", 105.0),
+                  "kbdispatch: second search submit runs");
+            check(filter.query() == "carol",
+                  "kbdispatch: second query replaces the first");
+            check(filter.match_count() == 1,
+                  "kbdispatch: replaced query matches one line");
+            // And the same dispatch then serves a chat draft.
+            check(dispatch.open_for_chat(),
+                  "kbdispatch: chat opening after search runs");
+            check(dispatch.submit_text("hi carol", "agent-1", "Me", 106.0),
+                  "kbdispatch: chat submit after search runs");
+            check(log.count() == 5,
+                  "kbdispatch: chat after search posts once");
+            check(filter.query() == "carol",
+                  "kbdispatch: chat submit keeps the live query");
+        }
+
+        // Never neither: a submit with no target armed is
+        // refused and both destinations stay untouched.
+        {
+            ChatLog log;
+            check(post(log, "a", "Alice", "hello bob", 100.0),
+                  "kbdispatch: neither log posts");
+            ChatLogFilter filter(&log);
+            check(filter.set_query("bob"),
+                  "kbdispatch: neither filter sets a query");
+            KeyboardDispatch dispatch(&log, &filter);
+            check(!dispatch.submit_text("hi", "agent-1", "Me", 101.0),
+                  "kbdispatch: submit with no target refuses");
+            check(log.count() == 1,
+                  "kbdispatch: targetless submit posts nothing");
+            check(filter.query() == "bob",
+                  "kbdispatch: targetless submit filters nothing");
+            check(dispatch.events().empty(),
+                  "kbdispatch: targetless submit emits nothing");
+        }
+
+        // Refusals leave the target armed, so the app can
+        // retry with the same text: a backwards log clock on
+        // chat, an over-cap query on search, an empty text
+        // on both, a bad agent id on chat.
+        {
+            ChatLog log;
+            check(post(log, "a", "Alice", "seed", 200.0),
+                  "kbdispatch: retry log seeds the clock");
+            ChatLogFilter filter(&log);
+            KeyboardDispatch dispatch(&log, &filter);
+            check(dispatch.open_for_chat(),
+                  "kbdispatch: retry chat opens");
+            check(!dispatch.submit_text("retry", "agent-1", "Me", 100.0),
+                  "kbdispatch: backwards-clock chat refuses");
+            check(dispatch.target() == KeyboardSubmitTarget::kChat,
+                  "kbdispatch: refused chat keeps the target");
+            check(log.count() == 1,
+                  "kbdispatch: refused chat posts nothing");
+            check(dispatch.submit_text("retry", "agent-1", "Me", 201.0),
+                  "kbdispatch: retried chat runs");
+            check(log.count() == 2 &&
+                      log.messages()[1].text == "retry",
+                  "kbdispatch: retried chat posts once");
+            check(dispatch.open_for_search(),
+                  "kbdispatch: retry search opens");
+            const std::string over_cap(129, 'x');
+            check(!dispatch.submit_text(over_cap, "agent-1", "Me", 202.0),
+                  "kbdispatch: over-cap search refuses");
+            check(dispatch.target() == KeyboardSubmitTarget::kSearch,
+                  "kbdispatch: refused search keeps the target");
+            check(filter.query().empty(),
+                  "kbdispatch: refused search keeps the old query");
+            check(dispatch.submit_text("seed", "agent-1", "Me", 202.0),
+                  "kbdispatch: retried search runs");
+            check(filter.query() == "seed",
+                  "kbdispatch: retried search sets the query");
+            check(dispatch.open_for_chat(),
+                  "kbdispatch: empty-text chat opens");
+            check(!dispatch.submit_text("", "agent-1", "Me", 203.0),
+                  "kbdispatch: empty chat text refuses");
+            check(dispatch.target() == KeyboardSubmitTarget::kChat,
+                  "kbdispatch: empty chat keeps the target");
+            check(dispatch.close(), "kbdispatch: empty-chat close runs");
+            check(dispatch.open_for_search(),
+                  "kbdispatch: empty-text search opens");
+            check(!dispatch.submit_text("", "agent-1", "Me", 203.0),
+                  "kbdispatch: empty search text refuses");
+            check(dispatch.target() == KeyboardSubmitTarget::kSearch,
+                  "kbdispatch: empty search keeps the target");
+            check(dispatch.close(), "kbdispatch: empty-search close runs");
+            check(dispatch.open_for_chat(),
+                  "kbdispatch: bad-agent chat opens");
+            check(!dispatch.submit_text("hi", "", "Me", 204.0),
+                  "kbdispatch: empty agent id refuses");
+            check(dispatch.target() == KeyboardSubmitTarget::kChat,
+                  "kbdispatch: bad agent keeps the target");
+            check(log.count() == 2,
+                  "kbdispatch: bad-agent chat posts nothing");
+            check(dispatch.submit_text("hi", "agent-1", "Me", 204.0),
+                  "kbdispatch: good-agent chat runs");
+            check(log.count() == 3,
+                  "kbdispatch: good-agent chat posts once");
+        }
+
+        // One submit per opening: after a successful submit
+        // the target is gone until a fresh open.
+        {
+            ChatLog log;
+            ChatLogFilter filter(&log);
+            KeyboardDispatch dispatch(&log, &filter);
+            check(dispatch.open_for_chat(),
+                  "kbdispatch: one-submit chat opens");
+            check(dispatch.submit_text("first", "a", "Me", 100.0),
+                  "kbdispatch: one-submit chat runs");
+            check(!dispatch.submit_text("second", "a", "Me", 101.0),
+                  "kbdispatch: second submit without reopening refuses");
+            check(log.count() == 1,
+                  "kbdispatch: second submit posts nothing");
+            check(dispatch.open_for_chat(),
+                  "kbdispatch: fresh opening after a submit runs");
+            check(dispatch.submit_text("second", "a", "Me", 101.0),
+                  "kbdispatch: submit on the fresh opening runs");
+            check(log.count() == 2,
+                  "kbdispatch: fresh opening posts once");
+        }
+
+        // close() disarms without routing: nothing posted,
+        // nothing filtered, and a later submit is refused
+        // until a fresh opening.
+        {
+            ChatLog log;
+            check(post(log, "a", "Alice", "hello", 100.0),
+                  "kbdispatch: close log posts");
+            ChatLogFilter filter(&log);
+            KeyboardDispatch dispatch(&log, &filter);
+            check(dispatch.open_for_search(),
+                  "kbdispatch: close search opens");
+            check(dispatch.close(), "kbdispatch: close disarms search");
+            check(filter.query().empty(),
+                  "kbdispatch: close filters nothing");
+            check(!dispatch.submit_text("hello", "a", "Me", 101.0),
+                  "kbdispatch: submit after close refuses");
+            check(dispatch.open_for_chat(),
+                  "kbdispatch: close chat opens");
+            check(dispatch.close(), "kbdispatch: close disarms chat");
+            check(log.count() == 1,
+                  "kbdispatch: close posts nothing");
+        }
+
+        // Names.
+        {
+            check(std::string(KeyboardDispatch::target_name(
+                      KeyboardSubmitTarget::kNone)) == "none",
+                  "kbdispatch: target name none");
+            check(std::string(KeyboardDispatch::target_name(
+                      KeyboardSubmitTarget::kChat)) == "chat",
+                  "kbdispatch: target name chat");
+            check(std::string(KeyboardDispatch::target_name(
+                      KeyboardSubmitTarget::kSearch)) == "search",
+                  "kbdispatch: target name search");
+            check(std::string(KeyboardDispatch::event_name(
+                      KeyboardDispatchEventKind::kTargetOpened)) ==
+                      "target_opened",
+                  "kbdispatch: event name target_opened");
+            check(std::string(KeyboardDispatch::event_name(
+                      KeyboardDispatchEventKind::kSubmittedToChat)) ==
+                      "submitted_to_chat",
+                  "kbdispatch: event name submitted_to_chat");
+            check(std::string(KeyboardDispatch::event_name(
+                      KeyboardDispatchEventKind::kSubmittedToSearch)) ==
+                      "submitted_to_search",
+                  "kbdispatch: event name submitted_to_search");
+            check(std::string(KeyboardDispatch::event_name(
+                      KeyboardDispatchEventKind::kTargetClosed)) ==
+                      "target_closed",
+                  "kbdispatch: event name target_closed");
         }
     }
 

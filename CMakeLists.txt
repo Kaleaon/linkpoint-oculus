@@ -46,6 +46,7 @@ add_library(lpoculus_core STATIC
     src/xr_appearance.cpp
     src/xr_app.cpp
     src/xr_frame_input.cpp
+    src/xr_keyboard_dispatch.cpp
     src/xr_media.cpp
     src/xr_comfort.cpp
     src/xr_frame_timing.cpp

@@ -44,16 +44,15 @@ on linkpoint-base.
   frame — see docs/M12-INPUT-ROUTING.md. Pure shell
   routing on state the seams already produce; the
   Filament leg feeding the real aim ray is Windows-gated.
-- [ ] **M12.3 keyboard submit dispatch**: the app knows
-  whether the M6 keyboard is answering a chat draft (the
-  M9.1 Type row) or a search query (the M11.4 Search row)
-  — M11.4 said "the app always knows which one the
-  wearer was answering", and this is the object that
-  knows: one submit target per keyboard opening, the
-  submitted text dispatched to the chat log or the chat
-  filter, never both, never neither. Pure shell
-  dispatch; sending chat waits on the `lp_*` chat
-  surface.
+- [x] **M12.3 keyboard submit dispatch** (Dec 4, 2026):
+  `KeyboardDispatch` — the app knows whether the M6
+  keyboard is answering a chat draft (the M9.1 Type row)
+  or a search query (the M11.4 Search row): one submit
+  target per keyboard opening, the submitted text
+  dispatched to the chat log or the chat filter, never
+  both, never neither — see docs/M12-KEYBOARD-DISPATCH.md.
+  Pure shell dispatch; sending chat waits on the `lp_*`
+  chat surface.
 - [ ] **M12.4 new chat message → toast**: an incoming chat
   message (not the wearer's own echo) posts an M8.1
   toast so the wearer sees it without a panel open —
