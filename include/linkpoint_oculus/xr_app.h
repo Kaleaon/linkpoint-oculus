@@ -1,0 +1,218 @@
+// xr_app.h — M12 the app that owns the wiring.
+//
+// The M12.1 logic half: the VrApp object. main.cpp builds the
+// subsystems ad hoc and never joins them — the bridge, the login
+// controller, the resumer, the frame loop, the rig, the panels,
+// the panel manager, the mirror status — and M7 / M11 wired
+// pairs of pieces together, but nothing owned the session
+// lifecycle or the per-frame heartbeat. VrApp is that owner:
+//   * start_session(now) / stop_session(now) — the in-world
+//     session lifecycle, in one place, in the M7.4 teardown
+//     order: close the open panel, stop the play-time
+//     session (which writes the finished session back to
+//     the store), stop the resumer (which zeroes the stored
+//     password). Starting notes activity on the idle
+//     tracker, so a fresh session starts active.
+//   * tick(now, had_input) — the per-frame heartbeat the
+//     frame loop calls: input notes activity on the idle
+//     tracker (a quiet frame advances it instead), the
+//     resumer's retry schedule advances, and the idle
+//     tracker's away / returned transitions are forwarded
+//     as the app's own events, so the frame loop reads one
+//     list to learn what this frame did.
+//   * status_block(now) — the mirror window's block, read
+//     live from the wired MirrorStatus (M7.3 + the M11.6
+//     voice line); "" when no status is wired.
+// The subsystems are the app's, held as non-owning
+// pointers: the play-time session and the idle tracker are
+// required (a null either one makes an invalid app — every
+// mutating call refuses), the resumer, the panel manager,
+// and the mirror status are optional (each unwired part is
+// simply skipped: no resumer means no retries and no
+// password to zero, no panel manager means no panel to
+// close, no status means no block). The app never owns a
+// subsystem and never outlives them — the caller keeps
+// them alive for the app's lifetime.
+// The clock is the codebase's double now_s (monotonic
+// caller clock, seconds): every mutating call refuses a
+// non-finite or negative time, a time earlier than the
+// latest time already seen, a start while a session is
+// already running, a stop / tick with no session running —
+// each leaves the state untouched and sets last_error,
+// except the stop_session note below. A refused call
+// emits no events; a successful call clears events()
+// first and then pushes that call's events, so events()
+// always reads as "what this call did".
+// stop_session's one partial case: the panel is closed
+// before the play-time session stops, and a play-time
+// refusal after a good clock is only reachable when
+// something outside the app drove the play-time clock
+// past now_s — the app's own calls can never do that.
+// In that case stop_session returns false with
+// last_error set, the panel stays closed (a closed panel
+// is reopened by the app, not rolled back), the resumer
+// is NOT stopped, and the session is still running per
+// the play-time clock — the caller retries with a later
+// time. In practice the branch is defensive.
+// Nothing here calls OpenXR, nothing renders, and nothing
+// talks to the grid except through the subsystems it
+// drives (the resumer's login replay). All of it is
+// UNVERIFIED-ON-WINDOWS / UNVERIFIED-ON-HEADSET until a
+// Windows + Rift run proves it against a real headset,
+// and UNVERIFIED-AGAINST-REAL-DLL until proven against
+// live grid data.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "linkpoint_oculus/xr_idle.h"
+#include "linkpoint_oculus/xr_mirror_status.h"
+#include "linkpoint_oculus/xr_panel_manager.h"
+#include "linkpoint_oculus/xr_play_time_session.h"
+#include "linkpoint_oculus/xr_session_resume.h"
+
+namespace lpoculus {
+
+// --- App events -------------------------------------------------------
+// One event per transition this call made, in order.
+// kSessionStarted / kSessionStopped carry idle_s 0.
+// kWentAway carries the idle seconds at the transition;
+// kReturned carries the idle seconds the return ended
+// (the idle tracker's own numbers, forwarded).
+enum class VrAppEventKind : int {
+    kSessionStarted = 0,
+    kSessionStopped = 1,
+    kWentAway = 2,
+    kReturned = 3,
+};
+
+struct VrAppEvent {
+    VrAppEventKind kind = VrAppEventKind::kSessionStarted;
+    double idle_s = 0.0;
+};
+
+// --- The app ----------------------------------------------------------
+// Owns the in-world session lifecycle and the per-frame
+// heartbeat over the subsystems the caller hands it.
+// The play-time session and the idle tracker are
+// required; the resumer, the panel manager, and the
+// mirror status are optional (null means unwired).
+class VrApp {
+public:
+    VrApp(PlayTimeSession* play_time, IdleTracker* idle,
+          SessionResumer* resumer = nullptr,
+          PanelManager* panels = nullptr,
+          MirrorStatus* status = nullptr)
+        : play_time_(play_time),
+          idle_(idle),
+          resumer_(resumer),
+          panels_(panels),
+          status_(status),
+          valid_(play_time != nullptr && idle != nullptr) {}
+
+    // True when the app was built on a live play-time
+    // session and idle tracker. False apps refuse every
+    // mutating call.
+    bool is_valid() const { return valid_; }
+
+    // True while an in-world session is running (the
+    // play-time session's own flag). False on an invalid
+    // app.
+    bool is_running() const {
+        return valid_ ? play_time_->is_running() : false;
+    }
+
+    // Start the in-world session at now_s: notes activity
+    // on the idle tracker (a fresh session starts active),
+    // then starts the play-time session. Refuses on an
+    // invalid app, a bad / backwards clock, or a session
+    // already running — the play-time session untouched,
+    // last_error set, no event. An idle reset refusal (only
+    // reachable when something outside the app drove the
+    // idle clock) also refuses, before the play-time
+    // session starts. On success emits one
+    // kSessionStarted.
+    bool start_session(double now_s);
+
+    // Stop the running session at now_s, in the M7.4
+    // teardown order: close the open panel (when a panel
+    // manager is wired and a panel is open), stop the
+    // play-time session (which writes the finished
+    // session back to the store), stop the resumer (which
+    // zeroes the stored password). Refuses on an invalid
+    // app, a bad / backwards clock, or no session running
+    // — the subsystems untouched, last_error set, no
+    // event. See the header comment for the one partial
+    // case (a play-time refusal after the panel closed).
+    // On success emits one kSessionStopped.
+    bool stop_session(double now_s);
+
+    // The per-frame heartbeat at now_s: when had_input is
+    // true the frame had controller input and activity is
+    // noted on the idle tracker; when false the tracker
+    // advances instead. The resumer's retry schedule
+    // advances when one is wired. Refuses on an invalid
+    // app, a bad / backwards clock, or no session running
+    // — the subsystems untouched, last_error set, no
+    // event. A resumer tick refusal (its own clock) is
+    // ignored — the retry schedule is the resumer's
+    // business and never fails a frame. On success
+    // forwards the idle tracker's away / returned
+    // transitions as the app's own kWentAway / kReturned
+    // events (a quiet frame emits nothing).
+    bool tick(double now_s, bool had_input);
+
+    // The mirror window's status block at now_s, read live
+    // from the wired MirrorStatus — the six lines in
+    // order, joined with '\n'. "" when no status is wired
+    // or the block refuses the clock (last_error set from
+    // the status's own error). A read-only call: it never
+    // moves the app's clock floor.
+    std::string status_block(double now_s) const;
+
+    // The subsystems this app drives (non-owning; null
+    // where unwired).
+    PlayTimeSession* play_time() const { return play_time_; }
+    IdleTracker* idle() const { return idle_; }
+    SessionResumer* resumer() const { return resumer_; }
+    PanelManager* panels() const { return panels_; }
+    MirrorStatus* status() const { return status_; }
+
+    // The latest session time any mutating call has seen;
+    // the backwards-clock floor for the next call (-1
+    // before any call).
+    double last_seen_s() const { return last_now_s_; }
+
+    // This call's events, in order — what start_session /
+    // stop_session / tick did. A refused call leaves this
+    // empty.
+    const std::vector<VrAppEvent>& events() const { return events_; }
+    const std::string& last_error() const { return last_error_; }
+
+    static const char* event_name(VrAppEventKind kind);
+
+private:
+    // Validates now_s against the session clock: finite,
+    // >= 0, and not earlier than the last time seen.
+    // Sets last_error and returns false on refusal.
+    bool valid_now(double now_s) const;
+
+    // Forward the idle tracker's events from the last
+    // call (note_activity / update) into events_, mapping
+    // kWentAway / kReturned. No-op when the tracker
+    // emitted nothing.
+    void forward_idle_events();
+
+    PlayTimeSession* play_time_ = nullptr;
+    IdleTracker* idle_ = nullptr;
+    SessionResumer* resumer_ = nullptr;
+    PanelManager* panels_ = nullptr;
+    MirrorStatus* status_ = nullptr;
+    bool valid_ = false;
+    double last_now_s_ = -1.0;
+    std::vector<VrAppEvent> events_;
+    mutable std::string last_error_;
+};
+
+}  // namespace lpoculus

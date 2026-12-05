@@ -44,6 +44,7 @@ add_library(lpoculus_core STATIC
     src/xr_inventory.cpp
     src/xr_search.cpp
     src/xr_appearance.cpp
+    src/xr_app.cpp
     src/xr_media.cpp
     src/xr_comfort.cpp
     src/xr_frame_timing.cpp
@@ -372,7 +373,15 @@ endif()
 # count from the roster, all from data the shell already
 # holds — no OpenXR calls, no rendering, no grid traffic;
 # the voice levels themselves wait on the lp_* voice surface
-# in linkpoint-base).
+# in linkpoint-base), and the M12 VrApp session lifecycle
+# + per-frame tick (the app object owning the play-time
+# session + idle tracker, with the resumer / panel manager
+# / mirror status optional — start / stop in the M7.4
+# teardown order, tick as the per-frame heartbeat with
+# away / returned forwarded as the app's events, the mirror
+# block read live — no OpenXR calls, no rendering, no grid
+# traffic; the Win32 leg calling tick() once per frame is
+# Windows-gated).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

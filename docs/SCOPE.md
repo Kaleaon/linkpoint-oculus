@@ -110,6 +110,18 @@ M10 is complete. M11 is the queue of follow-ups the earlier queues explicitly de
 - [x] M11.6 mirror status voice line (Dec 4, 2026): the M7.3 block gains a sixth line — mic state (M10.2) + chat scope (M9.6) + speaking count from the M4 roster (`SocialRoster::speaking_count()`, `MirrorStatus::voice_line()`, three new optional trailing pointers on `MirrorStatus`) — harness 6116 checks, 0 failures (52 new) — see docs/M11-VOICE-LINE.md. Pure shell presentation; the Win32 leg painting the block is Windows-gated.
 - [x] M11.7 teleport panel history rows (Dec 4, 2026): Back / Forward rows on the M7.5 panel from the M8.4 history — Home / landmark teleports record their departure, Back / Forward step it with their own event kinds (`kWentBack` / `kWentForward`), never recorded — `include/linkpoint_oculus/xr_teleport_panel.h` + `src/xr_teleport_panel.cpp`, harness 6245 checks, 0 failures (129 new) — see docs/M11-TELEPORT-HISTORY.md. Pure shell wiring between the panel and the history; the move stays local only until the core agent-update path exists. The Filament leg drawing the panel is Windows-gated. **The M11 queue is now complete.**
 
+## In scope for M12 (the app that owns the wiring)
+
+M11 is complete. M12 is the queue that finishes the wiring job: the VrApp object that owns the session lifecycle and the per-frame heartbeat, so main.cpp and the Win32 leg stop driving five subsystems in the right order by hand and the app itself knows what each frame did. Full queue in docs/M12-APP.md.
+
+- [x] M12.1 VrApp session lifecycle + per-frame tick (Dec 4, 2026): `VrApp` (the play-time session + idle tracker required, the resumer / panel manager / mirror status optional — `start_session()` / `stop_session()` in the M7.4 teardown order, `tick()` as the per-frame heartbeat with away / returned forwarded as the app's events, `status_block()` reading the mirror block live) — `include/linkpoint_oculus/xr_app.h` + `src/xr_app.cpp`, harness 6354 checks, 0 failures (109 new) — see docs/M12-APP-LIFECYCLE.md. Pure shell lifecycle on subsystems that already exist. The Win32 leg calling tick() once per frame and the frame-loop leg are Windows-gated.
+- [ ] M12.2 per-frame input routing (M3 input + M11.1 router + M3 UI + M3 rig in one tick).
+- [ ] M12.3 keyboard submit dispatch (chat draft vs search query — M11.4's "the app always knows").
+- [ ] M12.4 new chat message → toast.
+- [ ] M12.5 onboarding gate at startup.
+- [ ] M12.6 diagnostics flush at logout.
+- [ ] M12.7 mirror status live assembly per frame.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

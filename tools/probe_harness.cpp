@@ -188,6 +188,7 @@
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/tos_acceptance.h"
 #include "linkpoint_oculus/xr_appearance.h"
+#include "linkpoint_oculus/xr_app.h"
 #include "linkpoint_oculus/xr_boundary.h"
 #include "linkpoint_oculus/xr_comfort.h"
 #include "linkpoint_oculus/xr_settings.h"
@@ -19828,6 +19829,360 @@ int main(int argc, char** argv) {
             check(manager.current() == PanelId::kNone,
                   "panelmgr: none open after slot close");
         }
+    }
+
+    // --- M12.1 VrApp session lifecycle + per-frame tick ---------
+    // The app object: the play-time session + idle tracker
+    // required, the resumer / panel manager / mirror status
+    // optional; start / stop in the M7.4 teardown order,
+    // tick as the per-frame heartbeat, the mirror block
+    // read live.
+    {
+        const std::filesystem::path app_tmp =
+            unique_harness_dir("lpoculus_app_harness");
+        std::filesystem::remove_all(app_tmp);
+        std::filesystem::create_directories(app_tmp);
+        const std::string app_file =
+            (app_tmp / "play_time.txt").string();
+
+        // Names.
+        check(std::string(VrApp::event_name(
+                  VrAppEventKind::kSessionStarted)) == "session-started",
+              "app: event name session-started");
+        check(std::string(VrApp::event_name(
+                  VrAppEventKind::kSessionStopped)) == "session-stopped",
+              "app: event name session-stopped");
+        check(std::string(VrApp::event_name(
+                  VrAppEventKind::kWentAway)) == "went-away",
+              "app: event name went-away");
+        check(std::string(VrApp::event_name(
+                  VrAppEventKind::kReturned)) == "returned",
+              "app: event name returned");
+        check(std::string(VrApp::event_name(
+                  static_cast<VrAppEventKind>(99))) == "unknown",
+              "app: unknown event name");
+
+        // An invalid app (null play-time or null idle)
+        // refuses every mutating call and reads what is
+        // known for sure.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp no_play(nullptr, &idle);
+            check(!no_play.is_valid(), "app: null play-time invalid");
+            check(!no_play.start_session(100.0),
+                  "app: invalid start refused");
+            check(!no_play.stop_session(200.0),
+                  "app: invalid stop refused");
+            check(!no_play.tick(100.0, true),
+                  "app: invalid tick refused");
+            check(!no_play.last_error().empty(),
+                  "app: invalid calls set an error");
+            check(!no_play.is_running(), "app: invalid not running");
+            check(no_play.status_block(100.0).empty(),
+                  "app: invalid status block empty");
+            check(no_play.play_time() == nullptr,
+                  "app: invalid play-time accessor null");
+            check(no_play.idle() == &idle,
+                  "app: invalid idle accessor kept");
+            VrApp no_idle(&session, nullptr);
+            check(!no_idle.is_valid(), "app: null idle invalid");
+            check(!no_idle.start_session(100.0),
+                  "app: null-idle start refused");
+            check(no_idle.play_time() == &session,
+                  "app: null-idle play-time accessor kept");
+            check(no_idle.idle() == nullptr,
+                  "app: null-idle idle accessor null");
+        }
+
+        // An app on an invalid play-time session (null
+        // store) propagates the session's refusal: the
+        // idle reset runs first and is benign, the start
+        // itself fails with the session's error.
+        {
+            PlayTimeSession invalid(nullptr);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&invalid, &idle);
+            check(app.is_valid(), "app: pointers live, app valid");
+            check(!app.start_session(100.0),
+                  "app: invalid session start refused");
+            check(!app.last_error().empty(),
+                  "app: session refusal carries an error");
+            check(!app.is_running(), "app: refused start not running");
+        }
+
+        // One session: start notes activity, the play-time
+        // totals agree after the stop, and a fresh store
+        // reloaded from the file agrees too.
+        {
+            PlayTimeStore store(app_file);
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.is_valid(), "app: session app valid");
+            check(app.play_time() == &session,
+                  "app: play-time accessor kept");
+            check(app.idle() == &idle, "app: idle accessor kept");
+            check(app.resumer() == nullptr,
+                  "app: unwired resumer null");
+            check(app.panels() == nullptr, "app: unwired panels null");
+            check(app.status() == nullptr, "app: unwired status null");
+            check(!app.is_running(), "app: not running before start");
+            check(!app.tick(100.0, false),
+                  "app: tick with no session refused");
+            check(app.start_session(100.0), "app: start session runs");
+            check(app.is_running(), "app: running after start");
+            check(app.last_seen_s() == 100.0,
+                  "app: last seen is the start time");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStarted,
+                  "app: start emits session-started");
+            check(!app.start_session(110.0),
+                  "app: double start refused");
+            check(app.is_running(),
+                  "app: refused double start keeps running");
+            check(near(app.play_time()->elapsed_s(150.0), 50.0),
+                  "app: elapsed 50 s mid-session");
+            check(near(app.play_time()->total_play_s(150.0), 50.0),
+                  "app: total 50 s mid-session");
+            check(app.stop_session(200.0), "app: stop session runs");
+            check(!app.is_running(), "app: not running after stop");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStopped,
+                  "app: stop emits session-stopped");
+            check(app.play_time()->session_count() == 1,
+                  "app: one session counted");
+            check(near(app.play_time()->last_session_s(), 100.0),
+                  "app: last session banked 100 s");
+            check(near(app.play_time()->persisted_total_s(), 100.0),
+                  "app: persisted total 100 s after stop");
+            check(!app.stop_session(210.0),
+                  "app: stop with no session refused");
+            PlayTimeStore reloaded(app_file);
+            check(near(reloaded.total_s(), 100.0),
+                  "app: fresh store reloads the same total");
+        }
+
+        // Clock refusals: non-finite, negative, and
+        // backwards times leave the session alone.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            const double nan =
+                std::numeric_limits<double>::quiet_NaN();
+            check(!app.start_session(nan), "app: NaN start refused");
+            check(!app.start_session(-1.0),
+                  "app: negative start refused");
+            check(app.start_session(300.0), "app: start at 300 runs");
+            check(!app.tick(299.0, false),
+                  "app: backwards tick refused");
+            check(app.is_running(),
+                  "app: refused tick keeps running");
+            check(!app.stop_session(299.0),
+                  "app: backwards stop refused");
+            check(app.is_running(),
+                  "app: refused stop keeps running");
+            check(app.stop_session(400.0), "app: stop at 400 runs");
+            check(!app.start_session(350.0),
+                  "app: backwards start refused");
+        }
+
+        // Tick drives the idle timer: input notes activity,
+        // a quiet frame advances it, away / returned are
+        // forwarded as the app's own events with the
+        // tracker's idle seconds. The threshold is exclusive
+        // — exactly 30 s idle still counts as active.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.start_session(100.0), "app: idle start runs");
+            check(app.tick(110.0, true), "app: input tick runs");
+            check(idle.activity_count() == 1,
+                  "app: input tick notes activity");
+            check(app.events().empty(),
+                  "app: active input tick emits nothing");
+            check(app.tick(129.0, false), "app: quiet tick runs");
+            check(!idle.is_away(), "app: 19 s idle still active");
+            check(app.tick(140.0, false),
+                  "app: boundary tick runs");
+            check(!idle.is_away(),
+                  "app: exactly 30 s idle still active");
+            check(app.events().empty(),
+                  "app: boundary tick emits nothing");
+            check(app.tick(141.0, false), "app: away tick runs");
+            check(idle.is_away(), "app: 31 s idle goes away");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kWentAway &&
+                      near(app.events()[0].idle_s, 31.0),
+                  "app: away forwarded with 31 s");
+            check(app.tick(142.0, false), "app: away tick runs");
+            check(app.events().empty(),
+                  "app: staying away emits nothing");
+            check(app.tick(145.0, true), "app: return tick runs");
+            check(!idle.is_away(), "app: input returns to active");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kReturned &&
+                      near(app.events()[0].idle_s, 35.0),
+                  "app: return forwarded with 35 s");
+            check(app.stop_session(150.0), "app: idle stop runs");
+        }
+
+        // Stop closes the open panel through the manager.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            ComfortSettings comfort;
+            SettingsPanel panel(&comfort);
+            PanelManager manager;
+            check(manager.register_panel(PanelId::kSettings, &panel),
+                  "app: panel registers");
+            check(manager.open(PanelId::kSettings),
+                  "app: settings opens");
+            check(panel.visible(), "app: settings visible");
+            VrApp app(&session, &idle, nullptr, &manager);
+            check(app.panels() == &manager,
+                  "app: panels accessor kept");
+            check(app.start_session(100.0), "app: panel start runs");
+            check(app.stop_session(200.0), "app: panel stop runs");
+            check(manager.current() == PanelId::kNone,
+                  "app: stop closes the open panel");
+            check(!panel.visible(), "app: panel hidden after stop");
+        }
+
+        // The status block delegates to the wired
+        // MirrorStatus and reads "" when unwired.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            ComfortSettings comfort;
+            MirrorStatus status(nullptr, nullptr, nullptr, &idle,
+                                &comfort);
+            VrApp wired(&session, &idle, nullptr, nullptr, &status);
+            check(wired.status() == &status,
+                  "app: status accessor kept");
+            // Before any session the block still reads: the
+            // idle tracker reports idle since 0.0, honestly.
+            check(wired.status_block(150.0).find(
+                      "idle: active, idle 150 s") != std::string::npos,
+                  "app: block reads idle-since-0 before start");
+            check(wired.start_session(100.0), "app: status start runs");
+            const std::string block = wired.status_block(150.0);
+            check(!block.empty(), "app: block non-empty in session");
+            check(block.find("login: no session") != std::string::npos,
+                  "app: block login line reads no session");
+            check(block.find("idle: active, idle 50 s") !=
+                      std::string::npos,
+                  "app: block idle line reads 50 s");
+            check(block.find("comfort: ") != std::string::npos,
+                  "app: block carries a comfort line");
+            check(block.find("voice: no data") != std::string::npos,
+                  "app: block voice line reads no data");
+            check(wired.stop_session(200.0), "app: status stop runs");
+            VrApp unwired(&session, &idle);
+            check(unwired.status_block(150.0).empty(),
+                  "app: unwired block is empty");
+        }
+
+        // The resumer through the app: a drop schedules
+        // retries on the app's tick, and the stop zeroes
+        // the stored password. Needs the mock base (the
+        // login replay runs against it).
+        if (argc < 2) {
+            std::printf("no mock base path given — app resumer tests "
+                        "skipped\n");
+        } else {
+            struct AppResumeWaiter {
+                std::mutex mutex;
+                std::condition_variable cv;
+                std::vector<ResumeEvent> seen;
+                void operator()(const ResumeEvent& e) {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    seen.push_back(e);
+                    cv.notify_all();
+                }
+                bool wait_count(ResumeEventKind kind, int n, int ms) {
+                    std::unique_lock<std::mutex> lock(mutex);
+                    return cv.wait_for(
+                        lock, std::chrono::milliseconds(ms),
+                        [this, kind, n] {
+                            int c = 0;
+                            for (const ResumeEvent& e : seen)
+                                if (e.kind == kind) ++c;
+                            return c >= n;
+                        });
+                }
+            };
+            BaseBridge mock;
+            check(mock.load(argv[1]), "app-resume: mock base loads");
+            LoginController ctl(mock);
+            const ResumeConfig fast{0.1, 0.4, 3};
+            SessionResumer resumer(ctl, fast);
+            AppResumeWaiter waiter;
+            resumer.set_event_callback(std::ref(waiter));
+            const LpLoginRequest req =
+                mock_request("Test User", "wrong-password");
+            LpLoginResult fake{};
+            check(resumer.on_connected(req, fake),
+                  "app-resume: on_connected accepted");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, &resumer);
+            check(app.resumer() == &resumer,
+                  "app: resumer accessor kept");
+            check(app.start_session(100.0), "app-resume: start runs");
+            check(resumer.on_dropped(100.0),
+                  "app-resume: drop accepted");
+            check(resumer.status_line(100.0) ==
+                      "connection dropped — retry 1/3 in 0s",
+                  "app-resume: dropped status line");
+            check(app.tick(100.05, false),
+                  "app-resume: early tick runs");
+            check(resumer.attempts() == 0,
+                  "app-resume: early tick starts nothing");
+            check(app.tick(100.11, false),
+                  "app-resume: retry tick runs");
+            // 15 s, not the 5 s the M7.2 waiter tests use:
+            // the mock failure is instant, but the worker
+            // thread's outcome can arrive late when this
+            // shared cell is loaded (the same load
+            // sensitivity the M7.2 resume-fail test shows
+            // under parallel runs) — the wait only costs
+            // wall time when the outcome is actually late.
+            check(waiter.wait_count(ResumeEventKind::kAttemptFailed,
+                                    1, 15000),
+                  "app-resume: first attempt failed");
+            check(resumer.state() == ResumeState::kDropped,
+                  "app-resume: dropped after first failure");
+            check(resumer.attempts() == 1,
+                  "app-resume: one failed attempt");
+            check(app.tick(100.32, false),
+                  "app-resume: second retry tick runs");
+            check(waiter.wait_count(ResumeEventKind::kAttemptFailed,
+                                    2, 15000),
+                  "app-resume: second attempt failed");
+            check(resumer.attempts() == 2,
+                  "app-resume: two failed attempts");
+            check(app.stop_session(101.0), "app-resume: stop runs");
+            check(resumer.state() == ResumeState::kStopped,
+                  "app-resume: resumer stopped on app stop");
+            check(!resumer.has_stored_credentials(),
+                  "app-resume: password zeroed on app stop");
+            ctl.join();
+        }
+
+        std::filesystem::remove_all(app_tmp);
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
