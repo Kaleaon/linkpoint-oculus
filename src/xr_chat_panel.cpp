@@ -22,9 +22,9 @@ UiPanel default_chat_panel(int panel_id) {
     panel.orientation[2] = 0.0;
     panel.orientation[3] = 1.0;
     panel.width_m = kChatPanelWidthM;
-    // Two rows with an empty log (Type + Close); refresh()
-    // grows it as messages arrive.
-    panel.height_m = 2.0 * kChatPanelRowHeightM;
+    // Three rows with an empty log (Search + Type + Close);
+    // refresh() grows it as messages arrive.
+    panel.height_m = 3.0 * kChatPanelRowHeightM;
     return panel;
 }
 
@@ -36,6 +36,12 @@ const char* ChatPanel::event_name(ChatPanelEventKind kind) {
             return "type requested";
         case ChatPanelEventKind::kClosed:
             return "closed";
+        case ChatPanelEventKind::kSearchRequested:
+            return "search requested";
+        case ChatPanelEventKind::kSearchSet:
+            return "search set";
+        case ChatPanelEventKind::kSearchCleared:
+            return "search cleared";
     }
     return "unknown";
 }
@@ -48,6 +54,8 @@ const char* ChatPanel::row_kind_name(ChatPanelRowKind kind) {
             return "type";
         case ChatPanelRowKind::kClose:
             return "close";
+        case ChatPanelRowKind::kSearch:
+            return "search";
         case ChatPanelRowKind::kInvalid:
             return "invalid";
     }
@@ -56,7 +64,17 @@ const char* ChatPanel::row_kind_name(ChatPanelRowKind kind) {
 
 ChatPanel::ChatPanel(ChatLog* log, VrKeyboard* keyboard,
                      const UiPanel& panel, const ChatPanelConfig& config)
-    : log_(log), keyboard_(keyboard), panel_(panel), config_(config) {
+    : ChatPanel(log, keyboard, nullptr, panel, config) {}
+
+ChatPanel::ChatPanel(ChatLog* log, VrKeyboard* keyboard,
+                     const ChatPanelConfig& config)
+    : ChatPanel(log, keyboard, nullptr, default_chat_panel(), config) {}
+
+ChatPanel::ChatPanel(ChatLog* log, VrKeyboard* keyboard,
+                     ChatLogFilter* filter, const UiPanel& panel,
+                     const ChatPanelConfig& config)
+    : log_(log), keyboard_(keyboard), filter_(filter), panel_(panel),
+      config_(config) {
     if (log_ == nullptr) {
         last_error_ = "log must not be null";
         return;
@@ -74,12 +92,30 @@ ChatPanel::ChatPanel(ChatLog* log, VrKeyboard* keyboard,
 }
 
 ChatPanel::ChatPanel(ChatLog* log, VrKeyboard* keyboard,
-                     const ChatPanelConfig& config)
-    : ChatPanel(log, keyboard, default_chat_panel(), config) {}
+                     ChatLogFilter* filter, const ChatPanelConfig& config)
+    : ChatPanel(log, keyboard, filter, default_chat_panel(), config) {}
 
 std::vector<ChatMessage> ChatPanel::listed_messages() const {
     std::vector<ChatMessage> listed;
     if (log_ == nullptr) return listed;
+    // While a filter query is live, the rows are the filter's
+    // matches: filtered() is newest first, so take the most
+    // recent max_rows and reverse them back to arrival order
+    // (oldest listed at the top, like the unfiltered list).
+    // An absent or invalid filter, or no query set, falls
+    // back to the log's most recent messages.
+    if (filter_ != nullptr && filter_->is_valid() &&
+        filter_->is_filtering()) {
+        const std::vector<ChatMessage> matches = filter_->filtered();
+        const std::size_t shown =
+            std::min(matches.size(),
+                     static_cast<std::size_t>(config_.max_rows));
+        for (std::size_t i = 0; i < shown; ++i) {
+            listed.push_back(matches[i]);
+        }
+        std::reverse(listed.begin(), listed.end());
+        return listed;
+    }
     const std::vector<ChatMessage>& messages = log_->messages();
     const std::size_t count = messages.size();
     const std::size_t shown =
@@ -106,8 +142,8 @@ std::string ChatPanel::message_label(const ChatMessage& message) {
 int ChatPanel::row_count() const {
     if (!valid_) return 0;
     const std::size_t shown = listed_messages().size();
-    // One row per listed message, plus Type and Close.
-    return static_cast<int>(shown) + 2;
+    // One row per listed message, plus Search, Type and Close.
+    return static_cast<int>(shown) + 3;
 }
 
 ChatPanelRowKind ChatPanel::row_kind(int row) const {
@@ -117,6 +153,7 @@ ChatPanelRowKind ChatPanel::row_kind(int row) const {
     }
     if (row == count - 1) return ChatPanelRowKind::kClose;
     if (row == count - 2) return ChatPanelRowKind::kType;
+    if (row == count - 3) return ChatPanelRowKind::kSearch;
     return ChatPanelRowKind::kMessage;
 }
 
@@ -147,6 +184,14 @@ std::string ChatPanel::row_label(int row) const {
             const std::size_t index = static_cast<std::size_t>(row);
             if (index >= listed.size()) return "";
             return message_label(listed[index]);
+        }
+        case ChatPanelRowKind::kSearch: {
+            if (keyboard_ == nullptr) return "Search... (no keyboard)";
+            if (filter_ == nullptr) return "Search... (no filter)";
+            if (filter_->is_filtering()) {
+                return truncate_label("Search: " + filter_->query());
+            }
+            return "Search...";
         }
         case ChatPanelRowKind::kType:
             return keyboard_ == nullptr ? "Type... (no keyboard)"
@@ -223,6 +268,24 @@ bool ChatPanel::handle_click(double u, double v) {
             // nothing, like the region panel's rows.
             last_error_ = "message rows are not clickable";
             return false;
+        case ChatPanelRowKind::kSearch: {
+            if (keyboard_ == nullptr) {
+                last_error_ = "no keyboard attached";
+                return false;
+            }
+            if (filter_ == nullptr) {
+                last_error_ = "no filter attached";
+                return false;
+            }
+            if (!filter_->is_valid()) {
+                last_error_ = "filter invalid";
+                return false;
+            }
+            ChatPanelEvent event;
+            event.kind = ChatPanelEventKind::kSearchRequested;
+            events_.push_back(event);
+            return true;
+        }
         case ChatPanelRowKind::kType: {
             if (keyboard_ == nullptr) {
                 last_error_ = "no keyboard attached";
@@ -273,12 +336,50 @@ std::string ChatPanel::draft_line() const {
     return truncate_label("Draft: " + keyboard_->text());
 }
 
+std::string ChatPanel::filter_line() const {
+    if (!valid_ || filter_ == nullptr) return "";
+    return filter_->summary_line();
+}
+
 std::string ChatPanel::summary_line() const {
     if (!valid_ || log_ == nullptr) return "chat: invalid";
     char buf[64];
     std::snprintf(buf, sizeof(buf), "chat: %zu messages (%zu unread)",
                   log_->count(), log_->unread_count());
     return buf;
+}
+
+bool ChatPanel::apply_search_query(const std::string& query) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "invalid panel";
+        return false;
+    }
+    if (filter_ == nullptr) {
+        last_error_ = "no filter attached";
+        return false;
+    }
+    if (!filter_->set_query(query)) {
+        last_error_ = filter_->last_error();
+        return false;
+    }
+    ChatPanelEvent event;
+    event.kind = query.empty() ? ChatPanelEventKind::kSearchCleared
+                               : ChatPanelEventKind::kSearchSet;
+    events_.push_back(event);
+    return true;
+}
+
+bool ChatPanel::clear_search() { return apply_search_query(""); }
+
+std::string ChatPanel::search_query() const {
+    if (filter_ == nullptr) return "";
+    return filter_->query();
+}
+
+bool ChatPanel::is_filtering() const {
+    return filter_ != nullptr && filter_->is_valid() &&
+           filter_->is_filtering();
 }
 
 }  // namespace lpoculus

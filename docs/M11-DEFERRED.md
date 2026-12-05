@@ -43,14 +43,15 @@ on linkpoint-base.
   store and the clock sitting unwired — see
   docs/M11-PLAY-TIME-SESSION.md. Pure shell timekeeping on
   the app's clock; no grid traffic.
-- [ ] **M11.4 chat panel search row + keyboard wiring**:
+- [x] **M11.4 chat panel search row + keyboard wiring** (Dec 4, 2026):
   the M10.5 follow-up — a Search row on the M9.1 chat
   panel that opens the M6 keyboard, the typed query
   feeding the M10.5 filter, the filtered rows replacing
-  the panel rows while the filter is live. Pure shell
-  presentation on the M4 log + M6 keyboard; sending chat
-  waits on the `lp_*` chat surface. The Filament leg
-  drawing the panel is Windows-gated.
+  the panel rows while the filter is live — see
+  docs/M11-CHAT-SEARCH.md. Pure shell presentation on
+  the M4 log + M6 keyboard; sending chat waits on the
+  `lp_*` chat surface. The Filament leg drawing the
+  panel is Windows-gated.
 - [ ] **M11.5 panel manager**: one open panel at a time —
   opening a panel closes the one already open, Close
   closes it, and the app holds which panel (if any) is

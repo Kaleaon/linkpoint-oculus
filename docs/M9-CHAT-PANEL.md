@@ -13,9 +13,13 @@ needed:
 
 - Rows 0..N-1: the log's most recent messages, in arrival
   order (oldest first at the top — the newest message sits
-  just above the Type row), at most `max_rows` of them
+  just above the Search row), at most `max_rows` of them
   (default 10). A message that pruned away after the panel
-  opened simply stops being a row.
+  opened simply stops being a row. While a filter query is
+  live (M11.4) these are the filter's most recent matches
+  instead, in arrival order — see docs/M11-CHAT-SEARCH.md.
+- Third-to-last row: Search — asks the app to open the
+  keyboard for a filter query (M11.4).
 - Second-to-last row: Type — asks the app to open the
   keyboard panel.
 - Last row: Close — hides the panel.
@@ -30,6 +34,10 @@ clicks always read the live log.
 - Message rows: `"Name: text"` for a remote message,
   `"You: text"` for a local echo, truncated to 80
   characters with `"..."` when longer.
+- Search row: `"Search..."` — or `"Search: <query>"`
+  while a filter is live, `"Search... (no keyboard)"`
+  without a keyboard, `"Search... (no filter)"` without a
+  filter (M11.4).
 - Type row: `"Type..."` — or `"Type... (no keyboard)"`
   when the panel was built without a keyboard.
 - Close row: `"Close"`.
@@ -38,6 +46,10 @@ clicks always read the live log.
 
 - Clicking a message row is refused — messages are
   read-only, like the region panel's rows.
+- Clicking the Search row emits `kSearchRequested`: the
+  app opens the keyboard panel, the wearer types the
+  query and submits, and the app hands the submitted
+  text back with `apply_search_query()` (M11.4).
 - Clicking the Type row emits `kTypeRequested`: the app
   opens the keyboard panel (the keyboard is the M6 object;
   the panel never types itself). The wearer types there
@@ -57,6 +69,8 @@ clicks always read the live log.
   for whatever in-headset badge the Filament leg draws.
 - `draft_line()` reads the keyboard's live draft (`"Draft:
   hello"`, or `""` when there is no keyboard or no draft).
+- `filter_line()` reads the filter's live summary line
+  for the mirror window (M11.4).
 - `summary_line()` for the mirror window: `"chat: N
   messages (M unread)"`.
 - `row_at()` uses the family's `+1e-9` epsilon — a click

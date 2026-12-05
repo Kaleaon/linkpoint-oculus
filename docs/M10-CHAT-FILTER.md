@@ -4,9 +4,10 @@
 wearer can find a message in a busy nearby-chat history
 without taking the headset off. This is the logic half only:
 the class, its harness section, and this doc. The Filament leg
-that draws the filtered rows and the in-VR text entry for the
-query itself (the M6 keyboard, wired to a Search row on the
-M9.1 chat panel) are the not-yet-designed next chunks.
+that draws the filtered rows is the Windows-gated next
+chunk; the in-VR text entry for the query itself (the M6
+keyboard, wired to a Search row on the M9.1 chat panel)
+landed as M11.4 (Dec 4, 2026) — see docs/M11-CHAT-SEARCH.md.
 
 ## What it does
 
@@ -80,9 +81,10 @@ M9.1 chat panel) are the not-yet-designed next chunks.
 
 - Sending chat to the grid waits on the `lp_*` chat surface
   in linkpoint-base (follow-up, not a blocker).
-- The Filament leg drawing the filtered rows, and the Search
-  row + M6 keyboard wiring on the chat panel, are
-  Windows-gated / not yet designed.
+- The Filament leg drawing the filtered rows is
+  Windows-gated. The Search row + M6 keyboard wiring on
+  the chat panel landed as M11.4 (Dec 4, 2026) — see
+  docs/M11-CHAT-SEARCH.md.
 - Everything here is UNVERIFIED-ON-WINDOWS /
   UNVERIFIED-ON-HEADSET until a Windows + Rift run proves it
   against live grid data.

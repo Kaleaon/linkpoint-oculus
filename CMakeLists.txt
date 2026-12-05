@@ -353,7 +353,13 @@ endif()
 # M8.6 store + clock joined: the persisted total seeds
 # the clock at construction, every finished session's
 # elapsed is written back at stop — no OpenXR calls, no
-# rendering, no grid traffic).
+# rendering, no grid traffic), and the M11 chat panel
+# search row + keyboard wiring (a Search row on the M9.1
+# chat panel that opens the M6 keyboard, the typed query
+# feeding the M10.5 filter, the filtered rows replacing
+# the panel rows while the filter is live — no OpenXR
+# calls, no rendering, no grid traffic; sending chat
+# waits on the lp_* chat surface in linkpoint-base).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)

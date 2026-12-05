@@ -12029,8 +12029,8 @@ int main(int argc, char** argv) {
         // Default geometry + names.
         check(near(default_chat_panel().width_m, 0.9),
               "chatpanel: default panel 0.9 m wide");
-        check(near(default_chat_panel().height_m, 0.2),
-              "chatpanel: default panel 0.2 m high (Type + Close)");
+        check(near(default_chat_panel().height_m, 0.3),
+              "chatpanel: default panel 0.3 m high (Search + Type + Close)");
         check(near3(default_chat_panel().center, 1.5, 0.0, 1.6),
               "chatpanel: default panel centre 1.5 m out, 1.6 m up");
         check(default_chat_panel().id == 0,
@@ -12046,6 +12046,17 @@ int main(int argc, char** argv) {
                   ChatPanelEventKind::kClosed)) == "closed",
               "chatpanel: event name closed");
         check(std::string(ChatPanel::event_name(
+                  ChatPanelEventKind::kSearchRequested)) ==
+                  "search requested",
+              "chatpanel: event name search requested");
+        check(std::string(ChatPanel::event_name(
+                  ChatPanelEventKind::kSearchSet)) == "search set",
+              "chatpanel: event name search set");
+        check(std::string(ChatPanel::event_name(
+                  ChatPanelEventKind::kSearchCleared)) ==
+                  "search cleared",
+              "chatpanel: event name search cleared");
+        check(std::string(ChatPanel::event_name(
                   static_cast<ChatPanelEventKind>(99))) == "unknown",
               "chatpanel: event name unknown");
         check(std::string(ChatPanel::row_kind_name(
@@ -12057,6 +12068,9 @@ int main(int argc, char** argv) {
         check(std::string(ChatPanel::row_kind_name(
                   ChatPanelRowKind::kClose)) == "close",
               "chatpanel: row kind name close");
+        check(std::string(ChatPanel::row_kind_name(
+                  ChatPanelRowKind::kSearch)) == "search",
+              "chatpanel: row kind name search");
         check(std::string(ChatPanel::row_kind_name(
                   ChatPanelRowKind::kInvalid)) == "invalid",
               "chatpanel: row kind name invalid");
@@ -12094,34 +12108,44 @@ int main(int argc, char** argv) {
                   "chatpanel: zero-height panel invalid");
         }
 
-        // Empty log: Type + Close only.
+        // Empty log: Search + Type + Close only.
         {
             ChatLog log;
             VrKeyboard keyboard;
             ChatPanel panel(&log, &keyboard, default_chat_panel(1));
             check(panel.is_valid(), "chatpanel: empty panel valid");
-            check(panel.row_count() == 2,
-                  "chatpanel: empty log 2 rows");
-            check(panel.row_kind(0) == ChatPanelRowKind::kType,
-                  "chatpanel: empty row 0 is Type");
-            check(panel.row_kind(1) == ChatPanelRowKind::kClose,
-                  "chatpanel: empty row 1 is Close");
-            check(panel.row_kind(2) == ChatPanelRowKind::kInvalid,
-                  "chatpanel: empty row 2 invalid");
+            check(panel.row_count() == 3,
+                  "chatpanel: empty log 3 rows");
+            check(panel.row_kind(0) == ChatPanelRowKind::kSearch,
+                  "chatpanel: empty row 0 is Search");
+            check(panel.row_kind(1) == ChatPanelRowKind::kType,
+                  "chatpanel: empty row 1 is Type");
+            check(panel.row_kind(2) == ChatPanelRowKind::kClose,
+                  "chatpanel: empty row 2 is Close");
+            check(panel.row_kind(3) == ChatPanelRowKind::kInvalid,
+                  "chatpanel: empty row 3 invalid");
             check(panel.row_kind(-1) == ChatPanelRowKind::kInvalid,
                   "chatpanel: empty row -1 invalid");
-            check(panel.row_label(0) == "Type...",
+            check(panel.row_label(0) == "Search... (no filter)",
+                  "chatpanel: empty Search label no filter");
+            check(panel.row_label(1) == "Type...",
                   "chatpanel: empty Type label");
-            check(panel.row_label(1) == "Close",
+            check(panel.row_label(2) == "Close",
                   "chatpanel: empty Close label");
-            check(panel.row_label(2).empty(),
+            check(panel.row_label(3).empty(),
                   "chatpanel: empty out-of-range label empty");
-            check(near(panel.panel().height_m, 0.2),
-                  "chatpanel: empty height 0.2 m");
+            check(near(panel.panel().height_m, 0.3),
+                  "chatpanel: empty height 0.3 m");
             check(panel.unread_badge().empty(),
                   "chatpanel: empty unread badge empty");
             check(panel.draft_line().empty(),
                   "chatpanel: empty draft line empty");
+            check(panel.filter_line().empty(),
+                  "chatpanel: empty filter line empty");
+            check(panel.search_query().empty(),
+                  "chatpanel: empty search query empty");
+            check(!panel.is_filtering(),
+                  "chatpanel: empty not filtering");
             check(panel.summary_line() ==
                       "chat: 0 messages (0 unread)",
                   "chatpanel: empty summary line");
@@ -12138,14 +12162,16 @@ int main(int argc, char** argv) {
             check(post(log, kMe, "Me", "hey", true, 102.0),
                   "chatpanel: post self runs");
             ChatPanel panel(&log, &keyboard, default_chat_panel(2));
-            check(panel.row_count() == 5,
-                  "chatpanel: 3 messages 5 rows");
+            check(panel.row_count() == 6,
+                  "chatpanel: 3 messages 6 rows");
             check(panel.row_kind(0) == ChatPanelRowKind::kMessage,
                   "chatpanel: row 0 is message");
-            check(panel.row_kind(3) == ChatPanelRowKind::kType,
-                  "chatpanel: row 3 is Type");
-            check(panel.row_kind(4) == ChatPanelRowKind::kClose,
-                  "chatpanel: row 4 is Close");
+            check(panel.row_kind(3) == ChatPanelRowKind::kSearch,
+                  "chatpanel: row 3 is Search");
+            check(panel.row_kind(4) == ChatPanelRowKind::kType,
+                  "chatpanel: row 4 is Type");
+            check(panel.row_kind(5) == ChatPanelRowKind::kClose,
+                  "chatpanel: row 5 is Close");
             check(panel.row_label(0) == "Ada: hello",
                   "chatpanel: label row 0 Ada");
             check(panel.row_label(1) == "Bo: hi there",
@@ -12161,8 +12187,8 @@ int main(int argc, char** argv) {
             const std::string long_text(100, 'x');
             check(post(log, kAda, "Ada", long_text, false, 103.0),
                   "chatpanel: post long runs");
-            check(panel.row_count() == 6,
-                  "chatpanel: long message 6 rows");
+            check(panel.row_count() == 7,
+                  "chatpanel: long message 7 rows");
             const std::string label = panel.row_label(3);
             check(label.size() == 80,
                   "chatpanel: long label truncated to 80");
@@ -12174,8 +12200,8 @@ int main(int argc, char** argv) {
             check(log.prune(100.0 + 300.0 + 1.0) == 1,
                   "chatpanel: prune drops one");
             panel.refresh();
-            check(panel.row_count() == 5,
-                  "chatpanel: pruned row count 5");
+            check(panel.row_count() == 6,
+                  "chatpanel: pruned row count 6");
             check(panel.row_label(0) == "Bo: hi there",
                   "chatpanel: pruned first row is Bo");
         }
@@ -12194,14 +12220,14 @@ int main(int argc, char** argv) {
                   "chatpanel: cap post two runs");
             check(post(log, kAda, "Ada", "three", false, 102.0),
                   "chatpanel: cap post three runs");
-            check(panel.row_count() == 4,
-                  "chatpanel: cap row count 4");
+            check(panel.row_count() == 5,
+                  "chatpanel: cap row count 5");
             check(panel.row_label(0) == "Bo: two",
                   "chatpanel: cap oldest listed is two");
             check(panel.row_label(1) == "Ada: three",
                   "chatpanel: cap newest listed is three");
             panel.refresh();
-            check(near(panel.panel().height_m, 0.4),
+            check(near(panel.panel().height_m, 0.5),
                   "chatpanel: cap height follows rows");
         }
 
@@ -12249,8 +12275,8 @@ int main(int argc, char** argv) {
                   "chatpanel: hidden click error");
         }
 
-        // Clicks: message rows refused, Type asks for the
-        // keyboard, Close hides.
+        // Clicks: message rows refused, Search asks for the
+        // keyboard, Type asks for the keyboard, Close hides.
         {
             ChatLog log;
             VrKeyboard keyboard;
@@ -12258,14 +12284,23 @@ int main(int argc, char** argv) {
                   "chatpanel: click post runs");
             ChatPanel panel(&log, &keyboard, default_chat_panel(5));
             const int count = panel.row_count();
-            check(count == 3, "chatpanel: click panel 3 rows");
+            check(count == 4, "chatpanel: click panel 4 rows");
             check(!panel.handle_click(0.5, row_v(0, count)),
                   "chatpanel: message click refused");
             check(panel.last_error() == "message rows are not clickable",
                   "chatpanel: message click error");
             check(panel.events().empty(),
                   "chatpanel: refused click no events");
-            check(panel.handle_click(0.5, row_v(1, count)),
+            // No filter attached: the Search row is refused.
+            check(panel.row_label(1) == "Search... (no filter)",
+                  "chatpanel: click Search label no filter");
+            check(!panel.handle_click(0.5, row_v(1, count)),
+                  "chatpanel: Search click without filter refused");
+            check(panel.last_error() == "no filter attached",
+                  "chatpanel: Search click no-filter error");
+            check(panel.events().empty(),
+                  "chatpanel: refused Search click no events");
+            check(panel.handle_click(0.5, row_v(2, count)),
                   "chatpanel: Type click runs");
             check(panel.events().size() == 1,
                   "chatpanel: Type click one event");
@@ -12273,7 +12308,7 @@ int main(int argc, char** argv) {
                       ChatPanelEventKind::kTypeRequested,
                   "chatpanel: Type event type requested");
             check(panel.visible(), "chatpanel: Type keeps panel open");
-            check(panel.handle_click(0.5, row_v(2, count)),
+            check(panel.handle_click(0.5, row_v(3, count)),
                   "chatpanel: Close click runs");
             check(!panel.visible(), "chatpanel: Close hides panel");
             check(panel.events().size() == 1,
@@ -12303,11 +12338,11 @@ int main(int argc, char** argv) {
             check(post(log, kMe, "Me", "c", true, 102.0),
                   "chatpanel: rowat post three runs");
             ChatPanel panel(&log, &keyboard, default_chat_panel(6));
-            check(panel.row_count() == 5,
-                  "chatpanel: rowat 5 rows");
+            check(panel.row_count() == 6,
+                  "chatpanel: rowat 6 rows");
             check(panel.row_at(1.0) == 0,
                   "chatpanel: rowat v 1.0 row 0");
-            check(panel.row_at(0.0) == 4,
+            check(panel.row_at(0.0) == 5,
                   "chatpanel: rowat v 0.0 last row");
             check(panel.row_at(0.9) == 0,
                   "chatpanel: rowat v 0.9 row 0");
@@ -12315,10 +12350,14 @@ int main(int argc, char** argv) {
                   "chatpanel: rowat v 0.8 row 1 (epsilon)");
             check(panel.row_at(0.6) == 2,
                   "chatpanel: rowat v 0.6 row 2");
+            check(panel.row_at(0.5) == 3,
+                  "chatpanel: rowat v 0.5 Search row");
             check(panel.row_at(0.4) == 3,
-                  "chatpanel: rowat v 0.4 Type row");
+                  "chatpanel: rowat v 0.4 Search row");
             check(panel.row_at(0.2) == 4,
-                  "chatpanel: rowat v 0.2 Close row");
+                  "chatpanel: rowat v 0.2 Type row");
+            check(panel.row_at(0.1) == 5,
+                  "chatpanel: rowat v 0.1 Close row");
             check(panel.row_at(1.5) == -1,
                   "chatpanel: rowat v 1.5 invalid");
             check(panel.row_at(-0.5) == -1,
@@ -12336,9 +12375,15 @@ int main(int argc, char** argv) {
             ChatPanel panel(&log, nullptr, default_chat_panel(7));
             check(panel.is_valid(),
                   "chatpanel: null keyboard still valid");
-            check(panel.row_label(1) == "Type... (no keyboard)",
+            check(panel.row_label(1) == "Search... (no keyboard)",
+                  "chatpanel: nokey Search label");
+            check(panel.row_label(2) == "Type... (no keyboard)",
                   "chatpanel: nokey Type label");
-            check(!panel.handle_click(0.5, row_v(1, 3)),
+            check(!panel.handle_click(0.5, row_v(1, 4)),
+                  "chatpanel: nokey Search click refused");
+            check(panel.last_error() == "no keyboard attached",
+                  "chatpanel: nokey Search error");
+            check(!panel.handle_click(0.5, row_v(2, 4)),
                   "chatpanel: nokey Type click refused");
             check(panel.last_error() == "no keyboard attached",
                   "chatpanel: nokey Type error");
@@ -12365,8 +12410,8 @@ int main(int argc, char** argv) {
             check(panel.draft_line().empty(),
                   "chatpanel: e2e draft clears after submit");
             panel.refresh();
-            check(panel.row_count() == 3,
-                  "chatpanel: e2e 3 rows after submit");
+            check(panel.row_count() == 4,
+                  "chatpanel: e2e 4 rows after submit");
             check(panel.row_label(0) == "You: hi",
                   "chatpanel: e2e local echo row");
             check(log.unread_count() == 1,
@@ -12385,22 +12430,23 @@ int main(int argc, char** argv) {
             check(post(log, kAda, "Ada", "hello", false, 100.0),
                   "chatpanel: pointer post runs");
             ChatPanel panel(&log, &keyboard, default_chat_panel(13));
-            check(panel.row_count() == 3,
-                  "chatpanel: pointer panel 3 rows");
+            check(panel.row_count() == 4,
+                  "chatpanel: pointer panel 4 rows");
             UiPointer pointer;
             check(pointer.add_panel(panel.panel()),
                   "chatpanel: pointer add panel runs");
             // The panel centre is (1.5, 0, 1.6), 0.9 m wide,
-            // 0.3 m high, so the middle of the Type row (row
-            // 1 of 3) sits at (1.5, 0, 1.6) — v 0.5 — and the
-            // ray from the origin through it is (1.5, 0, 0).
-            const double ray_origin[3] = {0.0, 0.0, 1.6};
+            // 0.4 m high, so the middle of the Type row (row
+            // 2 of 4) sits at (1.5, 0, 1.55) — v 0.375 — and
+            // the ray from the origin through it is
+            // (1.5, 0, 0) from (0, 0, 1.55).
+            const double ray_origin[3] = {0.0, 0.0, 1.55};
             const double ray_dir[3] = {1.5, 0.0, 0.0};
             check(pointer.update(ray_origin, ray_dir, false),
                   "chatpanel: pointer aim runs");
             check(pointer.hover().panel_id == 13,
                   "chatpanel: pointer hovers the panel");
-            check(near(pointer.hover().v, 0.5),
+            check(near(pointer.hover().v, 0.375),
                   "chatpanel: pointer hover v is the Type row");
             check(pointer.update(ray_origin, ray_dir, true),
                   "chatpanel: pointer press runs");
@@ -18319,6 +18365,462 @@ int main(int argc, char** argv) {
                   "playtime: in-memory clock total agrees");
         }
         std::filesystem::remove_all(play_tmp);
+    }
+
+    // --- M11.4 chat panel search row + keyboard wiring -----------------
+    {
+        // The M10.5 follow-up: a Search row on the M9.1 chat
+        // panel that opens the M6 keyboard, the typed query
+        // feeding the M10.5 filter, the filtered rows
+        // replacing the panel rows while the filter is live.
+        // The panel never types itself and never reads the
+        // keyboard's draft — the app hands the submitted text
+        // back with apply_search_query().
+        auto row_v = [](int row, int count) {
+            return 1.0 -
+                   (static_cast<double>(row) + 0.5) /
+                       static_cast<double>(count);
+        };
+        auto post = [](ChatLog& log, const std::string& id,
+                       const std::string& name,
+                       const std::string& text, bool self,
+                       double now_s) {
+            ChatMessage message;
+            message.agent_id = id;
+            message.display_name = name;
+            message.text = text;
+            message.from_self = self;
+            return log.post(message, now_s);
+        };
+        const std::string kAda =
+            "00000000-0000-0000-0000-000000000001";
+        const std::string kBo =
+            "00000000-0000-0000-0000-000000000002";
+        const std::string kMe =
+            "00000000-0000-0000-0000-000000000003";
+
+        // Search row geometry with a filter attached: still
+        // Search + Type + Close on an empty log, and the
+        // filter line reads the filter's own summary.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatLogFilter filter(&log);
+            ChatPanel panel(&log, &keyboard, &filter,
+                            default_chat_panel(21));
+            check(panel.is_valid(), "chatsearch: panel valid");
+            check(panel.filter() == &filter,
+                  "chatsearch: filter accessor");
+            check(panel.row_count() == 3,
+                  "chatsearch: empty log 3 rows");
+            check(panel.row_kind(0) == ChatPanelRowKind::kSearch,
+                  "chatsearch: empty row 0 is Search");
+            check(panel.row_label(0) == "Search...",
+                  "chatsearch: empty Search label");
+            check(panel.filter_line() ==
+                      "chat filter: no filter (0 messages)",
+                  "chatsearch: empty filter line");
+            check(panel.search_query().empty(),
+                  "chatsearch: empty search query empty");
+            check(!panel.is_filtering(),
+                  "chatsearch: empty not filtering");
+        }
+
+        // Search label states: no keyboard, filtering, long
+        // query truncation.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatLogFilter filter(&log);
+            check(post(log, kAda, "Ada", "hello world", false, 100.0),
+                  "chatsearch: label post runs");
+            ChatPanel panel(&log, &keyboard, &filter,
+                            default_chat_panel(22));
+            check(panel.apply_search_query("hello"),
+                  "chatsearch: label set query runs");
+            check(panel.row_label(1) == "Search: hello",
+                  "chatsearch: filtering Search label");
+            check(panel.is_filtering(),
+                  "chatsearch: filtering after set");
+            check(panel.search_query() == "hello",
+                  "chatsearch: search query reads back");
+            check(panel.filter_line() ==
+                      "chat filter: 1 of 1 matching 'hello'",
+                  "chatsearch: filtering filter line");
+            // A long query that still matches: the second
+            // message is 100 x's, so the 100-x query keeps
+            // one match and the Search row stays row 1.
+            const std::string long_text(100, 'x');
+            check(post(log, kBo, "Bo", long_text, false, 101.0),
+                  "chatsearch: label post long runs");
+            const std::string long_query(100, 'x');
+            check(panel.apply_search_query(long_query),
+                  "chatsearch: long query set runs");
+            check(panel.row_count() == 4,
+                  "chatsearch: long query one match 4 rows");
+            const std::string label = panel.row_label(1);
+            check(label.size() == 80,
+                  "chatsearch: long Search label truncated to 80");
+            check(label.substr(0, 8) == "Search: ",
+                  "chatsearch: long Search label keeps prefix");
+            check(label.substr(label.size() - 3) == "...",
+                  "chatsearch: long Search label ends with ellipsis");
+            // No keyboard: the Search label says so even
+            // with a filter attached (row 1: row 0 is the
+            // one message in the log).
+            ChatPanel no_keyboard(&log, nullptr, &filter,
+                                  default_chat_panel(23));
+            check(no_keyboard.row_label(1) ==
+                      "Search... (no keyboard)",
+                  "chatsearch: nokey Search label");
+        }
+
+        // Clicking Search asks for the keyboard; refusals
+        // (no keyboard, no filter, invalid filter) leave the
+        // panel alone.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatLogFilter filter(&log);
+            check(post(log, kAda, "Ada", "hello", false, 100.0),
+                  "chatsearch: click post runs");
+            ChatPanel panel(&log, &keyboard, &filter,
+                            default_chat_panel(24));
+            const int count = panel.row_count();
+            check(count == 4, "chatsearch: click panel 4 rows");
+            // Row 0 is the message; the Search row is row 1.
+            check(panel.handle_click(0.5, row_v(1, count)),
+                  "chatsearch: Search click runs");
+            check(panel.events().size() == 1,
+                  "chatsearch: Search click one event");
+            check(panel.events()[0].kind ==
+                      ChatPanelEventKind::kSearchRequested,
+                  "chatsearch: Search event search requested");
+            check(panel.visible(),
+                  "chatsearch: Search keeps panel open");
+            // No keyboard.
+            ChatPanel no_keyboard(&log, nullptr, &filter,
+                                  default_chat_panel(25));
+            check(!no_keyboard.handle_click(
+                      0.5, row_v(1, no_keyboard.row_count())),
+                  "chatsearch: nokey Search click refused");
+            check(no_keyboard.last_error() == "no keyboard attached",
+                  "chatsearch: nokey Search error");
+            // Invalid filter.
+            ChatLogFilter bad_filter(nullptr);
+            ChatPanel bad(&log, &keyboard, &bad_filter,
+                          default_chat_panel(26));
+            check(bad.is_valid(),
+                  "chatsearch: invalid filter panel still valid");
+            check(!bad.handle_click(0.5, row_v(1, bad.row_count())),
+                  "chatsearch: invalid filter Search refused");
+            check(bad.last_error() == "filter invalid",
+                  "chatsearch: invalid filter Search error");
+            check(bad.filter_line() == "chat filter: invalid",
+                  "chatsearch: invalid filter line");
+        }
+
+        // Filtered rows: only the matches are listed, oldest
+        // first, capped at max_rows; the unread badge is
+        // untouched by filtering; a message arriving or
+        // pruning away while filtering shows up or drops out.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatLogFilter filter(&log);
+            check(post(log, kAda, "Ada", "hello world", false, 100.0),
+                  "chatsearch: rows post Ada runs");
+            check(post(log, kBo, "Bo", "goodbye", false, 101.0),
+                  "chatsearch: rows post Bo runs");
+            check(post(log, kMe, "Me", "hello again", true, 102.0),
+                  "chatsearch: rows post self runs");
+            ChatPanel panel(&log, &keyboard, &filter,
+                            default_chat_panel(27));
+            check(panel.row_count() == 6,
+                  "chatsearch: unfiltered 6 rows");
+            check(panel.apply_search_query("hello"),
+                  "chatsearch: rows set query runs");
+            check(panel.events().size() == 1,
+                  "chatsearch: set query one event");
+            check(panel.events()[0].kind ==
+                      ChatPanelEventKind::kSearchSet,
+                  "chatsearch: set query event search set");
+            check(panel.row_count() == 5,
+                  "chatsearch: filtered 5 rows");
+            check(panel.row_label(0) == "Ada: hello world",
+                  "chatsearch: filtered row 0 Ada");
+            check(panel.row_label(1) == "You: hello again",
+                  "chatsearch: filtered row 1 self");
+            check(panel.row_kind(2) == ChatPanelRowKind::kSearch,
+                  "chatsearch: filtered row 2 Search");
+            check(panel.row_kind(3) == ChatPanelRowKind::kType,
+                  "chatsearch: filtered row 3 Type");
+            check(panel.row_kind(4) == ChatPanelRowKind::kClose,
+                  "chatsearch: filtered row 4 Close");
+            // Filtering never touches the unread badge.
+            check(panel.unread_badge() == "3 unread",
+                  "chatsearch: filtered badge still 3 unread");
+            check(panel.summary_line() ==
+                      "chat: 3 messages (3 unread)",
+                  "chatsearch: filtered summary still counts all");
+            // A filtered message row is still read-only.
+            check(!panel.handle_click(0.5, row_v(0, 5)),
+                  "chatsearch: filtered message click refused");
+            check(panel.last_error() ==
+                      "message rows are not clickable",
+                  "chatsearch: filtered message click error");
+            // A new matching message arrives: live re-read.
+            check(post(log, kBo, "Bo", "say hello", false, 103.0),
+                  "chatsearch: live post runs");
+            panel.refresh();
+            check(panel.row_count() == 6,
+                  "chatsearch: live arrival 6 rows");
+            check(panel.row_label(2) == "Bo: say hello",
+                  "chatsearch: live arrival newest last");
+            // A match prunes away: it drops out.
+            check(log.prune(100.0 + 300.0 + 1.0) == 1,
+                  "chatsearch: prune drops Ada");
+            panel.refresh();
+            check(panel.row_count() == 5,
+                  "chatsearch: pruned match 5 rows");
+            check(panel.row_label(0) == "You: hello again",
+                  "chatsearch: pruned first row is self");
+            // show() still marks the log read while filtering.
+            check(panel.show(), "chatsearch: show while filtering runs");
+            check(log.unread_count() == 0,
+                  "chatsearch: show marks read while filtering");
+        }
+
+        // The cap applies to matches: the most recent
+        // max_rows matches, oldest first.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatLogFilter filter(&log);
+            ChatPanelConfig config;
+            config.max_rows = 2;
+            ChatPanel panel(&log, &keyboard, &filter,
+                            default_chat_panel(28), config);
+            check(post(log, kAda, "Ada", "hello one", false, 100.0),
+                  "chatsearch: cap post one runs");
+            check(post(log, kBo, "Bo", "hello two", false, 101.0),
+                  "chatsearch: cap post two runs");
+            check(post(log, kAda, "Ada", "hello three", false, 102.0),
+                  "chatsearch: cap post three runs");
+            check(panel.apply_search_query("hello"),
+                  "chatsearch: cap set query runs");
+            check(panel.row_count() == 5,
+                  "chatsearch: cap filtered row count 5");
+            check(panel.row_label(0) == "Bo: hello two",
+                  "chatsearch: cap oldest match is two");
+            check(panel.row_label(1) == "Ada: hello three",
+                  "chatsearch: cap newest match is three");
+        }
+
+        // No match at all: no message rows, the three fixed
+        // rows stay, and clearing the filter restores the
+        // full log.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatLogFilter filter(&log);
+            check(post(log, kAda, "Ada", "hello", false, 100.0),
+                  "chatsearch: nomatch post runs");
+            ChatPanel panel(&log, &keyboard, &filter,
+                            default_chat_panel(29));
+            check(panel.apply_search_query("zzz"),
+                  "chatsearch: nomatch set query runs");
+            check(panel.row_count() == 3,
+                  "chatsearch: nomatch 3 rows");
+            check(panel.row_kind(0) == ChatPanelRowKind::kSearch,
+                  "chatsearch: nomatch row 0 Search");
+            check(panel.filter_line() ==
+                      "chat filter: 0 of 1 matching 'zzz'",
+                  "chatsearch: nomatch filter line");
+            check(panel.clear_search(),
+                  "chatsearch: clear search runs");
+            check(panel.events().size() == 1,
+                  "chatsearch: clear one event");
+            check(panel.events()[0].kind ==
+                      ChatPanelEventKind::kSearchCleared,
+                  "chatsearch: clear event search cleared");
+            check(!panel.is_filtering(),
+                  "chatsearch: clear stops filtering");
+            check(panel.row_count() == 4,
+                  "chatsearch: cleared 4 rows");
+            check(panel.row_label(0) == "Ada: hello",
+                  "chatsearch: cleared row 0 Ada");
+            check(panel.row_label(1) == "Search...",
+                  "chatsearch: cleared Search label");
+        }
+
+        // Refusals leave the previous query live: an
+        // over-long query, no filter attached, an invalid
+        // filter, an invalid panel.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatLogFilter filter(&log);
+            check(post(log, kAda, "Ada", "hello", false, 100.0),
+                  "chatsearch: refusal post runs");
+            ChatPanel panel(&log, &keyboard, &filter,
+                            default_chat_panel(30));
+            check(panel.apply_search_query("hello"),
+                  "chatsearch: refusal set query runs");
+            const std::string too_long(129, 'x');
+            check(!panel.apply_search_query(too_long),
+                  "chatsearch: over-long query refused");
+            check(panel.last_error() == "query too long",
+                  "chatsearch: over-long query error");
+            check(panel.search_query() == "hello",
+                  "chatsearch: over-long keeps previous query");
+            check(panel.events().empty(),
+                  "chatsearch: refused set emits nothing");
+            check(panel.row_count() == 4,
+                  "chatsearch: refused set rows unchanged");
+            // No filter attached.
+            ChatPanel no_filter(&log, &keyboard,
+                                default_chat_panel(31));
+            check(!no_filter.apply_search_query("hello"),
+                  "chatsearch: no-filter apply refused");
+            check(no_filter.last_error() == "no filter attached",
+                  "chatsearch: no-filter apply error");
+            check(!no_filter.clear_search(),
+                  "chatsearch: no-filter clear refused");
+            // Invalid filter.
+            ChatLogFilter bad_filter(nullptr);
+            ChatPanel bad(&log, &keyboard, &bad_filter,
+                          default_chat_panel(32));
+            check(!bad.apply_search_query("hello"),
+                  "chatsearch: invalid filter apply refused");
+            check(bad.last_error() == "invalid chat filter",
+                  "chatsearch: invalid filter apply error");
+            // Invalid panel.
+            ChatPanel null_log(nullptr, &keyboard, &filter);
+            check(!null_log.apply_search_query("hello"),
+                  "chatsearch: invalid panel apply refused");
+            check(null_log.last_error() == "invalid panel",
+                  "chatsearch: invalid panel apply error");
+        }
+
+        // set_filter attaches and detaches at runtime: the
+        // rows follow the attached filter at once, and
+        // detaching returns to the unfiltered log.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatLogFilter filter(&log);
+            check(post(log, kAda, "Ada", "hello", false, 100.0),
+                  "chatsearch: attach post Ada runs");
+            check(post(log, kBo, "Bo", "goodbye", false, 101.0),
+                  "chatsearch: attach post Bo runs");
+            check(filter.set_query("hello"),
+                  "chatsearch: attach preset query runs");
+            ChatPanel panel(&log, &keyboard, default_chat_panel(33));
+            check(panel.row_count() == 5,
+                  "chatsearch: before attach 5 rows");
+            panel.set_filter(&filter);
+            check(panel.row_count() == 4,
+                  "chatsearch: after attach 4 rows");
+            check(panel.row_label(0) == "Ada: hello",
+                  "chatsearch: after attach row 0 Ada");
+            check(panel.filter() == &filter,
+                  "chatsearch: filter accessor after attach");
+            panel.set_filter(nullptr);
+            check(panel.filter() == nullptr,
+                  "chatsearch: filter accessor after detach");
+            check(panel.row_count() == 5,
+                  "chatsearch: after detach 5 rows");
+            check(panel.row_label(1) == "Bo: goodbye",
+                  "chatsearch: after detach row 1 Bo");
+            check(panel.filter_line().empty(),
+                  "chatsearch: filter line empty after detach");
+        }
+
+        // End to end: the whole path the app will wire — aim
+        // the laser pointer at the Search row, press and
+        // release, the panel asks for the keyboard, the
+        // wearer types the query and submits, the app hands
+        // the submitted text back, the rows filter.
+        {
+            ChatLog log;
+            VrKeyboard keyboard;
+            ChatLogFilter filter(&log);
+            check(post(log, kAda, "Ada", "hello world", false, 100.0),
+                  "chatsearch: e2e post Ada runs");
+            check(post(log, kBo, "Bo", "goodbye", false, 101.0),
+                  "chatsearch: e2e post Bo runs");
+            ChatPanel panel(&log, &keyboard, &filter,
+                            default_chat_panel(34));
+            check(panel.row_count() == 5,
+                  "chatsearch: e2e 5 rows to start");
+            UiPointer pointer;
+            check(pointer.add_panel(panel.panel()),
+                  "chatsearch: e2e pointer add panel runs");
+            // The panel is 0.9 m wide, 0.5 m high, centre
+            // (1.5, 0, 1.6), so the middle of the Search row
+            // (row 2 of 5) sits at (1.5, 0, 1.6) — v 0.5 —
+            // and the ray from the origin through it is
+            // (1.5, 0, 0) from (0, 0, 1.6).
+            const double ray_origin[3] = {0.0, 0.0, 1.6};
+            const double ray_dir[3] = {1.5, 0.0, 0.0};
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "chatsearch: e2e pointer aim runs");
+            check(near(pointer.hover().v, 0.5),
+                  "chatsearch: e2e hover v is the Search row");
+            check(pointer.update(ray_origin, ray_dir, true),
+                  "chatsearch: e2e pointer press runs");
+            check(pointer.update(ray_origin, ray_dir, false),
+                  "chatsearch: e2e pointer release runs");
+            bool saw_click = false;
+            UiEvent click_event;
+            for (const UiEvent& event : pointer.events()) {
+                if (event.kind == UiEventKind::kClick) {
+                    saw_click = true;
+                    click_event = event;
+                }
+            }
+            check(saw_click, "chatsearch: e2e pointer emits click");
+            check(panel.handle_ui_event(click_event),
+                  "chatsearch: e2e panel takes the click");
+            check(panel.events().size() == 1,
+                  "chatsearch: e2e click one event");
+            check(panel.events()[0].kind ==
+                      ChatPanelEventKind::kSearchRequested,
+                  "chatsearch: e2e click asks for keyboard");
+            // The wearer types "hello": h is row 2 col 5, e
+            // row 1 col 2, l row 2 col 8, o row 1 col 8.
+            check(keyboard.press_key(2, 5),
+                  "chatsearch: e2e type h runs");
+            check(keyboard.press_key(1, 2),
+                  "chatsearch: e2e type e runs");
+            check(keyboard.press_key(2, 8),
+                  "chatsearch: e2e type l runs");
+            check(keyboard.press_key(2, 8),
+                  "chatsearch: e2e type l runs");
+            check(keyboard.press_key(1, 8),
+                  "chatsearch: e2e type o runs");
+            check(keyboard.text() == "hello",
+                  "chatsearch: e2e draft is hello");
+            check(keyboard.submit(),
+                  "chatsearch: e2e submit runs");
+            check(keyboard.events().size() == 1,
+                  "chatsearch: e2e submit one event");
+            check(keyboard.events()[0].kind ==
+                      KeyboardEventKind::kSubmitted,
+                  "chatsearch: e2e submit event submitted");
+            check(keyboard.events()[0].text == "hello",
+                  "chatsearch: e2e submit carries hello");
+            check(panel.apply_search_query(keyboard.events()[0].text),
+                  "chatsearch: e2e apply submitted query runs");
+            panel.refresh();
+            check(panel.row_count() == 4,
+                  "chatsearch: e2e filtered 4 rows");
+            check(panel.row_label(0) == "Ada: hello world",
+                  "chatsearch: e2e filtered row 0 Ada");
+            check(panel.row_label(1) == "Search: hello",
+                  "chatsearch: e2e filtered Search label");
+        }
     }
 
     check(!default_report_dir().empty(), "diag: default report dir set");
