@@ -254,6 +254,32 @@
 //     at the store's live options without breaking
 //     write-through — until that lands, the panel's clicks
 //     and the app's calls must not be wired at once.
+//   * use_canned_phrase() / set_canned_phrase_target() —
+//     the app owns the M10.3 canned phrases (M15.3):
+//     use a phrase row as an app call — the phrase drops
+//     into the M6 keyboard draft or posts straight to
+//     the M4 log as a local echo, whichever target the
+//     panel holds — and switch the target as an app call
+//     too, so the mirror window's quick replies and any
+//     Touch shortcut never drive the panel by hand; the
+//     panel's rows still drive it directly on a click,
+//     the way the gesture picker's rows still start the
+//     player. The panel's own events are forwarded as the
+//     app's (kCannedPhraseInserted / kCannedPhraseSent /
+//     kCannedPhraseClosed, carrying the phrase and the
+//     time), and a target switch emits the app's own
+//     kCannedPhraseTargetChanged (the panel emits nothing
+//     on a switch). The calls require a session running
+//     — a phrase is the wearer speaking in-world — and
+//     use_canned_phrase is a clock call; the switch is
+//     not: the target is a preference that survives
+//     logout, so it switches before login too and never
+//     moves the app's clock floor, the way the name-tag
+//     options do. A stop never touches the panel: the
+//     target the wearer picked survives logout, and the
+//     draft is cleared by the keyboard disarm. Sending a
+//     phrase to the grid still waits on the lp_* chat
+//     surface.
 //   * clear_chat_search() — the app owns the M10.5
 //     filter's clear path (M14.3): one call clears the
 //     filter on the chat panel and, when the keyboard is
@@ -320,7 +346,8 @@
 // details panel, the onboarding gate, the chat-toast
 // notifier, the keyboard, the keyboard dispatch, the mic,
 // the chat scope selector, the gesture player, the
-// typing indicator, and the name-tag options store are
+// typing indicator, the name-tag options store, and the
+// canned phrases panel are
 // optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
@@ -334,7 +361,10 @@
 // and the session runs without text entry, no mic means
 // the mic calls refuse and the session runs without the
 // app driving mute / mode / talk — the mic itself, if the
-// caller drives it by hand, still works).
+// caller drives it by hand, still works, no canned phrases
+// panel means the phrase calls refuse and the session runs
+// without the app driving the quick replies — the panel
+// itself, if the caller drives it by hand, still works).
 // The panels in VrAppPanels are optional the same way:
 // a null entry is never registered. When the details panel
 // is wired only through VrAppPanels (the trailing details
@@ -475,6 +505,18 @@ namespace lpoculus {
 // successful set, even a set of the value already held, so
 // the app forwards that too: the options are the authority
 // on what changed, and the app never second-guesses them.
+// kCannedPhraseInserted / kCannedPhraseSent /
+// kCannedPhraseClosed are the M10.3 panel's own events
+// forwarded as the app's (M15.3): the phrase that was
+// inserted / sent, in the text field, and the time it
+// happened at, in at_s — a close carries an empty text.
+// kCannedPhraseTargetChanged is the app's own event for a
+// target switch (M15.3): the panel emits nothing on a
+// switch, so the app emits the change — the target after
+// the call, in the target field — the way it emits the
+// scope change the selector never reports (M14.5). A
+// switch to the target already held is a no-op success
+// with no event.
 enum class VrAppEventKind : int {
     kSessionStarted = 0,
     kSessionStopped = 1,
@@ -497,6 +539,10 @@ enum class VrAppEventKind : int {
     kTypingExpired = 18,
     kNameTagSettingChanged = 19,
     kNameTagReset = 20,
+    kCannedPhraseInserted = 21,
+    kCannedPhraseSent = 22,
+    kCannedPhraseClosed = 23,
+    kCannedPhraseTargetChanged = 24,
 };
 
 struct VrAppEvent {
@@ -542,6 +588,10 @@ struct VrAppEvent {
     // 0 / 1; max_distance_m the plain value); 0 for every
     // other kind (and for kNameTagReset).
     double value = 0.0;
+    // The phrase target after the change, for
+    // kCannedPhraseTargetChanged; kDraft for every other
+    // kind.
+    PhraseTarget target = PhraseTarget::kDraft;
 };
 
 // --- App hooks --------------------------------------------------------
@@ -596,7 +646,8 @@ struct VrAppPanels {
 // panel, the onboarding gate, the chat-toast
 // notifier, the keyboard, the keyboard dispatch, the
 // mic, the chat scope selector, the gesture player,
-// the typing indicator, and the name-tag options store
+// the typing indicator, the name-tag options store,
+// and the canned phrases panel
 // are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
@@ -624,6 +675,19 @@ struct VrAppPanels {
 // name-tag store is always valid — it keeps no invalid
 // state and its setters gate every value — so a wired store
 // never makes an invalid app, the way a wired mic never does.
+// A wired canned phrases panel must be valid too — a panel
+// on an invalid UiPanel or with no usable destination makes
+// an invalid app, the way a wired notifier or dispatch
+// does. The panel fills from VrAppPanels the same way the
+// gesture player fills from the picker (M14.6): when it is
+// wired only through the panels struct (the trailing panel
+// argument left null), it is the panel the app drives —
+// the caller names it once, in the struct, and gets both
+// the panel registration (M13.3) and the phrase ownership
+// (M15.3); a trailing panel, when one is given, wins. A
+// panels struct with no canned phrases panel fills nothing
+// — the app simply has no panel wired, and the phrase calls
+// refuse.
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -642,7 +706,8 @@ public:
           ChatScopeSelector* scope = nullptr,
           GesturePlayer* player = nullptr,
           TypingIndicator* typing = nullptr,
-          NameTagOptionsStore* nametag_store = nullptr)
+          NameTagOptionsStore* nametag_store = nullptr,
+          CannedPhrasesPanel* phrases = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -665,6 +730,7 @@ public:
                              : nullptr)),
           typing_(typing),
           nametag_store_(nametag_store),
+          phrases_(phrases != nullptr ? phrases : wired.canned_phrases),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
@@ -676,7 +742,8 @@ public:
                  (dispatch == nullptr || dispatch->is_valid()) &&
                  (scope_ == nullptr || scope_->is_valid()) &&
                  (typing == nullptr ||
-                  valid_typing_config(typing->config()))) {}
+                  valid_typing_config(typing->config())) &&
+                 (phrases_ == nullptr || phrases_->is_valid())) {}
 
     // True when the app was built on a live play-time
     // session and idle tracker. False apps refuse every
@@ -1281,6 +1348,64 @@ public:
                                const double head_orientation[4],
                                NameTagState* out) const;
 
+    // Use a canned phrase (M15.3): apply the phrase at
+    // `row` (0..7) the way a click on that row would — the
+    // phrase drops into the M6 keyboard draft, or posts
+    // straight to the M4 chat log as a local echo,
+    // whichever target the panel holds — so the mirror
+    // window's quick replies and any Touch shortcut use a
+    // phrase without driving the panel by hand. The
+    // panel's own events are forwarded as the app's
+    // (kCannedPhraseInserted / kCannedPhraseSent,
+    // carrying the phrase and the time it happened at).
+    // The Close row (8) is not a phrase: it refuses here
+    // (the panel closes through the panel manager, not
+    // through a phrase call), the same way a row outside
+    // the table refuses. Refuses on an invalid app, with
+    // no canned phrases panel wired, with no session
+    // running, or when the panel refuses (a hidden panel,
+    // a target with no destination, a phrase the keyboard
+    // refuses past the draft cap, or a post the log
+    // refuses) — the draft and the log untouched,
+    // last_error from the panel. Requires a session: a
+    // phrase is the wearer speaking in-world. A clock
+    // call: it takes a now_s, refuses a non-finite or
+    // backwards clock, and moves the app's clock floor on
+    // success, the way play_gesture does.
+    bool use_canned_phrase(int row, double now_s);
+    // Switch the phrase target (M15.3): the draft or the
+    // direct send, as an app call — the target the next
+    // use_canned_phrase goes to. The app emits one
+    // kCannedPhraseTargetChanged carrying the target
+    // after the call (the panel emits nothing on a
+    // switch); switching to the target already held is a
+    // no-op success with no event. Switching never moves
+    // text: a half-typed draft stays in the keyboard, a
+    // sent phrase stays in the log. Refuses on an invalid
+    // app, with no canned phrases panel wired, or on an
+    // invalid target — the target untouched, last_error
+    // from the panel. Does NOT require a session running:
+    // the target is a preference that survives logout,
+    // the way the name-tag options do. Not a clock call:
+    // it never moves the app's clock floor.
+    bool set_canned_phrase_target(PhraseTarget target);
+
+    // The phrase target the next use goes to (M15.3):
+    // the panel's target, kDraft when no panel is wired.
+    // A read-only call: it never requires a session
+    // running.
+    PhraseTarget canned_phrase_target() const {
+        return phrases_ != nullptr ? phrases_->target()
+                                   : PhraseTarget::kDraft;
+    }
+    // One line for the mirror window (M15.3): the panel's
+    // own summary line ("Canned phrases: 8 phrases (to
+    // draft)" / "(direct send)"), or "" when no panel is
+    // wired. A read-only call.
+    std::string canned_phrases_summary_line() const {
+        return phrases_ != nullptr ? phrases_->summary_line() : "";
+    }
+
     // The scope the next message goes to (M14.5), read
     // live from the wired selector — kNearby when no
     // selector is wired. A read-only call: it never
@@ -1394,6 +1519,13 @@ public:
     NameTagOptionsStore* nametag_store() const {
         return nametag_store_;
     }
+    // The wired canned phrases panel (M15.3) — the
+    // trailing argument when one was given, otherwise the
+    // panel from VrAppPanels (the panel the session
+    // registers); null when neither is wired. The Win32
+    // leg reads the summary line through the app, not
+    // through this pointer. A read-only call.
+    CannedPhrasesPanel* canned_phrases() const { return phrases_; }
 
     // The armed keyboard submit target (M13.6): kChat while
     // the keyboard is open for a draft, kSearch while it is
@@ -1498,6 +1630,16 @@ private:
     // store is wired or the call changed nothing.
     void forward_nametag_events();
 
+    // Forward the canned phrases panel's events from the
+    // last panel call into events_, mapping
+    // kPhraseInserted / kPhraseSent / kClosed onto the
+    // app's kCannedPhraseInserted / kCannedPhraseSent /
+    // kCannedPhraseClosed, carrying the phrase and the
+    // time it happened at, in the panel's own order.
+    // No-op when no panel is wired or the call changed
+    // nothing.
+    void forward_canned_phrase_events();
+
     // Refresh the cached status block from the wired
     // MirrorStatus at now_s (M12.7). No-op when no status
     // is wired; a block refusal keeps the last good block
@@ -1543,6 +1685,7 @@ private:
     GesturePlayer* player_ = nullptr;
     TypingIndicator* typing_ = nullptr;
     NameTagOptionsStore* nametag_store_ = nullptr;
+    CannedPhrasesPanel* phrases_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;

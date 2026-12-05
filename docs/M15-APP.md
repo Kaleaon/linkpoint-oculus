@@ -52,8 +52,8 @@ linkpoint-base.
   checks, 0 failures (89 new). The Filament leg drawing
   the tags is Windows-gated; wiring the panel to the
   store's options is the leg's follow-up.
-- [ ] **M15.3 canned phrases owned by the app**:
-  `VrApp` takes an optional trailing
+- [x] **M15.3 canned phrases owned by the app**
+  (Dec 5, 2026): `VrApp` takes an optional trailing
   `CannedPhrasesPanel*` (the panel already registers
   through `VrAppPanels`) and owns the M10.3 phrases —
   send a phrase straight to the M4 log as a local echo,
@@ -63,8 +63,10 @@ linkpoint-base.
   rows still drive it directly on a click, the way the
   gesture picker's rows still start the player. The
   target switch (draft vs send-direct) is an app call
-  too. Sending a phrase to the grid still waits on the
-  `lp_*` chat surface in linkpoint-base.
+  too. Harness 8352 checks, 0 failures (93 new) — see
+  docs/M15-CANNED-PHRASES.md. Sending a phrase to the
+  grid still waits on the `lp_*` chat surface in
+  linkpoint-base.
 - [ ] **M15.4 mute panel owned by the app**:
   `VrApp` owns the M9.3 mute panel — unmute one avatar
   and unmute-all as app calls, so the mirror window's

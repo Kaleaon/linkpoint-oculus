@@ -133,6 +133,27 @@ void VrApp::forward_nametag_events() {
     }
 }
 
+void VrApp::forward_canned_phrase_events() {
+    if (phrases_ == nullptr) return;
+    for (const CannedPhraseEvent& e : phrases_->events()) {
+        VrAppEvent forwarded;
+        switch (e.kind) {
+            case CannedPhraseEventKind::kPhraseInserted:
+                forwarded.kind = VrAppEventKind::kCannedPhraseInserted;
+                break;
+            case CannedPhraseEventKind::kPhraseSent:
+                forwarded.kind = VrAppEventKind::kCannedPhraseSent;
+                break;
+            case CannedPhraseEventKind::kClosed:
+                forwarded.kind = VrAppEventKind::kCannedPhraseClosed;
+                break;
+        }
+        forwarded.text = e.text;
+        forwarded.at_s = e.at_s;
+        events_.push_back(forwarded);
+    }
+}
+
 bool VrApp::register_panels() {
     if (panels_ == nullptr) return true;
     // Register one plain panel: skip it when it is not
@@ -1080,6 +1101,72 @@ bool VrApp::reset_nametag_options() {
     return true;
 }
 
+bool VrApp::use_canned_phrase(int row, double now_s) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (phrases_ == nullptr) {
+        last_error_ = "VrApp: no canned phrases panel wired";
+        return false;
+    }
+    if (!valid_now(now_s)) return false;
+    if (!play_time_->is_running()) {
+        last_error_ = "VrApp: no session running";
+        return false;
+    }
+    // Phrase rows only: the Close row is not a phrase,
+    // and a row outside the table is a caller bug, not a
+    // click — the panel closes through the manager.
+    if (row < 0 || row >= canned_phrase_count()) {
+        last_error_ = "VrApp: invalid canned phrase row";
+        return false;
+    }
+    // The row's centre, top to bottom: row 0 spans v
+    // (8/9, 1], row 7 spans v [0, 1/9). The centre sits
+    // half a row from every boundary, so the panel's
+    // row_at convention lands on this row whatever the
+    // binary rounding — the app never reimplements the
+    // row geometry, it clicks the row's middle.
+    const double v = 1.0 - (static_cast<double>(row) + 0.5) /
+                               static_cast<double>(kCannedPhraseRowCount);
+    if (!phrases_->handle_click(0.5, v, now_s)) {
+        last_error_ = phrases_->last_error();
+        return false;
+    }
+    last_now_s_ = now_s;
+    forward_canned_phrase_events();
+    return true;
+}
+
+bool VrApp::set_canned_phrase_target(PhraseTarget target) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (phrases_ == nullptr) {
+        last_error_ = "VrApp: no canned phrases panel wired";
+        return false;
+    }
+    // A switch to the target already held is a no-op
+    // success with no event, the way a scope set that
+    // changes nothing is — the panel itself reports
+    // nothing on a switch, so the app is the only voice
+    // for it, and it stays quiet when nothing changed.
+    if (phrases_->target() == target) return true;
+    if (!phrases_->set_target(target)) {
+        last_error_ = phrases_->last_error();
+        return false;
+    }
+    VrAppEvent changed;
+    changed.kind = VrAppEventKind::kCannedPhraseTargetChanged;
+    changed.target = phrases_->target();
+    events_.push_back(changed);
+    return true;
+}
+
 bool VrApp::nametag_tag_state_for(const SocialRoster& roster,
                                   const std::string& agent_id,
                                   const double head_position[3],
@@ -1130,6 +1217,14 @@ const char* VrApp::event_name(VrAppEventKind kind) {
         case VrAppEventKind::kNameTagSettingChanged:
             return "nametag-setting-changed";
         case VrAppEventKind::kNameTagReset: return "nametag-reset";
+        case VrAppEventKind::kCannedPhraseInserted:
+            return "canned-phrase-inserted";
+        case VrAppEventKind::kCannedPhraseSent:
+            return "canned-phrase-sent";
+        case VrAppEventKind::kCannedPhraseClosed:
+            return "canned-phrase-closed";
+        case VrAppEventKind::kCannedPhraseTargetChanged:
+            return "canned-phrase-target-changed";
     }
     return "unknown";
 }

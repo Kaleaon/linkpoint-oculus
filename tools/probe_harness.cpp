@@ -27661,6 +27661,463 @@ int main(int argc, char** argv) {
         std::filesystem::remove_all(appnametag_tmp);
     }
 
+    // --- M15.3 canned phrases owned by the app -----------------------
+    // The app owns the M10.3 phrases: use_canned_phrase()
+    // applies a phrase row as an app call — into the M6
+    // keyboard draft, or straight to the M4 log as a local
+    // echo, whichever target the panel holds — and
+    // set_canned_phrase_target() switches the target as an
+    // app call, so the mirror window's quick replies and
+    // any Touch shortcut never drive the panel by hand,
+    // and the panel's rows still drive it directly on a
+    // click. The panel's own events are forwarded as the
+    // app's, and a target switch emits the app's own
+    // kCannedPhraseTargetChanged.
+    {
+        auto phrase_events_are = [](const VrApp& app,
+                                    std::vector<VrAppEvent> want) {
+            if (app.events().size() != want.size()) return false;
+            for (size_t i = 0; i < want.size(); ++i) {
+                const VrAppEvent& got = app.events()[i];
+                const VrAppEvent& exp = want[i];
+                if (got.kind != exp.kind || got.text != exp.text ||
+                    got.at_s != exp.at_s ||
+                    got.target != exp.target) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        auto phrase_inserted = [](const std::string& text, double at) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kCannedPhraseInserted;
+            e.text = text;
+            e.at_s = at;
+            return e;
+        };
+        auto phrase_sent = [](const std::string& text, double at) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kCannedPhraseSent;
+            e.text = text;
+            e.at_s = at;
+            return e;
+        };
+        auto phrase_target_changed = [](PhraseTarget target) {
+            VrAppEvent e;
+            e.kind = VrAppEventKind::kCannedPhraseTargetChanged;
+            e.target = target;
+            return e;
+        };
+
+        // The wired case: a fresh app keeps the panel, reads
+        // the draft target and the panel's summary line, and
+        // the session starts.
+        {
+            VrKeyboard kb;
+            ChatLog log;
+            CannedPhrasesPanel panel(&kb, &log, "me", "Me");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, &panel);
+            check(app.is_valid(), "appphrases: wired app valid");
+            check(app.canned_phrases() == &panel,
+                  "appphrases: panel kept");
+            check(app.canned_phrase_target() == PhraseTarget::kDraft,
+                  "appphrases: fresh target is draft");
+            check(app.canned_phrases_summary_line() ==
+                      "Canned phrases: 8 phrases (to draft)",
+                  "appphrases: fresh summary line");
+            check(app.start_session(100.0),
+                  "appphrases: wired start runs");
+        }
+
+        // The fill-from-panels case: a panel wired only
+        // through VrAppPanels is the panel the app drives,
+        // and a trailing panel wins over it.
+        {
+            VrKeyboard kb;
+            ChatLog log;
+            CannedPhrasesPanel panel(&kb, &log, "me", "Me");
+            CannedPhrasesPanel other(&kb, &log, "me", "Me");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrAppPanels wired;
+            wired.canned_phrases = &panel;
+            VrApp filled(&session, &idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), nullptr, nullptr, wired);
+            check(filled.is_valid(),
+                  "appphrases: panels-filled app valid");
+            check(filled.canned_phrases() == &panel,
+                  "appphrases: panels fill the panel");
+            VrApp trailing(&session, &idle, nullptr, nullptr, nullptr,
+                           VrAppHooks(), nullptr, nullptr, wired,
+                           nullptr, nullptr, nullptr, nullptr, nullptr,
+                           nullptr, nullptr, nullptr, nullptr, &other);
+            check(trailing.canned_phrases() == &other,
+                  "appphrases: trailing panel wins");
+        }
+
+        // The draft case: two phrase rows land in the
+        // keyboard draft with the space separator, the
+        // insert events carry the phrase and the time, and
+        // the use moves the app's clock floor.
+        {
+            VrKeyboard kb;
+            ChatLog log;
+            CannedPhrasesPanel panel(&kb, &log, "me", "Me");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, &panel);
+            check(app.start_session(100.0),
+                  "appphrases: draft start runs");
+            check(app.use_canned_phrase(0, 101.0),
+                  "appphrases: Hello! use runs");
+            check(kb.text() == "Hello!",
+                  "appphrases: Hello! lands in the draft");
+            check(phrase_events_are(
+                      app, {phrase_inserted("Hello!", 101.0)}),
+                  "appphrases: Hello! emits inserted");
+            check(app.last_seen_s() == 101.0,
+                  "appphrases: use moves the clock");
+            check(app.use_canned_phrase(1, 102.0),
+                  "appphrases: Follow me use runs");
+            check(kb.text() == "Hello! Follow me",
+                  "appphrases: phrases join with a space");
+            check(phrase_events_are(
+                      app, {phrase_inserted("Follow me", 102.0)}),
+                  "appphrases: Follow me emits inserted");
+            check(log.count() == 0,
+                  "appphrases: draft uses post nothing");
+        }
+
+        // The target switch: it needs no session and moves
+        // no clock, a switch to the target already held is
+        // a no-op with no event, and an invalid target
+        // refuses with the target untouched.
+        {
+            VrKeyboard kb;
+            ChatLog log;
+            CannedPhrasesPanel panel(&kb, &log, "me", "Me");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, &panel);
+            check(app.set_canned_phrase_target(
+                      PhraseTarget::kSendDirect),
+                  "appphrases: switch to direct runs");
+            check(phrase_events_are(
+                      app,
+                      {phrase_target_changed(
+                          PhraseTarget::kSendDirect)}),
+                  "appphrases: switch emits target-changed");
+            check(app.canned_phrase_target() ==
+                      PhraseTarget::kSendDirect,
+                  "appphrases: target reads direct");
+            check(app.canned_phrases_summary_line() ==
+                      "Canned phrases: 8 phrases (direct send)",
+                  "appphrases: summary follows the target");
+            check(app.last_seen_s() == -1.0,
+                  "appphrases: switch moves no clock");
+            check(app.set_canned_phrase_target(
+                      PhraseTarget::kSendDirect),
+                  "appphrases: repeat switch runs");
+            check(app.events().empty(),
+                  "appphrases: repeat switch emits nothing");
+            check(app.set_canned_phrase_target(PhraseTarget::kDraft),
+                  "appphrases: switch back runs");
+            check(phrase_events_are(
+                      app,
+                      {phrase_target_changed(PhraseTarget::kDraft)}),
+                  "appphrases: switch back emits");
+            check(!app.set_canned_phrase_target(
+                      static_cast<PhraseTarget>(99)),
+                  "appphrases: invalid target refuses");
+            check(app.canned_phrase_target() == PhraseTarget::kDraft,
+                  "appphrases: invalid switch leaves target");
+            check(app.events().empty(),
+                  "appphrases: invalid switch emits nothing");
+            check(!app.last_error().empty(),
+                  "appphrases: invalid switch sets an error");
+        }
+
+        // The direct-send case: a phrase posts to the log
+        // as a local echo with the wearer's identity, counts
+        // toward the unread badge, and the send event
+        // carries the phrase and the time.
+        {
+            VrKeyboard kb;
+            ChatLog log;
+            CannedPhrasesPanel panel(&kb, &log, "me", "Me");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, &panel);
+            check(app.set_canned_phrase_target(
+                      PhraseTarget::kSendDirect),
+                  "appphrases: direct switch runs");
+            check(app.start_session(100.0),
+                  "appphrases: direct start runs");
+            check(app.use_canned_phrase(2, 110.0),
+                  "appphrases: Thank you use runs");
+            check(log.count() == 1,
+                  "appphrases: direct send posts one");
+            check(log.messages()[0].text == "Thank you" &&
+                      log.messages()[0].from_self &&
+                      log.messages()[0].agent_id == "me" &&
+                      log.messages()[0].display_name == "Me" &&
+                      log.messages()[0].posted_s == 110.0,
+                  "appphrases: direct send is a local echo");
+            check(log.unread_count() == 1,
+                  "appphrases: direct send counts unread");
+            check(phrase_events_are(
+                      app, {phrase_sent("Thank you", 110.0)}),
+                  "appphrases: direct send emits sent");
+            check(kb.text().empty(),
+                  "appphrases: direct send leaves the draft");
+        }
+
+        // The refusals: no panel, no session, a bad row, a
+        // backwards or non-finite clock, a hidden panel, and
+        // a phrase the keyboard refuses past the draft cap —
+        // each leaves the draft and the log alone and emits
+        // nothing.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp unwired(&session, &idle);
+            check(!unwired.use_canned_phrase(0, 100.0),
+                  "appphrases: unwired use refuses");
+            check(!unwired.set_canned_phrase_target(
+                      PhraseTarget::kSendDirect),
+                  "appphrases: unwired switch refuses");
+            check(unwired.canned_phrase_target() ==
+                      PhraseTarget::kDraft,
+                  "appphrases: unwired target reads draft");
+            check(unwired.canned_phrases_summary_line().empty(),
+                  "appphrases: unwired summary empty");
+            check(unwired.events().empty(),
+                  "appphrases: unwired calls emit nothing");
+
+            VrKeyboard kb;
+            ChatLog log;
+            CannedPhrasesPanel panel(&kb, &log, "me", "Me");
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, &panel);
+            check(!app.use_canned_phrase(0, 100.0),
+                  "appphrases: no-session use refuses");
+            check(app.events().empty(),
+                  "appphrases: no-session use emits nothing");
+            check(app.start_session(100.0),
+                  "appphrases: refusal start runs");
+            const double kNaN =
+                std::numeric_limits<double>::quiet_NaN();
+            check(!app.use_canned_phrase(-1, 101.0),
+                  "appphrases: row -1 refuses");
+            check(!app.use_canned_phrase(8, 101.0),
+                  "appphrases: Close row refuses");
+            check(!app.use_canned_phrase(9, 101.0),
+                  "appphrases: row 9 refuses");
+            check(!app.use_canned_phrase(0, kNaN),
+                  "appphrases: NaN clock refuses");
+            check(app.use_canned_phrase(0, 101.0),
+                  "appphrases: Hello! use runs");
+            check(!app.use_canned_phrase(1, 100.5),
+                  "appphrases: backwards clock refuses");
+            check(kb.text() == "Hello!" && log.count() == 0,
+                  "appphrases: refusals leave draft and log");
+            check(app.events().empty(),
+                  "appphrases: refusals emit nothing");
+            check(!app.last_error().empty(),
+                  "appphrases: refusal sets an error");
+
+            panel.set_visible(false);
+            check(!app.use_canned_phrase(1, 102.0),
+                  "appphrases: hidden panel refuses");
+            check(kb.text() == "Hello!",
+                  "appphrases: hidden click leaves the draft");
+            panel.set_visible(true);
+            check(app.use_canned_phrase(1, 102.0),
+                  "appphrases: reshown panel runs");
+            check(kb.text() == "Hello! Follow me",
+                  "appphrases: reshown use lands");
+        }
+
+        // The cap case: a keyboard with an 8-char draft
+        // takes "Hello!" and refuses the next phrase past
+        // the cap, with the draft untouched.
+        {
+            VrKeyboard small(KeyboardConfig{8});
+            ChatLog log;
+            CannedPhrasesPanel panel(&small, &log, "me", "Me");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, &panel);
+            check(app.start_session(100.0),
+                  "appphrases: cap start runs");
+            check(app.use_canned_phrase(0, 101.0),
+                  "appphrases: cap Hello! runs");
+            check(small.text() == "Hello!",
+                  "appphrases: cap draft holds Hello!");
+            check(!app.use_canned_phrase(1, 102.0),
+                  "appphrases: cap overflow refuses");
+            check(small.text() == "Hello!",
+                  "appphrases: cap refusal leaves the draft");
+            check(app.events().empty(),
+                  "appphrases: cap refusal emits nothing");
+            check(log.count() == 0,
+                  "appphrases: cap refusal posts nothing");
+        }
+
+        // The destination cases: a log-only panel refuses
+        // a draft insert and sends direct, and a
+        // keyboard-only panel refuses a direct send.
+        {
+            VrKeyboard kb;
+            ChatLog log;
+            CannedPhrasesPanel log_only(nullptr, &log, "me", "Me");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, &log_only);
+            check(app.start_session(100.0),
+                  "appphrases: log-only start runs");
+            check(!app.use_canned_phrase(0, 101.0),
+                  "appphrases: log-only draft refuses");
+            check(app.set_canned_phrase_target(
+                      PhraseTarget::kSendDirect),
+                  "appphrases: log-only switch runs");
+            check(app.use_canned_phrase(3, 102.0),
+                  "appphrases: log-only direct runs");
+            check(log.count() == 1 &&
+                      log.messages()[0].text == "BRB",
+                  "appphrases: log-only direct posts BRB");
+
+            CannedPhrasesPanel kb_only(&kb);
+            PlayTimeStore store2;
+            PlayTimeSession session2(&store2);
+            IdleTracker idle2(IdleConfig{30.0});
+            VrApp app2(&session2, &idle2, nullptr, nullptr, nullptr,
+                       VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                       nullptr, nullptr, nullptr, nullptr, nullptr,
+                       nullptr, nullptr, nullptr, nullptr, &kb_only);
+            check(app2.start_session(103.0),
+                  "appphrases: keyboard-only start runs");
+            check(app2.use_canned_phrase(0, 104.0),
+                  "appphrases: keyboard-only draft runs");
+            check(kb.text() == "Hello!",
+                  "appphrases: keyboard-only draft holds it");
+            check(app2.set_canned_phrase_target(
+                      PhraseTarget::kSendDirect),
+                  "appphrases: keyboard-only switch runs");
+            check(!app2.use_canned_phrase(1, 105.0),
+                  "appphrases: keyboard-only direct refuses");
+            check(kb.text() == "Hello!",
+                  "appphrases: keyboard-only refusal leaves "
+                  "the draft");
+        }
+
+        // The stop case: the target survives logout the
+        // way the name-tag options do, a use after the
+        // stop refuses for no session, and the next
+        // session uses phrases again.
+        {
+            VrKeyboard kb;
+            ChatLog log;
+            CannedPhrasesPanel panel(&kb, &log, "me", "Me");
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, &kb, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, &panel);
+            check(app.set_canned_phrase_target(
+                      PhraseTarget::kSendDirect),
+                  "appphrases: stop-case switch runs");
+            check(app.start_session(100.0),
+                  "appphrases: stop-case start runs");
+            check(app.use_canned_phrase(3, 101.0),
+                  "appphrases: stop-case BRB runs");
+            check(app.stop_session(102.0),
+                  "appphrases: stop-case stop runs");
+            check(app.canned_phrase_target() ==
+                      PhraseTarget::kSendDirect,
+                  "appphrases: target survives the stop");
+            check(!app.use_canned_phrase(4, 103.0),
+                  "appphrases: use after stop refuses");
+            check(app.start_session(104.0),
+                  "appphrases: stop-case restart runs");
+            check(app.use_canned_phrase(4, 105.0),
+                  "appphrases: restart LOL runs");
+            check(log.count() == 2 &&
+                      log.messages()[1].text == "LOL",
+                  "appphrases: restart send posts LOL");
+        }
+
+        // An invalid panel makes an invalid app, and the
+        // invalid app refuses both calls.
+        {
+            CannedPhrasesPanel bad(nullptr);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      nullptr, nullptr, nullptr, nullptr, nullptr,
+                      nullptr, nullptr, nullptr, nullptr, &bad);
+            check(!app.is_valid(),
+                  "appphrases: invalid panel makes invalid app");
+            check(!app.use_canned_phrase(0, 100.0),
+                  "appphrases: invalid app use refuses");
+            check(!app.set_canned_phrase_target(
+                      PhraseTarget::kSendDirect),
+                  "appphrases: invalid app switch refuses");
+        }
+
+        // The event names.
+        check(std::string(VrApp::event_name(
+                  VrAppEventKind::kCannedPhraseInserted)) ==
+                  "canned-phrase-inserted",
+              "appphrases: inserted event named");
+        check(std::string(VrApp::event_name(
+                  VrAppEventKind::kCannedPhraseSent)) ==
+                  "canned-phrase-sent",
+              "appphrases: sent event named");
+        check(std::string(VrApp::event_name(
+                  VrAppEventKind::kCannedPhraseClosed)) ==
+                  "canned-phrase-closed",
+              "appphrases: closed event named");
+        check(std::string(VrApp::event_name(
+                  VrAppEventKind::kCannedPhraseTargetChanged)) ==
+                  "canned-phrase-target-changed",
+              "appphrases: target-changed event named");
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

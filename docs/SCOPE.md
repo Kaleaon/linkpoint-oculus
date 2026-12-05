@@ -359,9 +359,21 @@ docs/M15-APP.md.
   save, so the app takes the store. The Filament leg and
   the panel-to-store wiring are Windows-gated / leg
   follow-ups.
-- [ ] M15.3 canned phrases owned by the app (M10.3
-  panel as app calls — send to the log or drop into the
-  keyboard draft, target switch included).
+- [x] M15.3 canned phrases owned by the app
+  (Dec 5, 2026): `VrApp` takes an optional trailing
+  `CannedPhrasesPanel*` and owns the M10.3 phrases —
+  `use_canned_phrase()` applies a phrase row as an app
+  call (draft insert or direct send to the log, per the
+  panel's target), `set_canned_phrase_target()` switches
+  the target as an app call (no session, no clock — a
+  preference that survives logout), the panel's events
+  are forwarded as the app's, and the panel fills from
+  `VrAppPanels` when no trailing panel is given —
+  `include/linkpoint_oculus/xr_app.h` +
+  `src/xr_app.cpp`, harness 8352 checks, 0 failures (93
+  new) — see docs/M15-CANNED-PHRASES.md. Sending a
+  phrase to the grid still waits on the `lp_*` chat
+  surface.
 - [ ] M15.4 mute panel owned by the app (M9.3 panel —
   unmute one / unmute-all as app calls, no session
   required).
