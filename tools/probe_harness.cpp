@@ -23621,6 +23621,336 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- M13.4 VrApp startup: onboarding gate before first session ---
+    // The app owns startup(): it runs the M12.5 onboarding
+    // gate, and start_session refuses until the gate is
+    // open, so the Win32 leg cannot start a session past
+    // an unanswered first-run walkthrough by calling
+    // start_session first. The gate is fail-closed — a
+    // start before startup() has run and decided refuses
+    // with nothing touched (no panels registered, no
+    // idle reset, no play-time start). A Skip opens the
+    // gate for the session only; a persisted completion
+    // means startup skips straight to login. With no
+    // gate wired startup() is a no-op and the session
+    // starts as before.
+    {
+        const std::filesystem::path appstart_tmp =
+            unique_harness_dir("lpoculus_appstart_harness");
+        std::filesystem::remove_all(appstart_tmp);
+        std::filesystem::create_directories(appstart_tmp);
+        auto state_file = [&](const char* name) {
+            return (appstart_tmp / name).string();
+        };
+        auto tos_file = [&](const char* name) {
+            return (appstart_tmp / name).string();
+        };
+        // The full walkthrough, as in the gate section:
+        // Welcome Continue, Terms Accept, Comfort
+        // Continue, Done Finish.
+        auto complete = [](OnboardingFlow& flow) {
+            return flow.handle_click(0.5, 0.9) &&
+                   flow.handle_click(0.5, 0.9) &&
+                   flow.handle_click(0.5, 0.3) &&
+                   flow.handle_click(0.5, 0.9);
+        };
+
+        // No gate wired: the app is valid, startup() is a
+        // no-op success, and the session starts without
+        // any startup call — there is no onboarding to
+        // decide.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(app.is_valid(), "appstart: no-gate app valid");
+            check(app.gate() == nullptr,
+                  "appstart: no-gate app keeps null");
+            check(app.startup(), "appstart: no-gate startup runs");
+            check(app.events().empty(),
+                  "appstart: no-gate startup emits nothing");
+            check(app.last_seen_s() == -1.0,
+                  "appstart: no-gate startup moves no clock");
+            check(app.start_session(100.0),
+                  "appstart: no-gate start runs");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStarted,
+                  "appstart: no-gate start emits started");
+            check(app.startup(),
+                  "appstart: no-gate second startup runs");
+        }
+
+        // Completion already persisted: the gate is
+        // blocked before startup, so start_session
+        // refuses with nothing touched — no panels
+        // registered, the play-time session still
+        // stopped, the clock floor unmoved. After
+        // startup() the gate is open and the start runs,
+        // registering the wired panel.
+        {
+            {
+                std::ofstream out(state_file("done_state.txt"),
+                                  std::ios::trunc);
+                out << "done=1\n";
+            }
+            TosAcceptance tos(tos_file("done_tos.txt"));
+            ComfortSettings comfort;
+            OnboardingFlow flow(&tos, &comfort, "agni",
+                                state_file("done_state.txt"));
+            OnboardingGate gate(&flow);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            PanelManager panels;
+            SettingsPanel settings(&comfort);
+            VrAppPanels wired;
+            wired.settings = &settings;
+            wired.onboarding = &flow;
+            VrApp app(&session, &idle, nullptr, &panels, nullptr,
+                      VrAppHooks(), nullptr, nullptr, wired, &gate);
+            check(app.is_valid(), "appstart: done app valid");
+            check(app.gate() == &gate,
+                  "appstart: done app keeps the gate");
+            check(!gate.login_allowed(),
+                  "appstart: done gate closed before startup");
+            check(!app.start_session(100.0),
+                  "appstart: start before startup refuses");
+            check(!app.last_error().empty(),
+                  "appstart: refused start sets an error");
+            check(app.events().empty(),
+                  "appstart: refused start emits nothing");
+            check(!session.is_running(),
+                  "appstart: refused start leaves the session "
+                  "stopped");
+            check(panels.registered_count() == 0,
+                  "appstart: refused start registers nothing");
+            check(app.last_seen_s() == -1.0,
+                  "appstart: refused start moves no clock");
+            check(!flow.visible(),
+                  "appstart: refused start shows no flow");
+            check(app.startup(), "appstart: done startup runs");
+            check(gate.login_allowed(),
+                  "appstart: done gate opens at startup");
+            check(!flow.visible(),
+                  "appstart: done flow never shows");
+            check(app.events().empty(),
+                  "appstart: done startup emits no app event");
+            check(app.last_seen_s() == -1.0,
+                  "appstart: done startup moves no clock");
+            check(app.start_session(100.0),
+                  "appstart: done start runs after startup");
+            check(session.is_running(),
+                  "appstart: done start runs the session");
+            check(panels.registered_count() == 2,
+                  "appstart: done start registers settings "
+                  "and onboarding");
+            check(panels.registered(PanelId::kSettings),
+                  "appstart: done start registers settings id");
+            check(panels.registered(PanelId::kOnboarding),
+                  "appstart: done start registers onboarding "
+                  "id");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kSessionStarted,
+                  "appstart: done start emits started");
+            check(app.startup(),
+                  "appstart: second startup on an open gate "
+                  "runs");
+        }
+
+        // Onboarding needed: startup() shows the flow and
+        // the gate stays closed — the start refuses, and a
+        // second startup refuses too. Once the walkthrough
+        // is finished and the gate polled open, the start
+        // runs.
+        {
+            TosAcceptance tos(tos_file("need_tos.txt"));
+            ComfortSettings comfort;
+            OnboardingFlow flow(&tos, &comfort, "agni",
+                                state_file("need_state.txt"));
+            OnboardingGate gate(&flow);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      &gate);
+            check(app.is_valid(), "appstart: needed app valid");
+            check(app.startup(), "appstart: needed startup runs");
+            check(gate.state() ==
+                      OnboardingGateState::kOnboarding,
+                  "appstart: needed gate is onboarding");
+            check(flow.visible() &&
+                      flow.step() == OnboardingStep::kWelcome,
+                  "appstart: needed flow shows at Welcome");
+            check(gate.events().size() == 1 &&
+                      gate.events()[0].kind ==
+                          OnboardingGateEventKind::kStarted,
+                  "appstart: needed startup starts the flow");
+            check(app.events().empty(),
+                  "appstart: needed startup emits no app event");
+            check(!app.start_session(100.0),
+                  "appstart: start while onboarding refuses");
+            check(!session.is_running(),
+                  "appstart: onboarding start leaves the "
+                  "session stopped");
+            check(!app.startup(),
+                  "appstart: second startup while onboarding "
+                  "refuses");
+            check(gate.state() ==
+                      OnboardingGateState::kOnboarding,
+                  "appstart: refused restart stays onboarding");
+            check(complete(flow),
+                  "appstart: needed walkthrough clicks run");
+            check(flow.completed(),
+                  "appstart: needed walkthrough completes");
+            check(!gate.login_allowed(),
+                  "appstart: gate still closed before the "
+                  "opening update");
+            check(!app.start_session(100.0),
+                  "appstart: start before the opening update "
+                  "refuses");
+            check(gate.update(),
+                  "appstart: opening update runs");
+            check(gate.events().size() == 1 &&
+                      gate.events()[0].kind ==
+                          OnboardingGateEventKind::kCompleted,
+                  "appstart: opening update emits completed");
+            check(gate.login_allowed(),
+                  "appstart: gate allows login after "
+                  "completion");
+            check(app.start_session(100.0),
+                  "appstart: start runs after completion");
+            check(session.is_running(),
+                  "appstart: start after completion runs the "
+                  "session");
+        }
+
+        // Skip: the gate opens for this session only, so
+        // the start runs — but a fresh gate and app on the
+        // same state file still need onboarding, and the
+        // fresh app's start refuses before its startup.
+        {
+            TosAcceptance tos(tos_file("skip_tos.txt"));
+            ComfortSettings comfort;
+            OnboardingFlow flow(&tos, &comfort, "agni",
+                                state_file("skip_state.txt"));
+            OnboardingGate gate(&flow);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      &gate);
+            check(app.startup(), "appstart: skip startup runs");
+            check(flow.handle_click(0.5, 0.1),
+                  "appstart: Welcome Skip runs");
+            check(!flow.visible(),
+                  "appstart: Skip hides the flow");
+            check(flow.needs_onboarding(),
+                  "appstart: Skip does not complete");
+            check(gate.update(), "appstart: skip update runs");
+            check(gate.events().size() == 1 &&
+                      gate.events()[0].kind ==
+                          OnboardingGateEventKind::kSkipped,
+                  "appstart: skip update emits skipped");
+            check(gate.login_allowed(),
+                  "appstart: gate allows login after Skip");
+            check(app.start_session(100.0),
+                  "appstart: start runs after Skip");
+            check(app.stop_session(200.0),
+                  "appstart: stop after Skip runs");
+            TosAcceptance tos2(tos_file("skip_tos.txt"));
+            ComfortSettings comfort2;
+            OnboardingFlow again(&tos2, &comfort2, "agni",
+                                 state_file("skip_state.txt"));
+            check(again.needs_onboarding(),
+                  "appstart: fresh flow still needs onboarding "
+                  "after a Skip");
+            OnboardingGate gate2(&again);
+            PlayTimeStore store2;
+            PlayTimeSession session2(&store2);
+            IdleTracker idle2(IdleConfig{30.0});
+            VrApp app2(&session2, &idle2, nullptr, nullptr,
+                       nullptr, VrAppHooks(), nullptr, nullptr,
+                       VrAppPanels(), &gate2);
+            check(app2.is_valid(),
+                  "appstart: fresh app after Skip valid");
+            check(!app2.start_session(100.0),
+                  "appstart: fresh start after Skip refuses "
+                  "before startup");
+            check(!session2.is_running(),
+                  "appstart: fresh refused start leaves the "
+                  "session stopped");
+            check(app2.startup(),
+                  "appstart: fresh startup after Skip runs");
+            check(again.visible(),
+                  "appstart: fresh flow shows again after a "
+                  "Skip");
+            check(!app2.start_session(100.0),
+                  "appstart: fresh start while onboarding "
+                  "refuses");
+        }
+
+        // An invalid gate makes an invalid app: every
+        // mutating call refuses and login never opens.
+        {
+            ComfortSettings comfort;
+            OnboardingFlow bad(nullptr, &comfort, "agni",
+                               state_file("bad_state.txt"));
+            OnboardingGate gate(&bad);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      &gate);
+            check(!gate.is_valid(),
+                  "appstart: invalid-flow gate invalid");
+            check(!app.is_valid(),
+                  "appstart: invalid-gate app invalid");
+            check(app.gate() == &gate,
+                  "appstart: invalid app still keeps the gate");
+            check(!app.startup(),
+                  "appstart: invalid app startup refuses");
+            check(!app.last_error().empty(),
+                  "appstart: invalid startup sets an error");
+            check(app.events().empty(),
+                  "appstart: invalid startup emits nothing");
+            check(!app.start_session(100.0),
+                  "appstart: invalid app start refuses");
+            check(!session.is_running(),
+                  "appstart: invalid start leaves the session "
+                  "stopped");
+            check(!gate.login_allowed(),
+                  "appstart: invalid gate never allows login");
+        }
+
+        // An invalid app refuses startup too.
+        {
+            TosAcceptance tos(tos_file("inv_tos.txt"));
+            ComfortSettings comfort;
+            OnboardingFlow flow(&tos, &comfort, "agni",
+                                state_file("inv_state.txt"));
+            OnboardingGate gate(&flow);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(nullptr, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, nullptr, VrAppPanels(),
+                      &gate);
+            check(!app.is_valid(),
+                  "appstart: null play-time app invalid");
+            check(!app.startup(),
+                  "appstart: null play-time startup refuses");
+            check(!gate.login_allowed(),
+                  "appstart: refused startup leaves the gate "
+                  "closed");
+        }
+
+        std::filesystem::remove_all(appstart_tmp);
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

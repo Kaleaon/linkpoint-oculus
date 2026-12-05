@@ -195,7 +195,20 @@ docs/M13-APP.md.
   LogoutFlow and ObjectContextMenu stay outside by
   design. The Win32 leg painting the panels is
   Windows-gated.
-- [ ] M13.4 VrApp startup: onboarding gate before first session.
+- [x] M13.4 VrApp startup: onboarding gate before first
+  session (Dec 4, 2026): the app owns `startup()` — it runs
+  the M12.5 onboarding gate, and `start_session` refuses
+  until the gate is open (fail-closed until `startup()`
+  decides), so the Win32 leg cannot start a session past an
+  unanswered first-run walkthrough by calling `start_session`
+  first; a Skip opens the gate for the session only, the next
+  launch offers onboarding again, a persisted completion means
+  startup skips straight to login —
+  `include/linkpoint_oculus/xr_app.h` + `src/xr_app.cpp`,
+  harness 7370 checks, 0 failures (77 new) — see
+  docs/M13-STARTUP.md. The gate's `update()` after flow clicks
+  is still caller-driven (a follow-up); the Win32 leg calling
+  the app's `startup()` at launch is Windows-gated.
 - [ ] M13.5 per-frame chat-toast polling.
 - [ ] M13.6 keyboard openings owned by the app.
 

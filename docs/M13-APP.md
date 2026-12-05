@@ -56,16 +56,20 @@ the grid waits on linkpoint-base.
   design (they open with a mode / an object) — see
   docs/M13-PANEL-REGISTRATION.md. The Win32 leg painting
   the panels is Windows-gated.
-- [ ] **M13.4 VrApp startup: onboarding gate before first
-  session**: the app owns `startup()` — it runs the
-  M12.5 onboarding gate, and start_session refuses
+- [x] **M13.4 VrApp startup: onboarding gate before first
+  session** (Dec 4, 2026): the app owns `startup()` — it
+  runs the M12.5 onboarding gate, and start_session refuses
   until the gate is open (fail-closed until
   `startup()` decides), so the Win32 leg cannot
   start a session past an unanswered first-run
   walkthrough by calling start_session first. A Skip
   opens the gate for the session only, the next
   launch offers onboarding again; completion
-  persisted means startup skips straight to login.
+  persisted means startup skips straight to login —
+  see docs/M13-STARTUP.md. The gate's `update()` after
+  flow clicks is still caller-driven (a follow-up);
+  the Win32 leg calling the app's `startup()` at
+  launch is Windows-gated.
 - [ ] **M13.5 per-frame chat-toast polling**: the app
   owns the M12.4 notifier's poll — tick() drains the
   chat log into the toast queue once per frame, so a

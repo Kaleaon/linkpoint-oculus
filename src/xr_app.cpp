@@ -78,6 +78,21 @@ bool VrApp::register_panels() {
            reg(PanelId::kOnboarding, wired_panels_.onboarding);
 }
 
+bool VrApp::startup() {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    // No gate wired: nothing to decide, login proceeds.
+    if (gate_ == nullptr) return true;
+    if (!gate_->startup()) {
+        last_error_ = gate_->last_error();
+        return false;
+    }
+    return true;
+}
+
 bool VrApp::start_session(double now_s) {
     events_.clear();
     if (!valid_) {
@@ -87,6 +102,16 @@ bool VrApp::start_session(double now_s) {
     if (!valid_now(now_s)) return false;
     if (play_time_->is_running()) {
         last_error_ = "VrApp: session already running";
+        return false;
+    }
+    // M13.4: the onboarding gate decides first — a start
+    // before startup() has run and decided, or while the
+    // walkthrough is still showing, refuses with nothing
+    // touched: no panels registered, no idle reset, no
+    // play-time start. The gate is fail-closed, so a
+    // blocked gate is the refusal, not the session.
+    if (gate_ != nullptr && !gate_->login_allowed()) {
+        last_error_ = "VrApp: onboarding gate not open";
         return false;
     }
     // M13.3: register the wired panels first, so the

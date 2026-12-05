@@ -86,17 +86,32 @@
 //     stop / start registers nothing twice. With no
 //     manager wired nothing registers and the session
 //     starts as before.
+//   * startup() + the onboarding gate (M13.4) — the app
+//     owns the M12.5 gate at launch: startup() runs the
+//     gate, and start_session refuses until the gate is
+//     open, so the Win32 leg cannot start a session past
+//     an unanswered first-run walkthrough by calling
+//     start_session first. The gate is fail-closed — it
+//     starts blocked, so a start before startup() has
+//     run and decided is refused with nothing touched.
+//     A Skip opens the gate for the session only, so the
+//     next launch offers onboarding again; a persisted
+//     completion means startup skips straight to login.
+//     With no gate wired startup() is a no-op success
+//     and the session starts as before.
 // The subsystems are the app's, held as non-owning
 // pointers: the play-time session and the idle tracker are
 // required (a null either one makes an invalid app — every
 // mutating call refuses), the resumer, the panel manager,
-// the mirror status, the session summary, and the avatar
-// details panel are optional
+// the mirror status, the session summary, the avatar
+// details panel, and the onboarding gate are optional
 // (each unwired part is simply skipped: no resumer means
 // no retries and no password to zero, no panel manager
 // means no panel to close, no status means no block, no
 // summary means no counts and no post-logout block, no
-// details panel means no friends-to-details chain).
+// details panel means no friends-to-details chain, no
+// gate means startup() is a no-op and the session starts
+// without the onboarding decision).
 // The panels in VrAppPanels are optional the same way:
 // a null entry is never registered. When the details panel
 // is wired only through VrAppPanels (the trailing details
@@ -156,6 +171,7 @@
 #include "linkpoint_oculus/xr_mute_panel.h"
 #include "linkpoint_oculus/xr_nametag_panel.h"
 #include "linkpoint_oculus/xr_onboarding.h"
+#include "linkpoint_oculus/xr_onboarding_gate.h"
 #include "linkpoint_oculus/xr_panel_manager.h"
 #include "linkpoint_oculus/xr_play_time_session.h"
 #include "linkpoint_oculus/xr_region_panel.h"
@@ -237,11 +253,14 @@ struct VrAppPanels {
 // heartbeat over the subsystems the caller hands it.
 // The play-time session and the idle tracker are
 // required; the resumer, the panel manager, the mirror
-// status, the session summary, and the avatar details
-// panel are optional (null means unwired). The panels in
+// status, the session summary, the avatar details
+// panel, and the onboarding gate are optional (null means unwired). The panels in
 // VrAppPanels are optional the same way (see the file
 // comment). A wired summary must be built on the
 // play-time session's own clock (see the file comment).
+// A wired gate must be valid — a gate on an invalid
+// flow makes an invalid app, fail-closed, the same as
+// a mis-wired summary.
 class VrApp {
 public:
     VrApp(PlayTimeSession* play_time, IdleTracker* idle,
@@ -251,7 +270,8 @@ public:
           const VrAppHooks& hooks = VrAppHooks(),
           SessionSummary* summary = nullptr,
           AvatarDetailsPanel* details = nullptr,
-          const VrAppPanels& wired = VrAppPanels())
+          const VrAppPanels& wired = VrAppPanels(),
+          OnboardingGate* gate = nullptr)
         : play_time_(play_time),
           idle_(idle),
           resumer_(resumer),
@@ -261,10 +281,12 @@ public:
           summary_(summary),
           details_(details != nullptr ? details : wired.avatar_details),
           wired_panels_(wired),
+          gate_(gate),
           valid_(play_time != nullptr && idle != nullptr &&
                  (summary == nullptr ||
                   (summary->is_valid() &&
-                   summary->clock() == play_time->clock()))) {}
+                   summary->clock() == play_time->clock())) &&
+                 (gate == nullptr || gate->is_valid())) {}
 
     // True when the app was built on a live play-time
     // session and idle tracker. False apps refuse every
@@ -278,6 +300,25 @@ public:
         return valid_ ? play_time_->is_running() : false;
     }
 
+    // Decide once at launch (M13.4): run the wired
+    // onboarding gate, so the first-run walkthrough runs
+    // before the first login when it still needs to, and
+    // the session starts straight away when the completion
+    // is already persisted. With no gate wired this is a
+    // harmless no-op that returns true — no onboarding is
+    // wired, so there is nothing to decide. Refuses on an
+    // invalid app, or when the gate itself refuses (a
+    // second startup while onboarding runs, or a flow
+    // that refuses to start) — the gate stays as it was,
+    // last_error set from the gate, no event. A second
+    // startup on an already open gate is a harmless no-op
+    // that returns true. Not a clock call: it never moves
+    // the app's clock floor, and it emits no app event
+    // (the gate's own events carry the transition — the
+    // kStarted / kCompleted / kSkipped the startup or a
+    // later update produced).
+    bool startup();
+
     // Start the in-world session at now_s: notes activity
     // on the idle tracker (a fresh session starts active),
     // then starts the play-time session. Before either,
@@ -288,7 +329,12 @@ public:
     // and with no manager wired nothing registers). Refuses on an
     // invalid app, a bad / backwards clock, or a session
     // already running — the play-time session untouched,
-    // last_error set, no event. A registration refusal
+    // last_error set, no event. Before either, refuses
+    // while the wired onboarding gate is not open (M13.4 —
+    // a start before startup() has run and decided, or
+    // while the walkthrough is still showing), with the
+    // panels unregistered and the session untouched.
+    // A registration refusal
     // (unreachable for a real panel — the manager refuses
     // only a double registration, which the skip already
     // covers, or a null callback) also
@@ -454,6 +500,7 @@ public:
     MirrorStatus* status() const { return status_; }
     SessionSummary* summary() const { return summary_; }
     AvatarDetailsPanel* details() const { return details_; }
+    OnboardingGate* gate() const { return gate_; }
 
     // The panels this app registers at session start
     // (M13.3) — the VrAppPanels the caller handed it, as
@@ -521,6 +568,7 @@ private:
     SessionSummary* summary_ = nullptr;
     AvatarDetailsPanel* details_ = nullptr;
     VrAppPanels wired_panels_;
+    OnboardingGate* gate_ = nullptr;
     bool valid_ = false;
     double last_now_s_ = -1.0;
     std::string cached_status_block_;
