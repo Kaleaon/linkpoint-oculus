@@ -184,6 +184,18 @@ public:
     bool muted_ids(std::vector<std::string>* out) const;
     std::size_t muted_count() const { return muted_.size(); }
 
+    // How many listed avatars are speaking right now
+    // (roster-owned speaking state, after the hysteresis).
+    // Muted avatars never speak, so they never count; a
+    // speaking avatar that leaves stops counting.
+    std::size_t speaking_count() const {
+        std::size_t n = 0;
+        for (const Entry& entry : entries_) {
+            if (entry.presence.speaking) ++n;
+        }
+        return n;
+    }
+
     const std::vector<SocialEvent>& events() const { return events_; }
     const SocialConfig& config() const { return config_; }
     const std::string& last_error() const { return last_error_; }

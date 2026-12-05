@@ -60,11 +60,14 @@ on linkpoint-base.
   panels that already exist. LogoutFlow (mode at open time)
   and ObjectContextMenu (opens for an object) stay outside
   the manager by design.
-- [ ] **M11.6 mirror status voice line**: the M7.3 block
-  gains a voice line — mic state (M10.2) + chat scope
-  (M9.6) + speaking count (M4 roster) — from data the
-  shell already holds. Pure shell presentation; the Win32
-  leg painting the block is Windows-gated.
+- [x] **M11.6 mirror status voice line** (Dec 4, 2026): the M7.3
+  block gains a voice line — mic state (M10.2) + chat scope
+  (M9.6) + speaking count (M4 roster) — from data the shell
+  already holds, as the block's sixth line ("voice: live (open
+  mic) | nearby (20 m) | 2 speaking", "voice: no data" when
+  none of the three is wired) — see docs/M11-VOICE-LINE.md.
+  Pure shell presentation; the Win32 leg painting the block is
+  Windows-gated.
 - [ ] **M11.7 teleport panel history rows**: the M7.5
   panel gains Back / Forward rows from the M8.4 history,
   so the wearer can step back through visited positions

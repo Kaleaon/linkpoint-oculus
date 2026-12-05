@@ -21,6 +21,14 @@
 //     "away, idle 642 s"
 //   comfort: <comfort summary>     — "snap 45°, smooth,
 //     standing, eye 1.70 m, walk 3.0 m/s, vignette off"
+//   voice: <mic> | <scope> | <speaking> — the M11.6 voice line:
+//     the wearer's mic ("live (open mic)" / "muted" / "live
+//     (push-to-talk)" / "push-to-talk (not talking)"), the chat
+//     scope ("nearby (20 m)" / "whisper to Ada (10 m)" / "shout
+//     (100 m)"), and how many listed avatars are speaking right
+//     now ("2 speaking" — the roster only; the wearer's own mic
+//     is the mic half). "voice: no data" when none of the three
+//     is wired; each unwired part reads "no data" on its own.
 //
 // warning_active() is the mirror window's highlight signal:
 // true while the boundary guard is warning, the wearer is
@@ -44,15 +52,18 @@
 
 #include "linkpoint_oculus/login_controller.h"
 #include "linkpoint_oculus/xr_boundary.h"
+#include "linkpoint_oculus/xr_chat_scope.h"
 #include "linkpoint_oculus/xr_comfort.h"
 #include "linkpoint_oculus/xr_frame_timing.h"
 #include "linkpoint_oculus/xr_idle.h"
+#include "linkpoint_oculus/xr_mic.h"
 #include "linkpoint_oculus/xr_session_resume.h"
+#include "linkpoint_oculus/xr_social.h"
 
 namespace lpoculus {
 
 // --- Mirror status block ----------------------------------------------
-// Assembles the mirror window's five-line status block from the
+// Assembles the mirror window's six-line status block from the
 // subsystems it is handed. Every pointer is non-owning and may be
 // null; a null subsystem reads as "no data" (login reads "no
 // session" when both the resumer and the controller are null).
@@ -66,13 +77,19 @@ public:
     MirrorStatus(LoginController* controller, FrameTiming* timing,
                  BoundaryGuard* boundary, IdleTracker* idle,
                  ComfortSettings* comfort,
-                 SessionResumer* resumer = nullptr)
+                 SessionResumer* resumer = nullptr,
+                 MicState* mic = nullptr,
+                 ChatScopeSelector* scope = nullptr,
+                 SocialRoster* roster = nullptr)
         : controller_(controller),
           timing_(timing),
           boundary_(boundary),
           idle_(idle),
           comfort_(comfort),
-          resumer_(resumer) {}
+          resumer_(resumer),
+          mic_(mic),
+          scope_(scope),
+          roster_(roster) {}
 
     // The login line: "login: <line>". Prefers the resumer's
     // status_line(now_s) when a resumer is wired; when it comes
@@ -104,7 +121,23 @@ public:
     // strength). "comfort: no data" with no settings wired.
     std::string comfort_line() const;
 
-    // The whole block: the five lines in order, joined with
+    // The voice line (M11.6): "voice: no data" when none of the
+    // mic, the scope selector, or the roster is wired; otherwise
+    // "voice: <mic> | <scope> | <speaking>" — the mic's
+    // summary_line() without its "Mic: " prefix ("live (open
+    // mic)" / "muted" / "live (push-to-talk)" / "push-to-talk
+    // (not talking)"), the scope selector's summary_line()
+    // without its "chat scope: " prefix ("nearby (20 m)" /
+    // "whisper to Ada (10 m)" / "whisper (no target)" / "shout
+    // (100 m)"; an invalid panel keeps "scope panel: invalid"),
+    // and the speaking count from the roster ("2 speaking" —
+    // listed avatars only, the wearer's own mic is the mic
+    // half). Each unwired part reads "no data" on its own. A
+    // muted mic is not a warning — the wearer may mute on
+    // purpose — so the voice line never lights warning_active().
+    std::string voice_line() const;
+
+    // The whole block: the six lines in order, joined with
     // '\n', no trailing newline. Refuses a non-finite or
     // negative now_s (returns "" and sets last_error).
     std::string block(double now_s);
@@ -121,6 +154,9 @@ public:
     IdleTracker* idle() const { return idle_; }
     ComfortSettings* comfort() const { return comfort_; }
     SessionResumer* resumer() const { return resumer_; }
+    MicState* mic() const { return mic_; }
+    ChatScopeSelector* scope() const { return scope_; }
+    SocialRoster* roster() const { return roster_; }
     const std::string& last_error() const { return last_error_; }
 
 private:
@@ -130,6 +166,9 @@ private:
     IdleTracker* idle_ = nullptr;
     ComfortSettings* comfort_ = nullptr;
     SessionResumer* resumer_ = nullptr;
+    MicState* mic_ = nullptr;
+    ChatScopeSelector* scope_ = nullptr;
+    SocialRoster* roster_ = nullptr;
     mutable std::string last_error_;
 };
 

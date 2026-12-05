@@ -21,6 +21,18 @@ std::string turn_summary(const ComfortSettings& comfort) {
     }
     return "smooth turn";
 }
+
+// Strip a known prefix from a subsystem summary line ("Mic: " /
+// "chat scope: ") so the voice line reads as one line instead of
+// three prefixed ones; a line that does not start with the prefix
+// (an invalid scope panel's "scope panel: invalid") is kept whole.
+std::string strip_prefix(const std::string& line, const char* prefix) {
+    const std::string p(prefix);
+    if (line.compare(0, p.size(), p) == 0) {
+        return line.substr(p.size());
+    }
+    return line;
+}
 }  // namespace
 
 std::string MirrorStatus::login_line(double now_s) {
@@ -86,6 +98,26 @@ std::string MirrorStatus::comfort_line() const {
     return buf;
 }
 
+std::string MirrorStatus::voice_line() const {
+    if (mic_ == nullptr && scope_ == nullptr && roster_ == nullptr) {
+        return "voice: no data";
+    }
+    const std::string mic = mic_ == nullptr
+        ? "no data"
+        : strip_prefix(mic_->summary_line(), "Mic: ");
+    const std::string scope = scope_ == nullptr
+        ? "no data"
+        : strip_prefix(scope_->summary_line(), "chat scope: ");
+    std::string speaking = "no data";
+    if (roster_ != nullptr) {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%zu speaking",
+                      roster_->speaking_count());
+        speaking = buf;
+    }
+    return "voice: " + mic + " | " + scope + " | " + speaking;
+}
+
 std::string MirrorStatus::block(double now_s) {
     if (!std::isfinite(now_s) || now_s < 0.0) {
         last_error_ = "bad clock";
@@ -93,7 +125,7 @@ std::string MirrorStatus::block(double now_s) {
     }
     return login_line(now_s) + "\n" + frame_line() + "\n" +
            boundary_line() + "\n" + idle_line(now_s) + "\n" +
-           comfort_line();
+           comfort_line() + "\n" + voice_line();
 }
 
 bool MirrorStatus::warning_active() const {

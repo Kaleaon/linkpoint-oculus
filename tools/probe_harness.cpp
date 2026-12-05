@@ -7852,7 +7852,7 @@ int main(int argc, char** argv) {
     // --- M7.3 mirror-window status consolidation ------------------
     {
         // All-null: every line is a placeholder, the block keeps
-        // its five-line shape, and nothing warns.
+        // its six-line shape, and nothing warns.
         MirrorStatus empty(nullptr, nullptr, nullptr, nullptr,
                            nullptr);
         check(empty.login_line(0.0) == "login: no session",
@@ -7865,12 +7865,15 @@ int main(int argc, char** argv) {
               "status-null: idle placeholder");
         check(empty.comfort_line() == "comfort: no data",
               "status-null: comfort placeholder");
+        check(empty.voice_line() == "voice: no data",
+              "status-null: voice placeholder");
         check(!empty.warning_active(), "status-null: no warning");
         const std::string empty_block = empty.block(0.0);
         check(empty_block ==
                   "login: no session\nframe: no data\nboundary: no "
-                  "data\nidle: no data\ncomfort: no data",
-              "status-null: block is five placeholders");
+                  "data\nidle: no data\ncomfort: no data\nvoice: no "
+                  "data",
+              "status-null: block is six placeholders");
         // A bad clock is refused, not rendered.
         check(empty.block(-1.0).empty() &&
                   !empty.last_error().empty(),
@@ -7880,11 +7883,12 @@ int main(int argc, char** argv) {
               "status-null: NaN clock refused");
         check(empty.block(0.0) ==
                   "login: no session\nframe: no data\nboundary: no "
-                  "data\nidle: no data\ncomfort: no data",
+                  "data\nidle: no data\ncomfort: no data\nvoice: no "
+                  "data",
               "status-null: refused block leaves state usable");
     }
     {
-        // Fully wired, all defaults: the exact five lines.
+        // Fully wired, all defaults: the exact six lines.
         BaseBridge bridge;
         LoginController ctl(bridge);
         FrameTiming timing;
@@ -7904,10 +7908,13 @@ int main(int argc, char** argv) {
                   "comfort: snap 45°, smooth, standing, eye 1.70 m, "
                   "walk 3.0 m/s, vignette off",
               "status-default: comfort defaults");
+        check(status.voice_line() == "voice: no data",
+              "status-default: voice no data unwired");
         check(status.block(0.0) ==
                   "login: idle\nno frames yet\nno bounds yet\nidle: "
                   "active, idle 0 s\ncomfort: snap 45°, smooth, "
-                  "standing, eye 1.70 m, walk 3.0 m/s, vignette off",
+                  "standing, eye 1.70 m, walk 3.0 m/s, vignette off\n"
+                  "voice: no data",
               "status-default: block exact");
         check(!status.warning_active(),
               "status-default: no warning at defaults");
@@ -8073,6 +8080,220 @@ int main(int argc, char** argv) {
               "status-login: failed line");
         check(status.warning_active(), "status-login: failed warns");
         ctl.join();
+    }
+
+    // --- M11.6 mirror status voice line ---------------------------
+    // The M7.3 block gains a sixth line: the wearer's mic (M10.2)
+    // + the chat scope (M9.6) + the speaking count from the M4
+    // roster — all from data the shell already holds. The line
+    // reads the live subsystems, not copies, and a muted mic is
+    // deliberately no warning.
+    {
+        // speaking_count(): the roster's speaking state, after
+        // the hysteresis — muted avatars never count, a released
+        // avatar stops counting, a removed one stops counting.
+        SocialRoster roster;
+        auto make_presence = [](const char* id, const char* name,
+                                double x, double y, double z,
+                                double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.position[1] = y;
+            p.position[2] = z;
+            p.voice_level = level;
+            return p;
+        };
+        check(roster.speaking_count() == 0,
+              "voiceline: empty roster none speaking");
+        check(roster.update_presence(
+                  make_presence("a1", "Ada", 1, 0, 0, 0.5), 0.0),
+              "voiceline: ada arrives");
+        check(roster.speaking_count() == 1, "voiceline: one speaking");
+        check(roster.update_presence(
+                  make_presence("a2", "Bo", 2, 0, 0, 0.0), 0.0),
+              "voiceline: bo arrives silent");
+        check(roster.speaking_count() == 1,
+              "voiceline: silent avatar not counted");
+        check(roster.update_presence(
+                  make_presence("a2", "Bo", 2, 0, 0, 0.8), 0.0),
+              "voiceline: bo speaks");
+        check(roster.speaking_count() == 2, "voiceline: two speaking");
+        check(roster.mute("a1"), "voiceline: mute ada");
+        check(roster.speaking_count() == 1,
+              "voiceline: muted avatar not counted");
+        check(roster.unmute("a1"), "voiceline: unmute ada");
+        check(roster.speaking_count() == 1,
+              "voiceline: unmute alone does not resume speaking");
+        check(roster.update_presence(
+                  make_presence("a1", "Ada", 1, 0, 0, 0.5), 0.0),
+              "voiceline: ada re-fed");
+        check(roster.speaking_count() == 2,
+              "voiceline: re-fed level speaks again");
+        for (int i = 0; i < 5; ++i) {
+            check(roster.update_presence(
+                      make_presence("a2", "Bo", 2, 0, 0, 0.0), 0.0),
+                  "voiceline: bo quiet update");
+        }
+        check(roster.speaking_count() == 1,
+              "voiceline: released avatar stops counting");
+        check(roster.remove_presence("a1"), "voiceline: remove ada");
+        check(roster.speaking_count() == 0,
+              "voiceline: removed avatar not counted");
+    }
+    {
+        // Mic only: the line is the mic's summary without its
+        // "Mic: " prefix, and it tracks the live mic — muting
+        // after construction changes the next line.
+        MicState mic;
+        MirrorStatus status(nullptr, nullptr, nullptr, nullptr,
+                            nullptr, nullptr, &mic);
+        check(status.voice_line() ==
+                  "voice: live (open mic) | no data | no data",
+              "voiceline: mic only open");
+        check(mic.set_muted(true), "voiceline: mute ok");
+        check(status.voice_line() == "voice: muted | no data | no data",
+              "voiceline: mic muted");
+        check(mic.set_muted(false), "voiceline: unmute ok");
+        check(mic.set_mode(MicMode::kPushToTalk),
+              "voiceline: ptt mode ok");
+        check(status.voice_line() ==
+                  "voice: push-to-talk (not talking) | no data | "
+                  "no data",
+              "voiceline: ptt not talking");
+        check(mic.press_talk(), "voiceline: press talk ok");
+        check(status.voice_line() ==
+                  "voice: live (push-to-talk) | no data | no data",
+              "voiceline: ptt live");
+        check(mic.release_talk(), "voiceline: release talk ok");
+        check(mic.set_muted(true), "voiceline: mute again ok");
+        check(status.voice_line() == "voice: muted | no data | no data",
+              "voiceline: line tracks the live mic");
+        check(!status.warning_active(),
+              "voiceline: muted mic is no warning");
+    }
+    {
+        // Scope only: the scope's summary without its "chat
+        // scope: " prefix; an invalid panel keeps its own line.
+        SocialRoster roster;
+        AvatarRig rig;
+        ChatScopeSelector scope(&roster, &rig,
+                                default_chat_scope_panel(9));
+        MirrorStatus status(nullptr, nullptr, nullptr, nullptr,
+                            nullptr, nullptr, nullptr, &scope);
+        check(status.voice_line() ==
+                  "voice: no data | nearby (20 m) | no data",
+              "voiceline: scope only nearby");
+        check(scope.set_scope(ChatScope::kShout),
+              "voiceline: shout ok");
+        check(status.voice_line() ==
+                  "voice: no data | shout (100 m) | no data",
+              "voiceline: scope shout");
+        check(roster.update_presence(
+                  [] {
+                      AvatarPresence p;
+                      p.agent_id = "a1";
+                      p.display_name = "Ada";
+                      p.position[0] = 1;
+                      p.voice_level = 0.0;
+                      return p;
+                  }(),
+                  0.0),
+              "voiceline: ada listed for whisper");
+        check(scope.set_scope(ChatScope::kWhisper),
+              "voiceline: whisper ok");
+        check(status.voice_line() ==
+                  "voice: no data | whisper to Ada (10 m) | no data",
+              "voiceline: scope whisper target");
+        SocialRoster empty_roster;
+        AvatarRig rig2;
+        ChatScopeSelector empty_scope(&empty_roster, &rig2,
+                                      default_chat_scope_panel(10));
+        MirrorStatus empty_status(nullptr, nullptr, nullptr, nullptr,
+                                  nullptr, nullptr, nullptr,
+                                  &empty_scope);
+        check(empty_scope.set_scope(ChatScope::kWhisper),
+              "voiceline: whisper no target ok");
+        check(empty_status.voice_line() ==
+                  "voice: no data | whisper (no target) | no data",
+              "voiceline: scope whisper no target");
+        ChatScopeSelector invalid(nullptr, &rig);
+        MirrorStatus invalid_status(nullptr, nullptr, nullptr, nullptr,
+                                    nullptr, nullptr, nullptr, &invalid);
+        check(invalid_status.voice_line() ==
+                  "voice: no data | scope panel: invalid | no data",
+              "voiceline: invalid scope panel");
+    }
+    {
+        // Roster only: the speaking count, "0 speaking" with
+        // nobody speaking — the count is never hidden.
+        SocialRoster roster;
+        MirrorStatus status(nullptr, nullptr, nullptr, nullptr,
+                            nullptr, nullptr, nullptr, nullptr,
+                            &roster);
+        check(status.voice_line() ==
+                  "voice: no data | no data | 0 speaking",
+              "voiceline: roster only none");
+        check(roster.update_presence(
+                  [] {
+                      AvatarPresence p;
+                      p.agent_id = "a1";
+                      p.display_name = "Ada";
+                      p.position[0] = 1;
+                      p.voice_level = 0.5;
+                      return p;
+                  }(),
+                  0.0),
+              "voiceline: ada speaks for roster line");
+        check(status.voice_line() ==
+                  "voice: no data | no data | 1 speaking",
+              "voiceline: roster only one");
+    }
+    {
+        // Fully wired: the exact sixth line and the exact
+        // six-line block.
+        BaseBridge bridge;
+        LoginController ctl(bridge);
+        FrameTiming timing;
+        BoundaryGuard guard;
+        IdleTracker idle;
+        ComfortSettings comfort;
+        MicState mic;
+        SocialRoster roster;
+        AvatarRig rig;
+        ChatScopeSelector scope(&roster, &rig,
+                                default_chat_scope_panel(11));
+        auto make_presence = [](const char* id, const char* name,
+                                double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = 1;
+            p.voice_level = level;
+            return p;
+        };
+        check(roster.update_presence(make_presence("a1", "Ada", 0.5),
+                                     0.0),
+              "voiceline: wired ada speaks");
+        check(roster.update_presence(make_presence("a2", "Bo", 0.6),
+                                     0.0),
+              "voiceline: wired bo speaks");
+        MirrorStatus status(&ctl, &timing, &guard, &idle, &comfort,
+                            nullptr, &mic, &scope, &roster);
+        check(status.voice_line() ==
+                  "voice: live (open mic) | nearby (20 m) | "
+                  "2 speaking",
+              "voiceline: fully wired line");
+        check(status.block(0.0) ==
+                  "login: idle\nno frames yet\nno bounds yet\nidle: "
+                  "active, idle 0 s\ncomfort: snap 45°, smooth, "
+                  "standing, eye 1.70 m, walk 3.0 m/s, vignette off\n"
+                  "voice: live (open mic) | nearby (20 m) | "
+                  "2 speaking",
+              "voiceline: fully wired block");
+        check(!status.warning_active(),
+              "voiceline: wired block is no warning");
     }
 
     {

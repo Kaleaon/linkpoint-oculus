@@ -14,15 +14,17 @@ paints the block in the mirror window is Windows-gated.
   caller hands it non-owning pointers to the subsystems that
   already exist (any may be null: an unwired subsystem reads
   as "no data" instead of crashing the block, so the block
-  keeps its five-line shape while the shell grows), and
-  `block(now_s)` assembles the five lines, joined with '\n',
-  no trailing newline:
+  keeps its shape while the shell grows), and `block(now_s)`
+  assembles the lines, joined with '\n', no trailing newline.
+  The block was five lines at M7.3 and gained a sixth (voice)
+  line in M11.6 — see docs/M11-VOICE-LINE.md:
 
       login: connected
       frame 11.1 ms mean, 11.1 ms p95, 90.0 fps, 0 dropped
       boundary clear, 2.00 m to edge
       idle: active, idle 12 s
       comfort: snap 45°, smooth, standing, eye 1.70 m, walk 3.0 m/s, vignette off
+      voice: live (open mic) | nearby (20 m) | 2 speaking
 
 - The login line prefers the SessionResumer's line when one
   is wired ("connected" / "connection dropped — retry 1/5 in

@@ -364,7 +364,13 @@ endif()
 # and the M11 panel manager (one open panel at a time —
 # opening a panel closes the one already open, Close
 # closes it, the app holds which panel is open as state —
-# no OpenXR calls, no rendering, no grid traffic).
+# no OpenXR calls, no rendering, no grid traffic), and the
+# M11 mirror status voice line (the M7.3 block gains a sixth
+# line — the wearer's mic + the chat scope + the speaking
+# count from the roster, all from data the shell already
+# holds — no OpenXR calls, no rendering, no grid traffic;
+# the voice levels themselves wait on the lp_* voice surface
+# in linkpoint-base).
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)
