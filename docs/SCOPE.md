@@ -1286,6 +1286,27 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
 
+- [x] M19.33 Optional lp_* pure surfaces in the bridge
+  (Dec 21, 2026): BaseBridge now also resolves
+  lp_login_describe_failure, lp_grid_terms_url, and
+  lp_login_effective_version when the loaded DLL exports
+  them. They are optional per-symbol — an older DLL
+  without them still loads and logs in, and each call
+  reports kNotLinked instead of faking the base's
+  answer (grid_terms_url distinguishes absent-symbol
+  from kOk-with-empty-URL). optional_surfaces_summary
+  names present/absent surfaces for diagnostics. The
+  mock base implements all three per the
+  linkpoint_base.h contract (eight known failure
+  reasons, critical label + grid text, unknown =
+  grid verbatim, terms table, trim/truncate-32/fallback
+  version) so the path is harness-exercised; the local
+  ToS table stays as fallback. 18 new harness checks;
+  stub 9973/0, SDK 9970/0. Not exercised against a real
+  DLL. Next is first hardware run / further lp_*
+  surfaces. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

@@ -55,6 +55,14 @@ bool BaseBridge::load(const std::string& path) {
     login_fn_ = reinterpret_cast<LoginFn>(resolve(handle_, "lp_login"));
     logout_fn_ = reinterpret_cast<LogoutFn>(resolve(handle_, "lp_logout"));
     version_fn_ = reinterpret_cast<VersionFn>(resolve(handle_, "lp_base_version"));
+    // Optional pure surfaces (M19.33): resolved when present,
+    // never a load gate — an older DLL still logs in.
+    describe_failure_fn_ = reinterpret_cast<DescribeFailureFn>(
+        resolve(handle_, "lp_login_describe_failure"));
+    grid_terms_url_fn_ = reinterpret_cast<GridTermsUrlFn>(
+        resolve(handle_, "lp_grid_terms_url"));
+    login_effective_version_fn_ = reinterpret_cast<LoginEffectiveVersionFn>(
+        resolve(handle_, "lp_login_effective_version"));
     if (!login_fn_ || !logout_fn_ || !version_fn_) {
         last_error_ = "linkpoint-base library is missing a required lp_* symbol";
         close_library(handle_);
@@ -62,6 +70,9 @@ bool BaseBridge::load(const std::string& path) {
         login_fn_ = nullptr;
         logout_fn_ = nullptr;
         version_fn_ = nullptr;
+        describe_failure_fn_ = nullptr;
+        grid_terms_url_fn_ = nullptr;
+        login_effective_version_fn_ = nullptr;
         return false;
     }
     return true;
@@ -88,6 +99,48 @@ BaseBridge::Status BaseBridge::login(const LpLoginRequest& request,
 
 void BaseBridge::logout() {
     if (loaded() && logout_fn_) logout_fn_();
+}
+
+std::string BaseBridge::optional_surfaces_summary() const {
+    if (!loaded()) return "base not linked; optional lp_* surfaces unavailable";
+    std::string out = "optional lp_* surfaces:";
+    out += has_describe_failure() ? " lp_login_describe_failure"
+                                  : " no lp_login_describe_failure";
+    out += has_grid_terms_url() ? " lp_grid_terms_url"
+                                : " no lp_grid_terms_url";
+    out += has_login_effective_version() ? " lp_login_effective_version"
+                                         : " no lp_login_effective_version";
+    return out;
+}
+
+BaseBridge::Status BaseBridge::describe_login_failure(
+    const char* reason, const char* grid_message, LpLoginFailure* out) const {
+    if (!loaded() || !describe_failure_fn_) return Status::kNotLinked;
+    if (!out) return Status::kFailed;
+    return describe_failure_fn_(reason, grid_message, out) == 0
+               ? Status::kOk
+               : Status::kFailed;
+}
+
+BaseBridge::Status BaseBridge::grid_terms_url(const char* grid_key,
+                                              std::string* out) const {
+    if (!loaded() || !grid_terms_url_fn_) return Status::kNotLinked;
+    if (!out) return Status::kFailed;
+    const char* url = grid_terms_url_fn_(grid_key);
+    *out = url ? url : "";
+    return Status::kOk;
+}
+
+BaseBridge::Status BaseBridge::login_effective_version(
+    const char* viewer_version, std::string* out) const {
+    if (!loaded() || !login_effective_version_fn_) return Status::kNotLinked;
+    if (!out) return Status::kFailed;
+    char buf[64] = {0};  // base truncates to 32 chars + NUL
+    if (login_effective_version_fn_(viewer_version, buf, sizeof(buf)) != 0) {
+        return Status::kFailed;
+    }
+    *out = buf;
+    return Status::kOk;
 }
 
 }  // namespace lpoculus

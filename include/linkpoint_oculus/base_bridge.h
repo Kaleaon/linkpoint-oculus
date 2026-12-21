@@ -3,9 +3,14 @@
 // The shared core compiles to a native Windows DLL (mingwX64) with a
 // C ABI (linkpoint_base.h, ABI "0.1.0"). The shell loads it at
 // runtime (LoadLibrary on Windows, dlopen in the Linux harness) and
-// resolves only the symbols M1 needs: version, login, logout, and
-// login-failure description. If the DLL is absent, every call
-// reports kNotLinked — the shell shows that honestly instead of
+// resolves the required symbols (version, login, logout) plus the
+// optional pure surfaces the base header now declares
+// (lp_login_describe_failure, lp_grid_terms_url,
+// lp_login_effective_version — M19.33). Optional symbols never
+// gate load(): an older DLL without them still logs in, and each
+// optional call reports kNotLinked by name instead of faking the
+// base's answer. If the DLL is absent, every call reports
+// kNotLinked — the shell shows that honestly instead of
 // pretending a login happened (the family stub rule).
 //
 // The structs below copy the ABI definitions verbatim from
@@ -93,16 +98,48 @@ public:
                  std::string* error, std::string* error_code);
     void logout();  // safe no-op when not linked / no session
 
+    // Optional pure surfaces (M19.33). Availability is per-symbol:
+    // a DLL may carry some and not others.
+    bool has_describe_failure() const { return describe_failure_fn_ != nullptr; }
+    bool has_grid_terms_url() const { return grid_terms_url_fn_ != nullptr; }
+    bool has_login_effective_version() const {
+        return login_effective_version_fn_ != nullptr;
+    }
+    // One line naming each optional surface present/absent, for
+    // startup/diagnostics. Never claims a surface that is missing.
+    std::string optional_surfaces_summary() const;
+
+    // lp_login_describe_failure: pure, no session/network.
+    // kNotLinked when the symbol is absent; kFailed when `out` is
+    // null or the base refuses. `reason`/`grid_message` may be null.
+    Status describe_login_failure(const char* reason,
+                                  const char* grid_message,
+                                  LpLoginFailure* out) const;
+    // lp_grid_terms_url: kOk with *out set ("" = grid has no terms
+    // URL, fallback line applies); kNotLinked when absent, so the
+    // caller keeps its local table instead of reading "" as truth.
+    Status grid_terms_url(const char* grid_key, std::string* out) const;
+    // lp_login_effective_version: trimmed/truncated build version,
+    // or the base fallback when blank. kNotLinked when absent.
+    Status login_effective_version(const char* viewer_version,
+                                   std::string* out) const;
+
 private:
     using LoginFn = int (*)(const LpLoginRequest*, LpLoginResult*, char*, std::size_t,
                             char*, std::size_t);
     using LogoutFn = void (*)();
     using VersionFn = const char* (*)();
+    using DescribeFailureFn = int (*)(const char*, const char*, LpLoginFailure*);
+    using GridTermsUrlFn = const char* (*)(const char*);
+    using LoginEffectiveVersionFn = int (*)(const char*, char*, std::size_t);
 
     void* handle_ = nullptr;
     LoginFn login_fn_ = nullptr;
     LogoutFn logout_fn_ = nullptr;
     VersionFn version_fn_ = nullptr;
+    DescribeFailureFn describe_failure_fn_ = nullptr;
+    GridTermsUrlFn grid_terms_url_fn_ = nullptr;
+    LoginEffectiveVersionFn login_effective_version_fn_ = nullptr;
     std::string last_error_;
 };
 

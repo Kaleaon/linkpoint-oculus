@@ -25,8 +25,15 @@
 //
 // The success result is a fixed plausible shape (local OpenSim
 // 127.0.0.1:9000); it is test data, not a real login.
+//
+// M19.33: the mock also exports the optional pure surfaces
+// (lp_login_describe_failure / lp_grid_terms_url /
+// lp_login_effective_version) implementing the linkpoint_base.h
+// contract verbatim, so the bridge's optional-symbol path is
+// exercised end-to-end. It is a contract double, not the base.
 #include <chrono>
 #include <cstring>
+#include <string>
 #include <thread>
 
 #include "linkpoint_oculus/base_bridge.h"
@@ -89,6 +96,85 @@ int lp_login(const lpoculus::LpLoginRequest* req, lpoculus::LpLoginResult* out,
     // flaked the "login state is running" check).
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     fill_success(out);
+    return 0;
+}
+
+const char* lp_grid_terms_url(const char* grid_key) {
+    if (grid_key && (std::strcmp(grid_key, "agni") == 0 ||
+                     std::strcmp(grid_key, "aditi") == 0)) {
+        return "https://lindenlab.com/legal/second-life-terms-and-conditions";
+    }
+    return "";
+}
+
+int lp_login_effective_version(const char* viewer_version, char* out,
+                               std::size_t out_len) {
+    if (!out || out_len == 0) return 1;
+    std::string v = viewer_version ? viewer_version : "";
+    const std::size_t first = v.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        v = "2.0.0";  // LP_VIEWER_IDENTITY_FALLBACK_VERSION
+    } else {
+        const std::size_t last = v.find_last_not_of(" \t\r\n");
+        v = v.substr(first, last - first + 1);
+        if (v.size() > 32) v.resize(32);
+    }
+    std::strncpy(out, v.c_str(), out_len - 1);
+    out[out_len - 1] = '\0';
+    return 0;
+}
+
+int lp_login_describe_failure(const char* reason, const char* grid_message,
+                              lpoculus::LpLoginFailure* out) {
+    if (!out) return 1;
+    std::memset(out, 0, sizeof(*out));
+    const std::string r = reason ? reason : "";
+    const std::string grid = grid_message ? grid_message : "";
+    struct Known { const char* reason; const char* code; const char* message; };
+    static const Known kKnown[] = {
+        {"mfa_challenge", "mfa_required",
+         "This account uses multi-factor authentication. Enter the "
+         "code from your authenticator app."},
+        {"key", "bad_credentials", "The name or password is incorrect."},
+        {"presence", "already_logged_in",
+         "This account is already logged in. Wait a minute and try "
+         "again, or log out of the other session."},
+        {"tos", "terms",
+         "The grid requires you to accept its Terms of Service "
+         "before logging in."},
+        {"update", "update_required",
+         "The grid requires a newer viewer version."},
+        {"critical", "critical_message",
+         "The grid has a critical message that must be read before "
+         "logging in:"},
+        {"disabled", "account_disabled",
+         "This account has been disabled."},
+        {"mfa_failure", "mfa_failed",
+         "The multi-factor code was not accepted. Try the next code."},
+    };
+    const Known* known = nullptr;
+    for (const Known& k : kKnown) {
+        if (r == k.reason) known = &k;
+    }
+    std::string message;
+    const char* code = "login_failed";
+    if (known) {
+        code = known->code;
+        message = known->message;
+        if (r == "critical" && !grid.empty() &&
+            grid.find_first_not_of(" \t\r\n") != std::string::npos) {
+            message += " " + grid;
+        }
+    } else {
+        message = grid.empty() ? "Login failed" : grid;
+    }
+    std::strncpy(out->reason, r.c_str(), sizeof(out->reason) - 1);
+    std::strncpy(out->code, code, sizeof(out->code) - 1);
+    out->mfa_required =
+        (r == "mfa_challenge" || r == "mfa_failure") ? 1 : 0;
+    std::strncpy(out->message, message.c_str(), sizeof(out->message) - 1);
+    std::strncpy(out->grid_message, grid.c_str(),
+                 sizeof(out->grid_message) - 1);
     return 0;
 }
 

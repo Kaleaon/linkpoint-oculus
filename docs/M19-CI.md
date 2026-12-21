@@ -1087,6 +1087,29 @@ squeeze-trigger-to-landing path remains unexercised.
 UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 stand.
 
+## M19.33 — Optional lp_* pure surfaces (Dec 21, 2026)
+
+BaseBridge resolves three optional pure surfaces when
+the loaded library exports them:
+`lp_login_describe_failure`, `lp_grid_terms_url`, and
+`lp_login_effective_version`. None gates `load()` — an
+older DLL still logs in; absent symbols report
+`kNotLinked` per call, and `grid_terms_url` keeps
+absent-symbol distinct from a grid with no terms URL
+(kOk, empty). `optional_surfaces_summary()` names what
+is present/absent. The mock base implements the three
+per the `linkpoint_base.h` contract verbatim (known
+failure table, critical-message label + grid text,
+unknown reason = grid message verbatim, Agni/Aditi
+terms URL, effective-version trim/truncate/fallback),
+so CI exercises the bridge path on both runners; the
+shell's local ToS table remains the fallback.
+
+18 new harness checks (stub 9973 / 0, SDK 9970 / 0).
+No real `linkpoint_base.dll` here or on CI, so the
+surfaces remain UNVERIFIED-AGAINST-REAL-DLL;
+UNVERIFIED-ON-HEADSET stands.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

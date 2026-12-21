@@ -5851,6 +5851,26 @@ int main(int argc, char** argv) {
               "login without DLL is kNotLinked, not a fake success");
         base.logout();  // must be a safe no-op
         check(true, "logout without DLL is a no-op");
+        // M19.33 optional surfaces: absent DLL = kNotLinked by
+        // name, never a faked base answer.
+        LpLoginFailure failure{};
+        std::string opt_out = "sentinel";
+        check(!base.has_describe_failure() && !base.has_grid_terms_url() &&
+                  !base.has_login_effective_version(),
+              "optional lp_*: unloaded bridge has none");
+        check(base.describe_login_failure("key", nullptr, &failure) ==
+                  BaseBridge::Status::kNotLinked,
+              "optional lp_*: describe without DLL is kNotLinked");
+        check(base.grid_terms_url(kGridAgni, &opt_out) ==
+                      BaseBridge::Status::kNotLinked &&
+                  opt_out == "sentinel",
+              "optional lp_*: terms url without DLL is kNotLinked, out untouched");
+        check(base.login_effective_version("1.2.3", &opt_out) ==
+                  BaseBridge::Status::kNotLinked,
+              "optional lp_*: effective version without DLL is kNotLinked");
+        check(base.optional_surfaces_summary().find("not linked") !=
+                  std::string::npos,
+              "optional lp_*: summary names not linked");
     }
 
     // --- Login controller against the mock base library -------------
@@ -5864,6 +5884,71 @@ int main(int argc, char** argv) {
         BaseBridge mock;
         check(mock.load(argv[1]), "mock base library loads");
         check(mock.base_version() == "0.1.0-mock", "mock version is 0.1.0-mock");
+        // M19.33 optional pure surfaces via the mock contract double.
+        check(mock.has_describe_failure() && mock.has_grid_terms_url() &&
+                  mock.has_login_effective_version(),
+              "optional lp_*: mock carries all three surfaces");
+        check(mock.optional_surfaces_summary().find(
+                  "lp_login_describe_failure lp_grid_terms_url "
+                  "lp_login_effective_version") != std::string::npos,
+              "optional lp_*: summary names all three present");
+        {
+            LpLoginFailure f{};
+            check(mock.describe_login_failure("key", "grid words", &f) ==
+                          BaseBridge::Status::kOk &&
+                      std::string(f.code) == "bad_credentials" &&
+                      f.mfa_required == 0 &&
+                      std::string(f.message) ==
+                          "The name or password is incorrect." &&
+                      std::string(f.grid_message) == "grid words",
+                  "optional lp_*: key describes as bad_credentials");
+            check(mock.describe_login_failure("mfa_challenge", nullptr, &f) ==
+                          BaseBridge::Status::kOk &&
+                      std::string(f.code) == "mfa_required" &&
+                      f.mfa_required == 1,
+                  "optional lp_*: mfa_challenge requires MFA");
+            check(mock.describe_login_failure("critical", "Read this.", &f) ==
+                          BaseBridge::Status::kOk &&
+                      std::string(f.code) == "critical_message" &&
+                      std::string(f.message).find("logging in: Read this.") !=
+                          std::string::npos,
+                  "optional lp_*: critical carries grid text verbatim");
+            check(mock.describe_login_failure("mystery", "Odd refusal", &f) ==
+                          BaseBridge::Status::kOk &&
+                      std::string(f.code) == "login_failed" &&
+                      std::string(f.message) == "Odd refusal",
+                  "optional lp_*: unknown reason surfaces grid message");
+            check(mock.describe_login_failure(nullptr, nullptr, &f) ==
+                          BaseBridge::Status::kOk &&
+                      std::string(f.message) == "Login failed",
+                  "optional lp_*: blank unknown is Login failed");
+            check(mock.describe_login_failure("key", nullptr, nullptr) ==
+                      BaseBridge::Status::kFailed,
+                  "optional lp_*: null out refused");
+            std::string url;
+            check(mock.grid_terms_url(kGridAgni, &url) ==
+                          BaseBridge::Status::kOk &&
+                      url == kSlTermsUrl,
+                  "optional lp_*: agni terms url from base");
+            check(mock.grid_terms_url(kGridLocal, &url) ==
+                          BaseBridge::Status::kOk &&
+                      url.empty(),
+                  "optional lp_*: local has no terms url (kOk, empty)");
+            std::string ver;
+            check(mock.login_effective_version("  2.1.0  ", &ver) ==
+                          BaseBridge::Status::kOk &&
+                      ver == "2.1.0",
+                  "optional lp_*: effective version trimmed");
+            check(mock.login_effective_version("", &ver) ==
+                          BaseBridge::Status::kOk &&
+                      ver == "2.0.0",
+                  "optional lp_*: blank version is base fallback");
+            check(mock.login_effective_version(
+                      "12345678901234567890123456789012345", &ver) ==
+                          BaseBridge::Status::kOk &&
+                      ver.size() == 32,
+                  "optional lp_*: effective version truncates to 32");
+        }
         const std::thread::id main_id = std::this_thread::get_id();
 
         // Success: outcome arrives, on the worker thread, with the

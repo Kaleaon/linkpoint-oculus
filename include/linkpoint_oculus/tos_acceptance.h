@@ -27,10 +27,11 @@
 // Linden Lab's Second Life terms (Grid.termsUrl); a grid with no
 // terms URL shows the fallback line "Before logging in, read the
 // Terms of Service published by <grid> on its website." and the
-// checkbox still gates. The base does not export lp_grid_terms_url
-// yet (BF-TPV-2: no @CName exports), so this module carries the
-// same table the base documents; switch to the base symbol when it
-// exists.
+// checkbox still gates. This module carries the same table the
+// base documents as the local fallback; since M19.33 the bridge
+// also resolves lp_grid_terms_url when the loaded DLL exports it
+// (BaseBridge::grid_terms_url, kNotLinked when absent), so a real
+// DLL's answer can be preferred without breaking older DLLs.
 //
 // The gate is enforced TWICE, as Android does: the mirror window
 // blocks the Log in button until the box is ticked for the selected
