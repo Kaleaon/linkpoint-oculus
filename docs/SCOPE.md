@@ -763,6 +763,28 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand
   — see docs/M19-CI.md.
 
+- [x] M19.14 reference space + xrLocateViews probe (Dec 21,
+  2026): inside the M19.13 begun frame (new frame-observer
+  hook; empty = M19.13 unchanged), reference spaces are
+  enumerated (bounded, cap 16), LOCAL is preferred with VIEW
+  as the named fallback (neither enumerated blocks by name,
+  offered set listed; STAGE is not guessed), the space is
+  created with the identity pose, and `xrLocateViews` runs
+  for primary-stereo at the predicted display time. Views are
+  validated (exactly two, orientation-valid flag, finite
+  position, finite normalized orientation, finite FOV with
+  left<right and down<up) and the space is destroyed before
+  `xrEndFrame`/session teardown on every path. Mirrors
+  verified against the pinned 1.1.65 headers
+  (reference-space-create-info 48 B / type 37, view-locate-info
+  40 B / 6, view-state 24 B / 11, view 64 B / 7, pose 28 B).
+  Startup reports the outcome beside the frame line (today
+  not attempted: no runtime). Still zero layers submitted,
+  nothing rendered; next is the projection layer / Filament
+  seam and the `lp_*` surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand
+  — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

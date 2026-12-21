@@ -25,6 +25,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -223,15 +224,33 @@ struct XrFrameProbe {
     std::string reason;
 };
 
+// Live handles handed to the frame observer inside the begun
+// frame (M19.14 locate-views leg), after xrBeginFrame and
+// before acquire/xrEndFrame. The observer must destroy
+// anything it creates before returning.
+struct XrFrameLiveHandles {
+    void* instance = nullptr;  // XrInstance
+    void* session = nullptr;   // XrSession
+    int64_t predicted_display_time = 0;
+    int32_t view_configuration_type = kNoViewConfig;
+    bool should_render = false;
+};
+using XrFrameObserver =
+    std::function<void(const XrFrameLiveHandles&)>;
+
 // Runs the whole leg: the M19.12 swapchain probe with an
 // observer that, while both swapchains are alive, runs the one
-// bounded frame cycle. `path` overrides the Vulkan loader name
+// bounded frame cycle. `frame_observer`, when set, runs inside
+// the begun frame before acquire/xrEndFrame (M19.14 locate
+// views); empty = M19.13 behaviour unchanged. `path` overrides
+// the Vulkan loader name
 // (harness honesty check). Without the OpenXR SDK at build
 // time, or with no runtime answering, this is named
 // not-attempted — never a faked frame.
 XrFrameProbe probe_xr_frame_cycle(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path = "");
+    const std::string& path = "",
+    const XrFrameObserver& frame_observer = XrFrameObserver{});
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR frame cycle completed (probe): session begun, frame

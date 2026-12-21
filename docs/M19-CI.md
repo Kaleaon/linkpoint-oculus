@@ -439,6 +439,35 @@ honestly answers `xrCreateInstance` failed (no runtime) — no
 frame is faked. UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.14 — reference space + xrLocateViews probe (Dec 21, 2026)
+
+New `xr_locate_views_probe` module plus a frame-observer hook
+into the M19.13 frame probe (runs inside the begun frame after
+`xrBeginFrame`, before acquire/`xrEndFrame`; empty observer =
+M19.13 behaviour unchanged). Pure half: mirrors verified
+against the pinned 1.1.65 headers (reference-space-create-info
+48 B / type 37 with identity pose, view-locate-info 40 B / 6,
+view-state 24 B / 11, view 64 B / 7, pose 28 B, quaternion
+16 B, vector 12 B, FOV 16 B), the inputs builder (LOCAL
+preferred, VIEW named fallback, neither blocks with the
+offered set listed; no session / non-stereo / zero display
+time / unenumerated each block by name), and view validation
+(exactly two, orientation-valid flag, finite position, finite
+normalized orientation, finite ordered FOV). Live half (SDK
+builds only; stub returns named not-attempted): bounded
+two-call `xrEnumerateReferenceSpaces` (cap 16),
+`xrCreateReferenceSpace`, `xrLocateViews` at the predicted
+display time with capacity 4 so a wrong count is detected,
+`xrDestroySpace` before returning on every path. Startup
+reports the outcome beside the frame line; with no runtime it
+honestly reports not attempted. Still zero layers submitted,
+nothing rendered — next is the projection layer / Filament
+seam and the `lp_*` surfaces. 18 new harness checks; stub
+9715 checks / 0 failures, SDK 9713 / 0. On the dev VM the SDK
+build's fabricated-ready-probe attempt honestly answers no
+runtime — no views are faked. UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

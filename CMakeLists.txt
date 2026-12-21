@@ -80,6 +80,7 @@ add_library(lpoculus_core STATIC
     src/xr_vulkan_session_probe.cpp
     src/xr_swapchain_probe.cpp
     src/xr_frame_probe.cpp
+    src/xr_locate_views_probe.cpp
     src/xr_session.cpp
     src/xr_swapchain.cpp
     src/xr_scene.cpp
@@ -445,6 +446,13 @@ add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)
 lpoculus_copy_runtime_dlls(probe_harness)
+if(MSVC)
+    # The harness is one giant main() with ~9700 checks; MSVC
+    # allocates its locals in one frame and the default 1 MB
+    # stack segfaulted on Windows at M19.14 (Linux 8 MB was
+    # fine). Give the harness the same headroom.
+    target_link_options(probe_harness PRIVATE /STACK:16777216)
+endif()
 
 enable_testing()
 # Fake linkpoint-base for the harness: answers lp_login from the

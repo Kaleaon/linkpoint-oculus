@@ -238,6 +238,7 @@
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
+#include "linkpoint_oculus/xr_locate_views_probe.h"
 #include "linkpoint_oculus/xr_swapchain_probe.h"
 #include "linkpoint_oculus/xr_vulkan_session_probe.h"
 #include "linkpoint_oculus/xr_recenter.h"
@@ -2809,6 +2810,187 @@ int main(int argc, char** argv) {
               "xrframe: ready probe without runtime is honest");
         check(bogus.images_released <= bogus.images_acquired,
               "xrframe: acquired images are always released");
+    }
+
+    // --- M19.14 reference space + xrLocateViews ----------------------
+    {
+        check(kXrTypeViewLocateInfo == 6 && kXrTypeView == 7 &&
+                  kXrTypeViewState == 11 &&
+                  kXrTypeReferenceSpaceCreateInfo == 37 &&
+                  kReferenceSpaceView == 1 &&
+                  kReferenceSpaceLocal == 2 &&
+                  kReferenceSpaceStage == 3,
+              "xrlocate: sTypes and space types are pinned");
+        check(sizeof(void*) != 8 ||
+                  (sizeof(QuaternionMirror) == 16 &&
+                   sizeof(Vector3Mirror) == 12 &&
+                   sizeof(PoseMirror) == 28 &&
+                   sizeof(FovMirror) == 16 &&
+                   sizeof(ReferenceSpaceCreateInfoMirror) == 48 &&
+                   sizeof(ViewLocateInfoMirror) == 40 &&
+                   sizeof(ViewStateMirror) == 24 &&
+                   sizeof(ViewMirror) == 64),
+              "xrlocate: mirrors match the 1.1.65 ABI sizes");
+        const ReferenceSpaceCreateInfoMirror create_info;
+        const ViewLocateInfoMirror locate_info;
+        check(create_info.pose_in_reference_space.orientation.w ==
+                      1.0f &&
+                  create_info.pose_in_reference_space.position.x ==
+                      0.0f &&
+                  locate_info.view_configuration_type ==
+                      kViewConfigPrimaryStereo &&
+                  kLocateViewsCapacity > 2 &&
+                  kLocateViewsMaxReferenceSpaces == 16,
+              "xrlocate: identity pose, stereo locate, bounded");
+        check(reference_space_type_name(kReferenceSpaceLocal) ==
+                      "LOCAL" &&
+                  reference_space_type_name(kReferenceSpaceView) ==
+                      "VIEW" &&
+                  reference_space_type_name(99) ==
+                      "reference space 99",
+              "xrlocate: space types named, unknown numbered");
+
+        const XrLocateViewsInputs local =
+            build_xr_locate_views_inputs(
+                {kReferenceSpaceStage, kReferenceSpaceView,
+                 kReferenceSpaceLocal},
+                true, true, kViewConfigPrimaryStereo, 12345);
+        check(local.ready() &&
+                  local.reference_space_type ==
+                      kReferenceSpaceLocal &&
+                  local.display_time == 12345,
+              "xrlocate: LOCAL preferred over VIEW and STAGE");
+        const XrLocateViewsInputs view =
+            build_xr_locate_views_inputs(
+                {kReferenceSpaceStage, kReferenceSpaceView},
+                true, true, kViewConfigPrimaryStereo, 12345);
+        check(view.ready() &&
+                  view.reference_space_type ==
+                      kReferenceSpaceView,
+              "xrlocate: VIEW is the named fallback");
+        const XrLocateViewsInputs stage_only =
+            build_xr_locate_views_inputs(
+                {kReferenceSpaceStage}, true, true,
+                kViewConfigPrimaryStereo, 12345);
+        check(stage_only.blockers.size() == 1 &&
+                  stage_only.blockers[0] ==
+                      "neither LOCAL nor VIEW reference space "
+                      "enumerated (runtime offered: STAGE)",
+              "xrlocate: STAGE alone blocks, offered set named");
+        const XrLocateViewsInputs missing =
+            build_xr_locate_views_inputs({}, false, false,
+                                         kNoViewConfig, 0);
+        check(missing.blockers.size() == 4,
+              "xrlocate: every missing input blocks by name");
+
+        ViewMirror eye;
+        eye.pose.position = {-0.032f, 1.6f, 0.0f};
+        eye.fov = {-0.9f, 0.9f, 0.8f, -0.8f};
+        const std::vector<ViewMirror> good = {eye, eye};
+        check(validate_located_views(
+                  2, good, kViewStateOrientationValidBit)
+                  .empty(),
+              "xrlocate: two valid views pass validation");
+        check(validate_located_views(
+                  1, {eye}, kViewStateOrientationValidBit)
+                      .size() == 1 &&
+                  validate_located_views(2, good, 0).size() == 1,
+              "xrlocate: wrong count / invalid flag named");
+        ViewMirror bad_quat = eye;
+        bad_quat.pose.orientation.w = 2.0f;
+        ViewMirror nan_pos = eye;
+        nan_pos.pose.position.y =
+            std::numeric_limits<float>::quiet_NaN();
+        check(validate_located_views(
+                  2, {bad_quat, nan_pos},
+                  kViewStateOrientationValidBit)
+                      .size() == 2,
+              "xrlocate: unnormalized quat / NaN position named");
+        ViewMirror bad_fov = eye;
+        bad_fov.fov.angle_left = 1.0f;
+        ViewMirror nan_fov = eye;
+        nan_fov.fov.angle_up =
+            std::numeric_limits<float>::infinity();
+        check(validate_located_views(
+                  2, {bad_fov, nan_fov},
+                  kViewStateOrientationValidBit)
+                      .size() == 2,
+              "xrlocate: unordered / non-finite FOV named");
+
+        XrLocateViewsProbe made;
+        made.attempted = made.reference_space_created =
+            made.reference_space_destroyed = true;
+        made.locate_attempted = made.views_validated = true;
+        made.chosen_space_type = kReferenceSpaceLocal;
+        made.views = good;
+        check(xr_locate_views_summary(made) ==
+                  "OpenXR located views (probe): LOCAL reference "
+                  "space created and destroyed, 2 views located "
+                  "and validated, zero layers submitted (nothing "
+                  "rendered)",
+              "xrlocate: completed summary line is exact");
+        XrLocateViewsProbe failed;
+        failed.attempted = true;
+        failed.xr_result_reported = true;
+        failed.xr_result = -6;
+        failed.reason = "xrLocateViews failed";
+        check(xr_locate_views_summary(failed) ==
+                  "OpenXR locate views failed: xrLocateViews "
+                  "failed (result -6)",
+              "xrlocate: failure summary carries the XrResult");
+        XrLocateViewsProbe not_attempted;
+        not_attempted.blockers = {"first blocker",
+                                  "second blocker"};
+        check(xr_locate_views_summary(not_attempted) ==
+                  "OpenXR locate views not attempted: first "
+                  "blocker (+1 more)",
+              "xrlocate: not-attempted summary counts extras");
+
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        loader.version_reported = true;
+        loader.api_major = 1;
+        loader.api_minor = 3;
+        loader.instance_extensions_reported = true;
+        const XrLocateViewsProbe absent_live =
+            probe_xr_locate_views(ProbeResult{}, loader);
+        check(!absent_live.attempted &&
+                  !absent_live.views_validated &&
+                  !absent_live.blockers.empty() &&
+                  xr_locate_views_summary(absent_live).find(
+                      "OpenXR locate views not attempted:") == 0,
+              "xrlocate: absent probe never reaches locate");
+        ProbeResult full;
+        full.kind = ProbeKind::kPresent;
+        full.selected_view_configuration =
+            kViewConfigPrimaryStereo;
+        full.selected_blend_mode = kBlendModeOpaque;
+        ProbeViewInfo view_info;
+        view_info.recommended_width = 2064;
+        view_info.recommended_height = 2208;
+        view_info.max_width = 4096;
+        view_info.max_height = 4096;
+        view_info.recommended_sample_count = 1;
+        view_info.max_sample_count = 1;
+        full.views = {view_info, view_info};
+        full.vulkan_enable_supported = true;
+        full.vulkan_requirements_reported = true;
+        full.vulkan_min_api_version = pack_xr_version(1, 0, 0);
+        full.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        full.vulkan_instance_extensions_reported = true;
+        full.vulkan_device_extensions_reported = true;
+        const XrLocateViewsProbe bogus = probe_xr_locate_views(
+            full, loader, "/nonexistent/libvulkan.so.1");
+        std::printf("xrlocate live: %s\n",
+                    xr_locate_views_summary(bogus).c_str());
+        check(!bogus.views_validated && !bogus.attempted &&
+                  (!bogus.blockers.empty() ||
+                   !bogus.reason.empty()),
+              "xrlocate: ready probe without runtime is honest");
+        check(!bogus.reference_space_created ||
+                  bogus.reference_space_destroyed,
+              "xrlocate: created space is always destroyed");
     }
     // --- Base bridge honesty + login request shape -------------------
     {

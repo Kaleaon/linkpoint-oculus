@@ -209,9 +209,10 @@ bool fail(XrFrameProbe* out, XrResult rc, const char* what) {
 
 }  // namespace
 
-XrFrameProbe probe_xr_frame_cycle(const ProbeResult& probe,
-                                  const VulkanLoaderProbe& loader,
-                                  const std::string& path) {
+XrFrameProbe probe_xr_frame_cycle(
+    const ProbeResult& probe, const VulkanLoaderProbe& loader,
+    const std::string& path,
+    const XrFrameObserver& frame_observer) {
     XrFrameProbe out;
     XrSwapchainObserver observer =
         [&](const XrSwapchainLiveHandles& live) {
@@ -280,6 +281,17 @@ XrFrameProbe probe_xr_frame_cycle(const ProbeResult& probe,
                     &frame_begin));
             if (XR_SUCCEEDED(rc)) {
                 out.frame_begun = true;
+                if (frame_observer) {
+                    XrFrameLiveHandles live_frame;
+                    live_frame.instance = instance;
+                    live_frame.session = session;
+                    live_frame.predicted_display_time =
+                        out.predicted_display_time;
+                    live_frame.view_configuration_type =
+                        inputs.view_configuration_type;
+                    live_frame.should_render = out.should_render;
+                    frame_observer(live_frame);
+                }
                 if (out.should_render) {
                     std::vector<XrSwapchain> acquired;
                     for (void* handle : live.swapchains) {
@@ -406,9 +418,10 @@ XrFrameProbe probe_xr_frame_cycle(const ProbeResult& probe,
 
 #else  // no OpenXR SDK at build time
 
-XrFrameProbe probe_xr_frame_cycle(const ProbeResult& probe,
-                                  const VulkanLoaderProbe& loader,
-                                  const std::string& path) {
+XrFrameProbe probe_xr_frame_cycle(
+    const ProbeResult& probe, const VulkanLoaderProbe& loader,
+    const std::string& path,
+    const XrFrameObserver&) {
     XrFrameProbe out;
     out.swapchain_probe =
         probe_create_xr_swapchains(probe, loader, path);
