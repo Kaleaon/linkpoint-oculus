@@ -74,9 +74,11 @@
 // M19.31: each converted frame's locomotion intent is
 // applied once to a FilamentLocomotionState (smooth
 // move + snap-turn yaw, dt from predicted display
-// times, teleport fired stripped/counted — no aim
-// target wired yet) in the located observer, and the
-// acquired observer's frame plan composes the offset
+// times) in the located observer — M19.32: a fired
+// teleport builds its aim from the firing hand +
+// located views and lands on the ground target, an
+// unusable aim strips by name — and the acquired
+// observer's frame plan composes the offset
 // into both eyes' cameras (offset * located pose).
 // The cube stays at its spike placement: the camera
 // moves around it. Local view only — no grid traffic,
@@ -148,12 +150,15 @@ struct FilamentFrameProbe {
     uint32_t touch_locomotion_frames = 0;
     // M19.31: locomotion applied to the camera in this
     // leg — converted frames whose intent applied (or
-    // refused, named in the summary when nonzero),
-    // fired teleports stripped for want of an aim
-    // target, and the final offset/yaw snapshot.
+    // refused, named in the summary when nonzero) and
+    // the final offset/yaw snapshot. M19.32: fired
+    // teleports that landed vs stripped, with the last
+    // strip's blocker named.
     uint32_t locomotion_frames_applied = 0;
     uint32_t locomotion_frames_refused = 0;
+    uint32_t locomotion_teleport_applied_frames = 0;
     uint32_t locomotion_teleport_not_applied_frames = 0;
+    std::string locomotion_last_teleport_blocker;
     double locomotion_offset[3] = {0.0, 0.0, 0.0};
     double locomotion_yaw_degrees = 0.0;
     std::vector<std::string> decision_blockers;
@@ -177,7 +182,8 @@ FilamentFrameProbe probe_filament_frame(
 // frame(s), converted 30, locomotion intent 0
 // frame(s), Touch torn down, locomotion applied 30
 // frame(s), offset (0.00, 0.00) m yaw 0.00 deg,
-// teleport not yet applied 0 frame(s)", "Filament
+// teleport applied 0 frame(s), not applied 0
+// frame(s)", "Filament
 // frame fallback (probe): clear content submitted over
 // 30 frames, Touch not attempted: <why>, locomotion
 // not applied; <why Filament did not write>", or

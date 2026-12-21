@@ -147,12 +147,70 @@ bool valid_filament_locomotion_config(
            cfg.max_dt_s <= 1.0 &&
            std::isfinite(cfg.default_dt_s) &&
            cfg.default_dt_s > 0.0 &&
-           cfg.default_dt_s <= cfg.max_dt_s;
+           cfg.default_dt_s <= cfg.max_dt_s &&
+           std::isfinite(cfg.max_teleport_distance_m) &&
+           cfg.max_teleport_distance_m > 0.0 &&
+           cfg.max_teleport_distance_m <= 50.0;
+}
+
+bool filament_teleport_aim_from_input(
+    const InputSession& input,
+    const std::vector<ViewMirror>& views,
+    FilamentTeleportAim* out, std::string* error) {
+    auto refuse = [&](const std::string& why) {
+        if (error) *error = why;
+        return false;
+    };
+    if (!out) return refuse("teleport aim: null out");
+    const LocomotionIntent& intent = input.locomotion();
+    if (!intent.teleport_fired)
+        return refuse("teleport aim: intent did not fire");
+    if (intent.teleport_hand != kLeftHand &&
+        intent.teleport_hand != kRightHand)
+        return refuse(
+            "teleport aim: firing hand not named");
+    double sl_origin[3], sl_direction[3];
+    if (!aim_ray(
+            input.controller(intent.teleport_hand).raw.pose,
+            sl_origin, sl_direction))
+        return refuse(
+            "teleport aim: firing controller pose is "
+            "not valid");
+    if (views.size() != 2)
+        return refuse(
+            "teleport aim: located views are not two");
+    double head_x = 0.0, head_z = 0.0;
+    for (const ViewMirror& view : views) {
+        if (!std::isfinite(view.pose.position.x) ||
+            !std::isfinite(view.pose.position.z))
+            return refuse(
+                "teleport aim: located view position is "
+                "not finite");
+        head_x += view.pose.position.x;
+        head_z += view.pose.position.z;
+    }
+    FilamentTeleportAim aim;
+    // SL (x,y,z) -> XR (-y,z,-x): the cube/Touch
+    // conversion. Identity SL aim (+x) becomes XR -z,
+    // SL down (-z) becomes XR -y.
+    aim.origin[0] = -sl_origin[1];
+    aim.origin[1] = sl_origin[2];
+    aim.origin[2] = -sl_origin[0];
+    aim.direction[0] = -sl_direction[1];
+    aim.direction[1] = sl_direction[2];
+    aim.direction[2] = -sl_direction[0];
+    aim.head_ground[0] = head_x / 2.0;
+    aim.head_ground[1] = head_z / 2.0;
+    aim.head_present = true;
+    *out = aim;
+    if (error) error->clear();
+    return true;
 }
 
 FilamentLocomotionApplyResult
 FilamentLocomotionState::apply_intent(
-    const LocomotionIntent& intent, double dt_seconds) {
+    const LocomotionIntent& intent, double dt_seconds,
+    const FilamentTeleportAim* aim) {
     FilamentLocomotionApplyResult result;
     auto refuse = [&](const std::string& error) {
         result.error = error;
@@ -187,6 +245,104 @@ FilamentLocomotionState::apply_intent(
         result.dt_clamped = true;
     }
     result.dt_used_s = dt;
+    // M19.32: resolve a fired teleport against the
+    // PRE-frame offset (the aim was located under it),
+    // before move/snap mutate the state. An unusable
+    // aim never refuses the intent: it is stripped and
+    // counted below with the blocker named.
+    bool teleport_ready = false;
+    double teleport_target[3] = {0.0, 0.0, 0.0};
+    double teleport_head[3] = {0.0, 0.0, 0.0};
+    if (intent.teleport_fired) {
+        if (!aim) {
+            result.teleport_blocker =
+                "no teleport aim was built";
+        } else {
+            bool finite = true;
+            for (int axis = 0; axis < 3; ++axis)
+                finite = finite &&
+                         std::isfinite(aim->origin[axis]) &&
+                         std::isfinite(aim->direction[axis]);
+            if (aim->head_present)
+                finite = finite &&
+                         std::isfinite(aim->head_ground[0]) &&
+                         std::isfinite(aim->head_ground[1]);
+            const double norm =
+                finite ? std::sqrt(aim->direction[0] *
+                                       aim->direction[0] +
+                                   aim->direction[1] *
+                                       aim->direction[1] +
+                                   aim->direction[2] *
+                                       aim->direction[2])
+                       : 0.0;
+            if (!finite) {
+                result.teleport_blocker =
+                    "teleport aim is not finite";
+            } else if (norm < 0.9 || norm > 1.1) {
+                result.teleport_blocker =
+                    "teleport aim direction is not unit";
+            } else {
+                double dir_local[3], origin_rot[3],
+                    dir_world[3];
+                for (int axis = 0; axis < 3; ++axis)
+                    dir_local[axis] =
+                        aim->direction[axis] / norm;
+                rotate_by_yaw(yaw_degrees_, aim->origin,
+                              origin_rot);
+                rotate_by_yaw(yaw_degrees_, dir_local,
+                              dir_world);
+                const double origin_world[3] = {
+                    position_[0] + origin_rot[0],
+                    origin_rot[1],
+                    position_[2] + origin_rot[2]};
+                if (dir_world[1] >= -1e-9) {
+                    result.teleport_blocker =
+                        "teleport ray does not point at "
+                        "the ground";
+                } else {
+                    const double t =
+                        -origin_world[1] / dir_world[1];
+                    if (!(t >= 0.0) || !std::isfinite(t)) {
+                        result.teleport_blocker =
+                            "teleport ray meets the ground "
+                            "behind the controller";
+                    } else {
+                        teleport_target[0] =
+                            origin_world[0] +
+                            t * dir_world[0];
+                        teleport_target[1] = 0.0;
+                        teleport_target[2] =
+                            origin_world[2] +
+                            t * dir_world[2];
+                        if (aim->head_present) {
+                            teleport_head[0] =
+                                aim->head_ground[0];
+                            teleport_head[2] =
+                                aim->head_ground[1];
+                        }
+                        double head_rot[3];
+                        rotate_by_yaw(yaw_degrees_,
+                                      teleport_head,
+                                      head_rot);
+                        const double dx =
+                            teleport_target[0] -
+                            (position_[0] + head_rot[0]);
+                        const double dz =
+                            teleport_target[2] -
+                            (position_[2] + head_rot[2]);
+                        if (std::sqrt(dx * dx + dz * dz) >
+                            config_.max_teleport_distance_m) {
+                            result.teleport_blocker =
+                                "teleport target is past "
+                                "the max distance";
+                        } else {
+                            teleport_ready = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
     // Smooth move rotated by the current yaw (before the
     // snap, the rig's order): forward at identity yaw is
     // -z, strafe right is +x.
@@ -204,11 +360,27 @@ FilamentLocomotionState::apply_intent(
     position_[1] = 0.0;  // ground plane; head pose has height
     yaw_degrees_ = normalise_yaw_degrees(
         yaw_degrees_ + intent.snap_turn_degrees);
-    if (intent.teleport_fired) {
-        // No aim target is wired in this leg: strip and
-        // count it by name. The move/snap above still
-        // applied — a fired teleport never refuses the
-        // whole intent (unlike AvatarRig, which owns a
+    if (intent.teleport_fired && teleport_ready) {
+        // Land the head's ground projection on the
+        // target under the post-snap yaw; the smooth
+        // move above is superseded, the snap is kept
+        // (the rig's order).
+        double head_rot[3];
+        rotate_by_yaw(yaw_degrees_, teleport_head,
+                      head_rot);
+        position_[0] = teleport_target[0] - head_rot[0];
+        position_[1] = 0.0;
+        position_[2] = teleport_target[2] - head_rot[2];
+        for (int axis = 0; axis < 3; ++axis)
+            result.teleport_target[axis] =
+                teleport_target[axis];
+        result.teleport_applied = true;
+        ++teleport_applied_frames_;
+    } else if (intent.teleport_fired) {
+        // Unusable aim: strip and count it by name. The
+        // move/snap above still applied — a fired
+        // teleport never refuses the whole intent
+        // (unlike AvatarRig, which owns a
         // target-taking contract).
         result.teleport_not_applied = true;
         ++teleport_not_applied_frames_;
@@ -222,7 +394,8 @@ FilamentLocomotionState::apply_intent(
 FilamentLocomotionApplyResult
 FilamentLocomotionState::apply_intent_at(
     const LocomotionIntent& intent,
-    int64_t predicted_display_time_ns) {
+    int64_t predicted_display_time_ns,
+    const FilamentTeleportAim* aim) {
     double dt = 0.0;  // <= 0 defaults by name downstream
     if (have_display_time_ &&
         predicted_display_time_ns > last_display_time_ns_)
@@ -230,7 +403,7 @@ FilamentLocomotionState::apply_intent_at(
                                  last_display_time_ns_) /
              1.0e9;
     FilamentLocomotionApplyResult result =
-        apply_intent(intent, dt);
+        apply_intent(intent, dt, aim);
     // Advance only on an applied frame with an advancing
     // time; a backwards/duplicate time never regresses
     // the stored stamp (the next honest delta is then
@@ -290,6 +463,7 @@ void FilamentLocomotionState::reset() {
     position_[0] = position_[1] = position_[2] = 0.0;
     yaw_degrees_ = 0.0;
     frames_applied_ = 0;
+    teleport_applied_frames_ = 0;
     teleport_not_applied_frames_ = 0;
     have_display_time_ = false;
     last_display_time_ns_ = 0;

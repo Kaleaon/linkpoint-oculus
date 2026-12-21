@@ -50,6 +50,19 @@
 // traffic: this moves the local view only, exactly as
 // the rig's header already states for its pose.
 //
+// M19.32: a fired teleport now lands. The firing hand's
+// aim ray (located in reference space, converted from
+// the SL seam by filament_teleport_aim_from_input) is
+// carried into offset world space, intersected with the
+// ground plane y = 0, and the offset is set so the
+// head's ground projection lands on the target — the
+// playspace origin does not, unless the head is over
+// it. A ray that never meets the ground, meets it
+// behind the controller, or lands past the configured
+// max distance is stripped and counted by name, move
+// and snap still applying (the M19.31 contract for an
+// unusable teleport, now with the reason named).
+//
 // This module is pure and always compiled; the live leg
 // (filament_frame_probe.h) drives it inside the begun
 // frame. UNVERIFIED-ON-HEADSET /
@@ -106,25 +119,60 @@ struct FilamentLocomotionConfig {
     double walk_speed_mps = 3.0;
     double max_dt_s = 0.25;
     double default_dt_s = 1.0 / 90.0;
+    // M19.32: farthest a teleport target may land from
+    // the head's current ground projection.
+    double max_teleport_distance_m = 10.0;
 };
 
 // walk speed in (0, 20], max dt in (0, 1], default dt
-// in (0, max_dt_s].
+// in (0, max_dt_s], max teleport distance in (0, 50].
 bool valid_filament_locomotion_config(
     const FilamentLocomotionConfig& cfg);
+
+// M19.32: one fired teleport's aim, in OpenXR
+// reference space (pre-offset, as located): the firing
+// controller's ray plus the head's ground projection
+// (located view midpoint x/z) so the landing puts the
+// head over the target. head_present false = assume
+// the head is over the reference origin.
+struct FilamentTeleportAim {
+    double origin[3] = {0.0, 0.0, 0.0};
+    double direction[3] = {0.0, 0.0, -1.0};
+    double head_ground[2] = {0.0, 0.0};  // x, z
+    bool head_present = false;
+};
+
+// Builds the aim for a fired intent from the finished
+// input frame: the firing hand's SL aim ray converted
+// to XR space ((x,y,z) -> (-y,z,-x), the cube/Touch
+// conversion), head ground from the located views'
+// midpoint. Refuses by name (false, *out untouched) a
+// non-fired intent, an unnamed/invalid firing hand, an
+// invalid controller pose (aim_ray's contract), or
+// views that are not exactly two finite poses.
+bool filament_teleport_aim_from_input(
+    const InputSession& input,
+    const std::vector<ViewMirror>& views,
+    FilamentTeleportAim* out, std::string* error = nullptr);
 
 // What one apply call did, named rather than implied.
 // `applied` false = refused, state untouched, `error`
 // names why. dt_defaulted / dt_clamped name the dt
-// actually used. teleport_not_applied: the intent fired
-// a teleport but no aim target is wired in this leg, so
-// it was stripped and counted — never a refusal of the
-// whole intent; move and snap still applied.
+// actually used. teleport_applied: the fired teleport
+// landed on teleport_target (offset world ground
+// point). teleport_not_applied: the intent fired but
+// the aim was absent/unusable, so it was stripped and
+// counted with teleport_blocker naming why — never a
+// refusal of the whole intent; move and snap still
+// applied.
 struct FilamentLocomotionApplyResult {
     bool applied = false;
     bool dt_defaulted = false;
     bool dt_clamped = false;
+    bool teleport_applied = false;
     bool teleport_not_applied = false;
+    double teleport_target[3] = {0.0, 0.0, 0.0};
+    std::string teleport_blocker;
     double dt_used_s = 0.0;
     std::string error;
 };
@@ -137,8 +185,11 @@ struct FilamentLocomotionApplyResult {
 //     defaulted/clamped by name, never trusted raw);
 //   * snap turn — yaw += intent degrees, normalised to
 //     [0, 360), positive = turned right;
-//   * teleport fired — stripped + counted (no aim
-//     target wired yet), move/snap still apply.
+//   * teleport fired (M19.32) — with a usable aim, the
+//     offset lands the head's ground projection on the
+//     ray/ground target (move superseded that frame,
+//     snap kept, the rig's order); without one it is
+//     stripped + counted by name, move/snap still apply.
 // Zero intent leaves the offset exactly identity, and
 // composing an identity offset returns the located
 // camera plan bit-for-bit.
@@ -155,8 +206,12 @@ public:
     // untouched) an invalid config, a non-finite
     // intent, move axes outside [-1, 1], a snap step
     // outside {-1, 0, +1}, or |snap degrees| > 180.
+    // `aim` is the fired teleport's aim (M19.32), or
+    // nullptr when none could be built; it is read only
+    // when the intent fired.
     FilamentLocomotionApplyResult apply_intent(
-        const LocomotionIntent& intent, double dt_seconds);
+        const LocomotionIntent& intent, double dt_seconds,
+        const FilamentTeleportAim* aim = nullptr);
 
     // Applies one intent timed by the frame's predicted
     // display time (XrTime nanoseconds): dt is the
@@ -168,7 +223,8 @@ public:
     // when the intent applied.
     FilamentLocomotionApplyResult apply_intent_at(
         const LocomotionIntent& intent,
-        int64_t predicted_display_time_ns);
+        int64_t predicted_display_time_ns,
+        const FilamentTeleportAim* aim = nullptr);
 
     // offset * located: position' = R_yaw * position +
     // offset, axes rotated by R_yaw (yaw positive right
@@ -188,6 +244,9 @@ public:
                position_[2] == 0.0 && yaw_degrees_ == 0.0;
     }
     uint64_t frames_applied() const { return frames_applied_; }
+    uint64_t teleport_applied_frames() const {
+        return teleport_applied_frames_;
+    }
     uint64_t teleport_not_applied_frames() const {
         return teleport_not_applied_frames_;
     }
@@ -201,6 +260,7 @@ private:
     double position_[3] = {0.0, 0.0, 0.0};  // y stays 0
     double yaw_degrees_ = 0.0;  // [0, 360), + = right
     uint64_t frames_applied_ = 0;
+    uint64_t teleport_applied_frames_ = 0;
     uint64_t teleport_not_applied_frames_ = 0;
     bool have_display_time_ = false;
     int64_t last_display_time_ns_ = 0;

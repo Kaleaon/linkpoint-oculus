@@ -147,6 +147,11 @@ bool valid_input_config(const InputConfig& cfg);
 // steps is 0). teleport_armed is true while either hand's squeeze
 // is past the threshold; teleport_fired is true only on the frame
 // a trigger press edge lands while that hand is armed.
+// teleport_hand (M19.32) names the firing hand (kLeftHand /
+// kRightHand) so the aim ray comes from the controller that
+// fired; -1 when not fired. If both hands fire on the same
+// frame the left hand wins — deterministic, and one teleport
+// per frame either way.
 struct LocomotionIntent {
     double move_forward = 0.0;
     double move_strafe = 0.0;
@@ -154,6 +159,7 @@ struct LocomotionIntent {
     double snap_turn_degrees = 0.0;
     bool teleport_armed = false;
     bool teleport_fired = false;
+    int teleport_hand = -1;
 };
 
 // --- Per-frame input session ------------------------------------------

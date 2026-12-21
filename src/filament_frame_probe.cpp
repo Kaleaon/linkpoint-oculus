@@ -16,6 +16,8 @@
 // M19.31: the located observer applies each converted
 // frame's locomotion intent to the camera offset
 // state; the acquired observer's plan composes it.
+// M19.32: a fired teleport's aim is built there from
+// the firing hand + this frame's located views.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
 #include <cstdio>
@@ -138,10 +140,11 @@ static std::string format_fixed2(double value) {
 
 // M19.31: the locomotion-application segment, appended
 // after the Touch segment in every summary shape. When
-// Touch attached, it names applied frames, the final
-// offset/yaw, and fired teleports not yet applied (no
-// aim target wired). When nothing applied it says so
-// plainly — never an implied camera move.
+// Touch attached, it names applied frames and the final
+// offset/yaw; M19.32 adds fired teleports landed vs
+// stripped, the last strip's blocker named. When
+// nothing applied it says so plainly — never an
+// implied camera move.
 static std::string locomotion_segment(
     const FilamentFrameProbe& probe) {
     if (!probe.touch.attached &&
@@ -156,10 +159,17 @@ static std::string locomotion_segment(
         format_fixed2(probe.locomotion_offset[2]) +
         ") m yaw " +
         format_fixed2(probe.locomotion_yaw_degrees) +
-        " deg, teleport not yet applied " +
+        " deg, teleport applied " +
+        std::to_string(
+            probe.locomotion_teleport_applied_frames) +
+        " frame(s), not applied " +
         std::to_string(
             probe.locomotion_teleport_not_applied_frames) +
         " frame(s)";
+    if (probe.locomotion_teleport_not_applied_frames > 0 &&
+        !probe.locomotion_last_teleport_blocker.empty())
+        out += " (last: " +
+               probe.locomotion_last_teleport_blocker + ")";
     if (probe.locomotion_frames_refused > 0)
         out += ", locomotion refused " +
                std::to_string(
@@ -429,14 +439,33 @@ FilamentFrameProbe probe_filament_frame(
         // The acquired observer's plan composes the
         // offset into both eyes this same frame.
         if (touch.sync_frame(live)) {
+            // M19.32: build the fired teleport's aim
+            // from the firing hand + this frame's views;
+            // a build refusal strips by name (the aim
+            // error is the blocker, not a generic one).
+            FilamentTeleportAim aim;
+            std::string aim_error;
+            const FilamentTeleportAim* aim_ptr = nullptr;
+            if (touch.input().locomotion().teleport_fired &&
+                filament_teleport_aim_from_input(
+                    touch.input(), views, &aim,
+                    &aim_error))
+                aim_ptr = &aim;
             const FilamentLocomotionApplyResult applied =
                 locomotion.apply_intent_at(
                     touch.input().locomotion(),
-                    live.predicted_display_time);
+                    live.predicted_display_time, aim_ptr);
             if (applied.applied) {
                 ++out.locomotion_frames_applied;
-                if (applied.teleport_not_applied)
+                if (applied.teleport_applied)
+                    ++out.locomotion_teleport_applied_frames;
+                if (applied.teleport_not_applied) {
                     ++out.locomotion_teleport_not_applied_frames;
+                    out.locomotion_last_teleport_blocker =
+                        aim_error.empty()
+                            ? applied.teleport_blocker
+                            : aim_error;
+                }
             } else {
                 ++out.locomotion_frames_refused;
                 note_reason("locomotion intent refused: " +

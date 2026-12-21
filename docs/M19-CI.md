@@ -1050,6 +1050,43 @@ stick-to-camera motion remains unexercised.
 UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 stand.
 
+## M19.32 — Teleport aim target lands (Dec 21, 2026)
+
+A fired teleport (squeeze armed + trigger press) now
+moves the camera instead of being stripped:
+
+- `LocomotionIntent.teleport_hand` names the firing
+  hand (both firing resolves to the left, one teleport
+  per frame); FrameInput's router-masked intent names
+  its hand the same way.
+- `filament_teleport_aim_from_input` builds the aim in
+  the located observer: the firing hand's SL aim ray
+  converted to XR space ((x,y,z) -> (-y,z,-x)), head
+  ground projection from the located views' midpoint.
+  A non-fired intent, unnamed hand, invalid controller
+  pose, or non-two views refuse by name.
+- `FilamentLocomotionState` resolves the ray against
+  the pre-frame offset, intersects the ground plane
+  y = 0, and sets the offset so the head's ground
+  projection lands on the target under the post-snap
+  yaw (move superseded that frame, snap kept — the
+  rig's order). Targets past the configured max
+  distance (10 m default, from the head's current
+  ground projection), rays not pointing at the ground,
+  ground met behind the controller, non-finite or
+  non-unit aims, and absent aims strip and count by
+  name; move and snap still apply, never a refusal of
+  the whole intent.
+- Summary names `teleport applied N frame(s), not
+  applied M frame(s)` with the last strip's blocker.
+  Local view only, no grid traffic.
+
+13 new harness checks (stub 9955 / 0, SDK 9952 / 0).
+No runtime on this VM or the CI runners, so the
+squeeze-trigger-to-landing path remains unexercised.
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

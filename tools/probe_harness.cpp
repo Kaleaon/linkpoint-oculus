@@ -5244,8 +5244,11 @@ int main(int argc, char** argv) {
             // frames, final offset/yaw, teleport count.
             FilamentFrameProbe loco_probe = joined_probe;
             loco_probe.locomotion_frames_applied = 30;
+            loco_probe.locomotion_teleport_applied_frames = 1;
             loco_probe.locomotion_teleport_not_applied_frames =
                 2;
+            loco_probe.locomotion_last_teleport_blocker =
+                "teleport ray does not point at the ground";
             loco_probe.locomotion_offset[0] = 0.3;
             loco_probe.locomotion_offset[2] = -0.6;
             loco_probe.locomotion_yaw_degrees = 45.0;
@@ -5253,11 +5256,219 @@ int main(int argc, char** argv) {
                           .find("locomotion applied 30 "
                                 "frame(s), offset (0.30, "
                                 "-0.60) m yaw 45.00 deg, "
-                                "teleport not yet applied 2 "
-                                "frame(s)") !=
+                                "teleport applied 1 frame(s), "
+                                "not applied 2 frame(s) "
+                                "(last: teleport ray does "
+                                "not point at the ground)") !=
                       std::string::npos,
                   "locomotion: summary names applied/offset/"
                   "teleport");
+            // --- M19.32: fired teleport lands -----------
+            // Aim origin (0,1,-0.2), direction 45 deg
+            // down-forward: ground target (0,0,-1.2).
+            // Head over origin: offset = target.
+            FilamentTeleportAim aim;
+            aim.origin[0] = 0.0;
+            aim.origin[1] = 1.0;
+            aim.origin[2] = -0.2;
+            aim.direction[0] = 0.0;
+            aim.direction[1] = -s45d;
+            aim.direction[2] = -s45d;
+            LocomotionIntent tp;
+            tp.teleport_armed = true;
+            tp.teleport_fired = true;
+            tp.teleport_hand = kRightHand;
+            FilamentLocomotionState landed;
+            const FilamentLocomotionApplyResult tp_result =
+                landed.apply_intent(tp, 0.1, &aim);
+            check(tp_result.applied &&
+                      tp_result.teleport_applied &&
+                      !tp_result.teleport_not_applied &&
+                      near3(tp_result.teleport_target, 0.0,
+                            0.0, -1.2) &&
+                      near3(landed.position(), 0.0, 0.0,
+                            -1.2) &&
+                      landed.teleport_applied_frames() == 1,
+                  "teleport: aim ray lands on ground "
+                  "target");
+            // Head offset from playspace origin: the
+            // head's ground projection lands on the
+            // target, so the offset shifts back by it.
+            // Move that frame is superseded, snap kept.
+            FilamentTeleportAim head_aim = aim;
+            head_aim.head_present = true;
+            head_aim.head_ground[0] = 0.5;
+            head_aim.head_ground[1] = 0.25;
+            LocomotionIntent tp_snap = tp;
+            tp_snap.move_forward = 1.0;
+            tp_snap.snap_turn_steps = 1;
+            tp_snap.snap_turn_degrees = 45.0;
+            FilamentLocomotionState head_landed;
+            const FilamentLocomotionApplyResult hs =
+                head_landed.apply_intent(tp_snap, 0.1,
+                                         &head_aim);
+            // R_yaw45 * head (0.5,0,0.25) =
+            // (c*0.5 - s*0.25, 0, s*0.5 + c*0.25).
+            check(hs.teleport_applied &&
+                      near(head_landed.yaw_degrees(), 45.0) &&
+                      near3(head_landed.position(),
+                            -(s45d * 0.5 - s45d * 0.25), 0.0,
+                            -1.2 - (s45d * 0.5 +
+                                    s45d * 0.25)),
+                  "teleport: head lands on target, snap "
+                  "kept, move superseded");
+            // Second teleport from the landed offset:
+            // the same located aim now targets 1.2 m
+            // further (offset world), proving the ray
+            // is carried by the pre-frame offset.
+            const FilamentLocomotionApplyResult again =
+                landed.apply_intent(tp, 0.1, &aim);
+            check(again.teleport_applied &&
+                      near3(again.teleport_target, 0.0, 0.0,
+                            -2.4) &&
+                      near3(landed.position(), 0.0, 0.0,
+                            -2.4),
+                  "teleport: ray carried by current "
+                  "offset");
+            // Unusable aims strip by name, move applies:
+            // upward ray, past max distance, behind.
+            FilamentTeleportAim up_aim = aim;
+            up_aim.direction[1] = s45d;
+            FilamentLocomotionState stripped;
+            const FilamentLocomotionApplyResult up =
+                stripped.apply_intent(
+                    [] {
+                        LocomotionIntent i;
+                        i.move_forward = 1.0;
+                        i.teleport_fired = true;
+                        return i;
+                    }(),
+                    0.1, &up_aim);
+            check(up.applied && up.teleport_not_applied &&
+                      up.teleport_blocker.find(
+                          "does not point at the ground") !=
+                          std::string::npos &&
+                      near3(stripped.position(), 0.0, 0.0,
+                            -0.3),
+                  "teleport: upward ray stripped by name");
+            FilamentTeleportAim far_aim = aim;
+            far_aim.origin[1] = 20.0;
+            const FilamentLocomotionApplyResult far =
+                stripped.apply_intent(tp, 0.1, &far_aim);
+            check(far.teleport_not_applied &&
+                      far.teleport_blocker.find(
+                          "past the max distance") !=
+                          std::string::npos &&
+                      stripped.teleport_not_applied_frames() ==
+                          2,
+                  "teleport: past max distance stripped");
+            FilamentTeleportAim behind_aim = aim;
+            behind_aim.origin[1] = -1.0;
+            const FilamentLocomotionApplyResult behind =
+                stripped.apply_intent(tp, 0.1,
+                                      &behind_aim);
+            check(behind.teleport_not_applied &&
+                      behind.teleport_blocker.find(
+                          "behind the controller") !=
+                          std::string::npos,
+                  "teleport: behind-controller stripped");
+            // No aim at all keeps the M19.31 strip, now
+            // with the blocker named; bad config max
+            // distance refuses.
+            check(fired.teleport_blocker.find(
+                      "no teleport aim") !=
+                  std::string::npos,
+                  "teleport: absent aim blocker named");
+            FilamentLocomotionConfig tp_cfg;
+            tp_cfg.max_teleport_distance_m = 0.0;
+            check(!valid_filament_locomotion_config(tp_cfg),
+                  "teleport: zero max distance invalid");
+            // Aim builder: firing hand named by the
+            // session, SL ray converted to XR, head
+            // ground = located view midpoint.
+            InputSession tp_session;
+            ControllerState neutral_left;
+            ControllerState neutral_right;
+            for (ControllerState* s :
+                 {&neutral_left, &neutral_right}) {
+                s->pose.position[0] = 0.2;
+                s->pose.position[1] = -0.3;
+                s->pose.position[2] = 1.4;
+                s->pose.position_valid = true;
+                s->pose.orientation_valid = true;
+            }
+            check(tp_session.begin_frame() &&
+                      tp_session.update_controller(
+                          kLeftHand, neutral_left) &&
+                      tp_session.update_controller(
+                          kRightHand, neutral_right) &&
+                      tp_session.end_frame() &&
+                      tp_session.locomotion()
+                              .teleport_hand == -1,
+                  "teleport: neutral frame names no hand");
+            ControllerState firing = neutral_right;
+            firing.squeeze = 0.9;
+            firing.buttons_down = kButtonTrigger;
+            check(tp_session.begin_frame() &&
+                      tp_session.update_controller(
+                          kLeftHand, neutral_left) &&
+                      tp_session.update_controller(
+                          kRightHand, firing) &&
+                      tp_session.end_frame() &&
+                      tp_session.locomotion()
+                              .teleport_fired &&
+                      tp_session.locomotion()
+                              .teleport_hand == kRightHand,
+                  "teleport: firing hand is the right");
+            std::vector<ViewMirror> tp_views(2);
+            tp_views[0].pose.position.x = -0.032f;
+            tp_views[0].pose.position.y = 1.6f;
+            tp_views[0].pose.position.z = 0.1f;
+            tp_views[1].pose.position.x = 0.032f;
+            tp_views[1].pose.position.y = 1.6f;
+            tp_views[1].pose.position.z = 0.1f;
+            FilamentTeleportAim built;
+            std::string aim_error;
+            check(filament_teleport_aim_from_input(
+                      tp_session, tp_views, &built,
+                      &aim_error) &&
+                      near3(built.origin, 0.3, 1.4, -0.2) &&
+                      near3(built.direction, 0.0, 0.0,
+                            -1.0) &&
+                      built.head_present &&
+                      near(built.head_ground[0], 0.0) &&
+                      near(built.head_ground[1],
+                           static_cast<double>(0.1f)),
+                  "teleport: aim built SL->XR, head "
+                  "midpoint");
+            // Both hands firing: left wins; invalid
+            // pose / wrong view count refuse by name.
+            ControllerState firing_left = neutral_left;
+            firing_left.squeeze = 0.9;
+            firing_left.buttons_down = kButtonTrigger;
+            ControllerState released = neutral_right;
+            check(tp_session.begin_frame() &&
+                      tp_session.update_controller(
+                          kLeftHand, neutral_left) &&
+                      tp_session.update_controller(
+                          kRightHand, released) &&
+                      tp_session.end_frame() &&
+                      tp_session.begin_frame() &&
+                      tp_session.update_controller(
+                          kLeftHand, firing_left) &&
+                      tp_session.update_controller(
+                          kRightHand, firing) &&
+                      tp_session.end_frame() &&
+                      tp_session.locomotion()
+                              .teleport_hand == kLeftHand,
+                  "teleport: both firing, left wins");
+            check(!filament_teleport_aim_from_input(
+                      tp_session,
+                      std::vector<ViewMirror>(1), &built,
+                      &aim_error) &&
+                      aim_error.find("not two") !=
+                          std::string::npos,
+                  "teleport: one view refuses aim");
         }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;

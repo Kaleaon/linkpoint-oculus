@@ -206,6 +206,11 @@ bool InputSession::end_frame() {
         right_armed &&
         (finished_[kRightHand].pressed & kButtonTrigger) != 0;
     intent.teleport_fired = left_fired || right_fired;
+    // M19.32: name the firing hand for the aim ray;
+    // both firing resolves to the left (see header).
+    intent.teleport_hand =
+        left_fired ? kLeftHand
+                   : (right_fired ? kRightHand : -1);
 
     locomotion_ = intent;
     pending_updated_[0] = false;

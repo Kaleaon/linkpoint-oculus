@@ -1263,6 +1263,29 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
 
+- [x] M19.32 Teleport aim target lands (Dec 21, 2026):
+  a fired teleport now moves the camera.
+  LocomotionIntent names the firing hand (both firing
+  = left, one per frame; FrameInput's masked intent
+  likewise). The located observer builds the aim from
+  the firing hand's SL ray converted to XR space plus
+  the located views' head midpoint
+  (filament_teleport_aim_from_input, refusals named);
+  FilamentLocomotionState carries the ray by the
+  pre-frame offset, intersects y = 0, and lands the
+  head's ground projection on the target under the
+  post-snap yaw (move superseded, snap kept).
+  Upward/behind/past-max-distance (10 m default)/
+  non-finite/non-unit/absent aims strip and count by
+  name, move/snap still applying. Summary names
+  teleport applied vs not applied with the last
+  blocker. Local view only, no grid traffic. 13 new
+  harness checks; stub 9955/0, SDK 9952/0. No runtime
+  here, so squeeze-trigger-to-landing not exercised.
+  Next is first hardware run / lp_* surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

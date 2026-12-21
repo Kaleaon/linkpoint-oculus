@@ -53,6 +53,7 @@ bool FrameInput::route_frame(double now_s, double dt_s) {
     // like every other refused call in this codebase.
     std::vector<FrameInputEvent> staged;
     bool teleport_pending = false;
+    int teleport_hand = -1;
     double teleport_target[3] = {0.0, 0.0, 0.0};
 
     for (int hand = 0; hand < 2; ++hand) {
@@ -160,6 +161,7 @@ bool FrameInput::route_frame(double now_s, double dt_s) {
                     break;
                 }
                 teleport_pending = true;
+                teleport_hand = hand;
                 teleport_target[0] = ground[0];
                 teleport_target[1] = ground[1];
                 teleport_target[2] = ground[2];
@@ -217,6 +219,7 @@ bool FrameInput::route_frame(double now_s, double dt_s) {
     // The rig applies the intent with the teleport masked to
     // the router's decision — never the seam's raw fire.
     intent.teleport_fired = teleport_pending;
+    intent.teleport_hand = teleport_hand;
     if (!rig_->apply_intent(intent, dt_s,
                             teleport_pending ? teleport_target : nullptr)) {
         // Defensive only: after the input's own validation
