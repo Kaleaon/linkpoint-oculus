@@ -48,13 +48,16 @@
 // runtime or the OpenXR SDK, not attempted, named.
 // Engine/scene creation and rendering have not been
 // exercised: no Filament-linked build with a runtime
-// has run yet. The bundle depth image is still null
-// (platform-owned depth is its own leg); whether
-// Filament's Vulkan driver accepts that is part of what
-// the first hardware run proves or refutes — a failure
-// there surfaces as a named broken-Engine fallback, not
-// a faked frame. UNVERIFIED-ON-HEADSET /
-// UNVERIFIED-AGAINST-REAL-DLL stand.
+// has run yet. M19.26: Engine creation first creates
+// the platform-owned per-eye depth images
+// (filament_depth_plan.h) and attaches them to the
+// registry bundles, so the bundle Filament reads
+// carries depth + depthFormat; a depth failure fails
+// Engine creation by name and this leg takes the named
+// clear fallback. Depth is destroyed after the Engine
+// in teardown, or leaks by name with it.
+// UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+// stand.
 #pragma once
 
 #include <cstdint>
@@ -90,6 +93,10 @@ struct FilamentFrameProbe {
     bool engine_attempted = false;
     bool engine_created = false;
     bool engine_destroyed = false;
+    // M19.26: platform depth created with the Engine
+    // and the VkFormat the live query chose.
+    bool depth_created = false;
+    int64_t depth_format = kNoFormat;
     bool scene_attempted = false;
     bool scene_created = false;
     bool scene_destroyed = false;

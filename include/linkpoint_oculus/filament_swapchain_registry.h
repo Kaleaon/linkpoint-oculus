@@ -116,6 +116,23 @@ public:
     bool configured() const;
     size_t live_count() const;
 
+    // M19.26: attach the platform-owned depth image to
+    // an eye's bundle before its Filament swapchain is
+    // created (Filament reads the bundle at creation).
+    // Blocks unconfigured, eye out of range, null image,
+    // unchosen format, a live swapchain for the eye, or
+    // a different depth already attached. The registry
+    // never owns the image; the depth owner destroys it
+    // after the Engine, then detaches.
+    FilamentSwapchainDecision attach_depth(
+        size_t eye_index, void* depth_image,
+        int64_t depth_format);
+    // Detach after the Engine/swapchains are gone.
+    // Blocks while the eye's swapchain is live.
+    FilamentSwapchainDecision detach_depth(
+        size_t eye_index);
+    bool depth_attached(size_t eye_index) const;
+
     // True while the shell has recorded an acquired
     // OpenXR image for the eye that Filament has not yet
     // presented (pending or filament-acquired). Engine /

@@ -50,6 +50,7 @@ bool filament_link_check(std::string* destroy_blocker) {
     // calls linked.
     if (engine.set_shell_acquired(0, 0).ok() ||
         engine.withdraw_shell_acquired(0).ok() ||
+        engine.depth_created() ||
         engine.flush_and_wait(0) || engine.image_pending() ||
         engine.presents(0) != 0 ||
         engine.consume_finished_drawing_semaphore(0) !=

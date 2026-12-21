@@ -38,6 +38,18 @@
 namespace lpoculus {
 namespace {
 
+std::string loader_path_for(const VulkanLoaderProbe& loader,
+                            const std::string& path) {
+    return !path.empty() ? path
+           : !loader.loader_name.empty()
+               ? loader.loader_name
+#if defined(_WIN32)
+               : "vulkan-1.dll";
+#else
+               : "libvulkan.so.1";
+#endif
+}
+
 std::string join_first(const std::vector<std::string>& blockers) {
     if (blockers.empty()) return "";
     std::string out = blockers[0];
@@ -118,6 +130,9 @@ std::string filament_frame_summary(
             " of " + std::to_string(probe.frames_target) +
             " frames, head-pose cameras, presents "
             "verified";
+        if (probe.depth_created)
+            out += ", platform depth format " +
+                   std::to_string(probe.depth_format);
         if (probe.frames_fallback_cleared > 0)
             out += ", " +
                    std::to_string(
@@ -208,11 +223,14 @@ FilamentFrameProbe probe_filament_frame(
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
         out.engine_attempted = true;
         const FilamentEngineDecision created =
-            engine->create(seam);
+            engine->create(seam,
+                           loader_path_for(loader, path));
         if (created.ok() &&
             engine->state() ==
                 FilamentEngineState::kSwapchainsLive) {
             out.engine_created = true;
+            out.depth_created = engine->depth_created();
+            out.depth_format = engine->depth_format();
         } else {
             note_reason(
                 "Filament Engine creation failed: " +
@@ -475,14 +493,7 @@ FilamentFrameProbe probe_filament_frame(
                 semaphores.push_back(semaphore);
         }
         const std::string loader_path =
-            !path.empty() ? path
-            : !loader.loader_name.empty()
-                ? loader.loader_name
-#if defined(_WIN32)
-                : "vulkan-1.dll";
-#else
-                : "libvulkan.so.1";
-#endif
+            loader_path_for(loader, path);
         std::string wait_error;
         const bool waited =
             semaphores.size() == 2 &&

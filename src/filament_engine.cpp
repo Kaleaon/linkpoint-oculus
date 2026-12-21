@@ -31,6 +31,13 @@ FilamentEngineDecision failed(
 XrFilamentEngine::~XrFilamentEngine() {
     if (engine_ != nullptr) {
         destroy();
+    } else if (depth_.created()) {
+        // Depth without an Engine (partial create the
+        // rollback did not reach): destroy it before
+        // the platform member dies.
+        platform_.registry().detach_depth(0);
+        platform_.registry().detach_depth(1);
+        depth_.destroy();
     }
 }
 
@@ -52,11 +59,18 @@ void XrFilamentEngine::rollback_create() {
         }
         filament::Engine::destroy(&engine_);
     }
+    // Depth after the Engine, per the plan order; the
+    // registry bundles must not keep naming destroyed
+    // depth images.
+    platform_.registry().detach_depth(0);
+    platform_.registry().detach_depth(1);
+    depth_.destroy();
     lifecycle_.note_create_failed();
 }
 
 FilamentEngineDecision XrFilamentEngine::create(
-    const FilamentSeamPlan& seam) {
+    const FilamentSeamPlan& seam,
+    const std::string& loader_path) {
     if (lifecycle_.state() != FilamentEngineState::kIdle) {
         // Let the lifecycle name the double-create.
         return lifecycle_.create(
@@ -76,9 +90,39 @@ FilamentEngineDecision XrFilamentEngine::create(
     const FilamentEnginePlan plan =
         build_filament_engine_plan(seam,
                                    platform_.registry());
+    if (!plan.ready()) {
+        FilamentEngineDecision decision;
+        decision.blockers = plan.blockers;
+        return decision;
+    }
+    // M19.26 depth leg: create the platform depth
+    // images and attach them to the registry bundles
+    // before the Engine exists, so getSwapChainBundle
+    // hands Filament depth + depthFormat, never null.
+    // Failure fails Engine creation by name; the frame
+    // leg's named clear fallback sustains submission.
+    const FilamentDepthDecision depth_created =
+        depth_.create(seam, loader_path);
+    if (!depth_created.ok()) {
+        FilamentEngineDecision decision;
+        decision.blockers = depth_created.blockers;
+        return decision;
+    }
+    for (size_t eye = 0; eye < 2; ++eye) {
+        const FilamentSwapchainDecision attached =
+            platform_.registry().attach_depth(
+                eye, depth_.image(eye), depth_.format());
+        if (!attached.ok()) {
+            rollback_create();
+            FilamentEngineDecision decision;
+            decision.blockers = attached.blockers;
+            return decision;
+        }
+    }
     const FilamentEngineDecision begun =
         lifecycle_.create(plan);
     if (!begun.ok()) {
+        rollback_create();
         return begun;
     }
 
@@ -179,6 +223,11 @@ FilamentEngineDecision XrFilamentEngine::destroy() {
     // the shell VkDevice/session (shell-owned): the
     // plan's teardown order.
     filament::Engine::destroy(&engine_);
+    // Depth after the Engine (Filament may hold views
+    // of it until then), before the platform.
+    platform_.registry().detach_depth(0);
+    platform_.registry().detach_depth(1);
+    depth_.destroy();
     return decision;
 }
 

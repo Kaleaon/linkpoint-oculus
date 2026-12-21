@@ -805,6 +805,37 @@ job links the frame leg's wrapper calls. 19 new harness
 checks; stub 9861/0, SDK 9859/0. Creation/rendering
 remain unexercised without a runtime.
 
+M19.26 adds the platform-owned depth image leg: cube
+content needs depth and the bundle depth was still
+null. New `filament_depth_plan` (pure, always compiled)
+pins format preference (D32_SFLOAT, then
+D24_UNORM_S8_UINT, D32_SFLOAT_S8_UINT, D16_UNORM),
+live-support format choice (optimal tiling must carry
+depth-stencil attachment, queried via
+vkGetPhysicalDeviceFormatProperties — none supported
+blocks by name), device-local memory-type choice, the
+per-eye plan at swapchain extent (single-sample,
+depth-stencil-attachment usage), and the teardown
+decision (destroy only after the Engine; pending or
+unflushed leaks by name). The live owner
+`FilamentDepthImages` resolves Vulkan entry points
+from the dynamically loaded loader, creates/allocates/
+binds one depth VkImage per eye, and rolls back
+partial creation. Engine creation now sequences:
+configure registry -> create + attach depth to the
+registry bundles (new registry attach/detach, refused
+under a live swapchain) -> build Engine -> eye
+swapchains, so `getSwapChainBundle` hands Filament
+depth + depthFormat, never null; teardown destroys
+swapchains -> Engine -> depth -> platform. A depth
+failure fails Engine creation by name and the frame
+leg takes its existing named clear fallback. A
+same-extent OpenXR bundle recreation carries attached
+depth over; an extent change blocks until depth is
+recreated. 18 new harness checks; stub 9879/0, SDK
+9877/0. Depth creation/rendering remain unexercised
+without a runtime.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -238,6 +238,7 @@
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
+#include "linkpoint_oculus/filament_depth_plan.h"
 #include "linkpoint_oculus/filament_engine_plan.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
 #include "linkpoint_oculus/filament_frame_probe.h"
@@ -4009,20 +4010,23 @@ int main(int argc, char** argv) {
                   plan.eye_count == 2,
               "filamenteng: ready plan mirrors "
               "VulkanSharedContext + ownership");
-        check(plan.creation_order.size() == 5 &&
+        check(plan.creation_order.size() == 6 &&
                   plan.creation_order[0] ==
                       FilamentEngineCreateStep::
                           kConfigureRegistry &&
                   plan.creation_order[2] ==
                       FilamentEngineCreateStep::
-                          kBuildEngine &&
+                          kCreateDepthImages &&
                   plan.creation_order[3] ==
                       FilamentEngineCreateStep::
-                          kCreateLeftSwapchain &&
+                          kBuildEngine &&
                   plan.creation_order[4] ==
                       FilamentEngineCreateStep::
+                          kCreateLeftSwapchain &&
+                  plan.creation_order[5] ==
+                      FilamentEngineCreateStep::
                           kCreateRightSwapchain &&
-                  plan.teardown_order.size() == 4 &&
+                  plan.teardown_order.size() == 5 &&
                   plan.teardown_order[0] ==
                       FilamentEngineTeardownStep::
                           kDestroySwapchains &&
@@ -4031,11 +4035,15 @@ int main(int argc, char** argv) {
                           kDestroyEngine &&
                   plan.teardown_order[2] ==
                       FilamentEngineTeardownStep::
-                          kDestroyPlatform &&
+                          kDestroyDepthImages &&
                   plan.teardown_order[3] ==
                       FilamentEngineTeardownStep::
+                          kDestroyPlatform &&
+                  plan.teardown_order[4] ==
+                      FilamentEngineTeardownStep::
                           kDestroyVkDeviceAndSession,
-              "filamenteng: creation/teardown order pinned");
+              "filamenteng: creation/teardown order pinned "
+              "(depth before Engine, destroyed after it)");
         check(filament_engine_plan_summary(plan) ==
                   "Filament Engine plan ready: Vulkan "
                   "backend, queue family 0 (Filament "
@@ -4599,6 +4607,186 @@ int main(int argc, char** argv) {
                    !live.reason.empty()),
               "filamentframe: no runtime is honest, "
               "nothing faked");
+    }
+
+    // --- M19.26: platform-owned depth image --------------------------
+    {
+        int instance_storage = 0, physical_storage = 0,
+            device_storage = 0;
+        int image_storage[6] = {};
+        int depth_storage[2] = {};
+        const std::vector<SwapchainEyeInputs> eyes = {
+            {2064, 2208, 1}, {2064, 2208, 1}};
+        const std::vector<std::vector<void*>> images = {
+            {&image_storage[0], &image_storage[1],
+             &image_storage[2]},
+            {&image_storage[3], &image_storage[4],
+             &image_storage[5]}};
+        const FilamentSeamPlan seam = build_filament_seam_plan(
+            &instance_storage, &physical_storage,
+            &device_storage, 0, 4, 43,
+            kSwapchainUsageColorAttachmentBit |
+                kSwapchainUsageTransferDstBit,
+            eyes, images, true);
+        const uint32_t ds =
+            kVkFormatFeatureDepthStencilAttachmentBit;
+        check(filament_depth_format_preference() ==
+                  std::vector<int64_t>(
+                      {kVkFormatD32Sfloat,
+                       kVkFormatD24UnormS8Uint,
+                       kVkFormatD32SfloatS8Uint,
+                       kVkFormatD16Unorm}),
+              "filamentdepth: preference D32, D24S8, "
+              "D32S8, D16");
+        const FilamentDepthFormatDecision d32 =
+            choose_filament_depth_format(
+                {{kVkFormatD16Unorm, ds},
+                 {kVkFormatD32Sfloat, ds}});
+        check(d32.ok() && d32.format == kVkFormatD32Sfloat &&
+                  !d32.has_stencil,
+              "filamentdepth: D32 chosen when supported, "
+              "preference beats candidate order");
+        const FilamentDepthFormatDecision d24 =
+            choose_filament_depth_format(
+                {{kVkFormatD32Sfloat, 0},
+                 {kVkFormatD24UnormS8Uint, ds}});
+        check(d24.ok() &&
+                  d24.format == kVkFormatD24UnormS8Uint &&
+                  d24.has_stencil,
+              "filamentdepth: unsupported D32 falls to "
+              "D24S8 with stencil named");
+        const FilamentDepthFormatDecision none =
+            choose_filament_depth_format(
+                {{kVkFormatD32Sfloat, 0},
+                 {kVkFormatD16Unorm, 0}});
+        check(!none.ok() && none.format == kNoFormat &&
+                  none.blockers[0].find(
+                      "no depth format supports") !=
+                      std::string::npos,
+              "filamentdepth: no supported format blocks "
+              "by name");
+        check(!choose_filament_depth_format({{43, ds}}).ok(),
+              "filamentdepth: colour format never "
+              "invented as depth");
+        const FilamentDepthMemoryDecision memory =
+            choose_filament_depth_memory_type(
+                0b1010, {0x1, 0x2, 0x1, 0x1});
+        check(memory.ok() && memory.memory_type_index == 3,
+              "filamentdepth: first device-local type in "
+              "memoryTypeBits wins");
+        check(!choose_filament_depth_memory_type(
+                   0b0010, {0x1, 0x2})
+                   .ok(),
+              "filamentdepth: host-only memory blocks by "
+              "name");
+        const FilamentDepthPlan plan =
+            build_filament_depth_plan(seam, d32);
+        check(plan.ready() && plan.format == 126 &&
+                  plan.widths[0] == 2064 &&
+                  plan.heights[1] == 2208 &&
+                  plan.samples == 1 && plan.mip_levels == 1 &&
+                  plan.usage_flags ==
+                      kVkImageUsageDepthStencilAttachmentBit,
+              "filamentdepth: ready plan at swapchain "
+              "extent, single-sample DS usage");
+        check(filament_depth_plan_summary(plan) ==
+                  "Filament depth plan ready: format 126 "
+                  "per eye at 2064x2208, device-local, "
+                  "platform-owned",
+              "filamentdepth: ready summary is exact");
+        FilamentSeamPlan hand = seam;
+        hand.eyes[1].width = 0;
+        check(!build_filament_depth_plan(hand, d32).ready() &&
+                  !build_filament_depth_plan(seam, none)
+                       .ready(),
+              "filamentdepth: zero extent / unchosen "
+              "format block the plan");
+        check(build_filament_depth_teardown_decision(
+                  false, false, false, true)
+                      .action ==
+                  FilamentDepthTeardownAction::kNothingLive &&
+              build_filament_depth_teardown_decision(
+                  true, false, false, true)
+                      .action ==
+                  FilamentDepthTeardownAction::kDestroyDepth &&
+              build_filament_depth_teardown_decision(
+                  true, true, false, true)
+                      .action ==
+                  FilamentDepthTeardownAction::kLeakByName &&
+              build_filament_depth_teardown_decision(
+                  true, false, true, false)
+                      .action ==
+                  FilamentDepthTeardownAction::kLeakByName,
+              "filamentdepth: teardown only after Engine, "
+              "pending/unflushed leaks by name");
+
+        // Registry attach: depth in the bundle Filament
+        // reads, refused under a live swapchain.
+        FilamentSwapchainRegistry registry;
+        check(registry.configure(seam).ok() &&
+                  registry.attach_depth(
+                      0, &depth_storage[0], 126)
+                      .ok() &&
+                  registry.attach_depth(
+                      1, &depth_storage[1], 126)
+                      .ok() &&
+                  registry.depth_attached(0) &&
+                  registry.depth_attached(1),
+              "filamentdepth: attach per eye before "
+              "swapchain creation");
+        const FilamentSwapchainDecision created =
+            registry.create(0, 0, 0);
+        FilamentEyeBundle bundle;
+        check(created.ok() &&
+                  registry.bundle(created.handle, &bundle) &&
+                  bundle.depth == &depth_storage[0] &&
+                  bundle.depth_format == 126,
+              "filamentdepth: bundle carries depth + "
+              "depthFormat, no longer null");
+        check(!registry.attach_depth(0, &depth_storage[1],
+                                     126)
+                   .ok() &&
+                  !registry.detach_depth(0).ok() &&
+                  !registry.attach_depth(1, nullptr, 126)
+                       .ok() &&
+                  !registry.attach_depth(
+                       1, &depth_storage[1], kNoFormat)
+                       .ok(),
+              "filamentdepth: attach/detach under live "
+              "swapchain and null/unchosen refused");
+        // Recreated bundle (null depth from the seam)
+        // carries attached depth at the same extent; an
+        // extent change blocks by name.
+        FilamentEyeBundle recreated =
+            build_filament_eye_bundle(seam, 1);
+        recreated.colors[0] = &image_storage[0];
+        check(registry.update_eye_bundle(1, recreated)
+                  .ok() &&
+                  registry.depth_attached(1),
+              "filamentdepth: same-extent recreation "
+              "carries depth over");
+        FilamentEyeBundle resized = recreated;
+        resized.width = 1024;
+        check(!registry.update_eye_bundle(1, resized).ok(),
+              "filamentdepth: extent change blocks until "
+              "depth recreated");
+        check(registry.destroy(created.handle).ok() &&
+                  registry.detach_depth(0).ok() &&
+                  !registry.depth_attached(0),
+              "filamentdepth: detach after swapchain "
+              "destroy");
+
+        // Live owner honesty: bogus loader is a named
+        // failure, nothing created, destroy idempotent.
+        FilamentDepthImages depth;
+        const FilamentDepthDecision live =
+            depth.create(seam, "/nonexistent/libvulkan.so.1");
+        check(!live.ok() && !depth.created() &&
+                  depth.image(0) == nullptr &&
+                  !live.blockers.empty() &&
+                  depth.destroy().ok(),
+              "filamentdepth: bogus loader named, nothing "
+              "faked, destroy idempotent");
     }
 
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)

@@ -127,9 +127,11 @@ FilamentSeamPlan build_filament_seam_plan(
 // One eye's SwapChainBundle inputs, mirroring
 // VulkanPlatform::SwapChainBundle (colors, depth,
 // colorFormat, depthFormat, extent, layerCount,
-// isProtected). Depth stays null/undefined here: the
-// platform creates its own depth image at build time
-// (depth_strategy), it is not an OpenXR handle.
+// isProtected). Depth starts null/undefined here: the
+// platform creates its own depth image (M19.26,
+// filament_depth_plan.h) and the registry attaches it
+// to this bundle before Engine creation; it is not an
+// OpenXR handle.
 struct FilamentEyeBundle {
     std::vector<void*> colors;  // VkImage, enumeration order
     void* depth = nullptr;

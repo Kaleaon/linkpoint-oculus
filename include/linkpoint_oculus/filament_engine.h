@@ -46,6 +46,7 @@
 #include <filament/Engine.h>
 #include <filament/SwapChain.h>
 
+#include "linkpoint_oculus/filament_depth_plan.h"
 #include "linkpoint_oculus/filament_engine_plan.h"
 #include "linkpoint_oculus/filament_platform.h"
 
@@ -62,18 +63,28 @@ public:
     // explicit destroy() would have refused by name.
     ~XrFilamentEngine();
 
-    // Configure the registry from the seam plan, build
-    // the Engine on the shared context, then create the
-    // left and right eye swapchains. Any refusal/failure
-    // leaves no Engine behind and names its blockers.
+    // Configure the registry from the seam plan, create
+    // + attach the platform depth images (M19.26,
+    // filament_depth_plan.h), build the Engine on the
+    // shared context, then create the left and right
+    // eye swapchains. Any refusal/failure leaves no
+    // Engine (and no depth) behind and names its
+    // blockers, so the frame leg falls back to the
+    // named clear. `loader_path` overrides the Vulkan
+    // loader name for the depth creation.
     FilamentEngineDecision create(
-        const FilamentSeamPlan& seam);
+        const FilamentSeamPlan& seam,
+        const std::string& loader_path = "");
 
-    // Destroy eye swapchains, then the Engine. Refuses
-    // (changing nothing) while an image is pending.
-    // The platform and the shell device/session outlive
-    // this call by ownership, per the plan.
+    // Destroy eye swapchains, then the Engine, then
+    // the platform depth images. Refuses (changing
+    // nothing) while an image is pending. The platform
+    // and the shell device/session outlive this call
+    // by ownership, per the plan.
     FilamentEngineDecision destroy();
+
+    bool depth_created() const { return depth_.created(); }
+    int64_t depth_format() const { return depth_.format(); }
 
     // Per-frame shell hand-off (M19.25), forwarded to
     // the platform/registry: record the shell-acquired
@@ -126,6 +137,10 @@ private:
     void rollback_create();
 
     XrFilamentPlatform platform_;
+    // Declared after platform_: destroyed before it,
+    // and explicitly destroyed after the Engine in
+    // destroy()/rollback_create() (plan order).
+    FilamentDepthImages depth_;
     std::array<XrFilamentEyeToken, 2> eye_tokens_{
         {XrFilamentEyeToken{0}, XrFilamentEyeToken{1}}};
     filament::Engine* engine_ = nullptr;

@@ -33,6 +33,7 @@ FilamentEnginePlan build_filament_engine_plan(
     plan.creation_order = {
         FilamentEngineCreateStep::kConfigureRegistry,
         FilamentEngineCreateStep::kCreatePlatform,
+        FilamentEngineCreateStep::kCreateDepthImages,
         FilamentEngineCreateStep::kBuildEngine,
         FilamentEngineCreateStep::kCreateLeftSwapchain,
         FilamentEngineCreateStep::kCreateRightSwapchain,
@@ -40,6 +41,7 @@ FilamentEnginePlan build_filament_engine_plan(
     plan.teardown_order = {
         FilamentEngineTeardownStep::kDestroySwapchains,
         FilamentEngineTeardownStep::kDestroyEngine,
+        FilamentEngineTeardownStep::kDestroyDepthImages,
         FilamentEngineTeardownStep::kDestroyPlatform,
         FilamentEngineTeardownStep::
             kDestroyVkDeviceAndSession,

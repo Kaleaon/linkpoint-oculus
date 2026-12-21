@@ -130,6 +130,7 @@ add_library(lpoculus_core STATIC
     src/filament_seam_probe.cpp
     src/filament_platform.cpp
     src/filament_swapchain_registry.cpp
+    src/filament_depth_plan.cpp
     src/filament_engine_plan.cpp
     src/filament_engine.cpp
     src/filament_scene_plan.cpp

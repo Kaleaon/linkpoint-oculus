@@ -26,8 +26,9 @@
 //     XrFilamentEyeToken naming the eye (there is no
 //     window); a null/unknown token answers nullptr.
 //   * getSwapChainBundle copies the registry bundle into
-//     Filament's SwapChainBundle (depth still null until
-//     the platform-owned depth image leg creates it).
+//     Filament's SwapChainBundle (M19.26: depth +
+//     depthFormat carry the platform-owned depth image
+//     attached before Engine creation).
 //   * acquire fills ImageSyncData with the index the
 //     shell acquired from OpenXR and a null image-ready
 //     semaphore (the shell already waited the image);

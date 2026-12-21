@@ -96,6 +96,78 @@ size_t FilamentSwapchainRegistry::live_count() const {
     return count;
 }
 
+FilamentSwapchainDecision
+FilamentSwapchainRegistry::attach_depth(
+    size_t eye_index, void* depth_image,
+    int64_t depth_format) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!configured_) {
+        return blocked(
+            {"Filament swapchain registry is not "
+             "configured from a ready seam plan"});
+    }
+    if (eye_index >= eyes_.size()) {
+        return blocked(
+            {"eye index is outside the two-eye seam plan"});
+    }
+    if (depth_image == nullptr) {
+        return blocked(
+            {"platform depth image handle is null"});
+    }
+    if (depth_format == kNoFormat) {
+        return blocked(
+            {"platform depth format is unchosen"});
+    }
+    EyeSlot& slot = eyes_[eye_index];
+    if (slot.live.valid()) {
+        return blocked(
+            {"cannot attach platform depth under a live "
+             "Filament swapchain; Filament read the "
+             "bundle at creation"});
+    }
+    if (slot.bundle.depth != nullptr &&
+        (slot.bundle.depth != depth_image ||
+         slot.bundle.depth_format != depth_format)) {
+        return blocked(
+            {"a different platform depth image is "
+             "already attached to this eye"});
+    }
+    slot.bundle.depth = depth_image;
+    slot.bundle.depth_format = depth_format;
+    return FilamentSwapchainDecision{};
+}
+
+FilamentSwapchainDecision
+FilamentSwapchainRegistry::detach_depth(size_t eye_index) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (eye_index >= eyes_.size()) {
+        return blocked(
+            {"eye index is outside the two-eye seam plan"});
+    }
+    EyeSlot& slot = eyes_[eye_index];
+    if (slot.live.valid()) {
+        return blocked(
+            {"cannot detach platform depth under a live "
+             "Filament swapchain"});
+    }
+    slot.bundle.depth = nullptr;
+    slot.bundle.depth_format = kNoFormat;
+    if (slot.pending_bundle.has_value()) {
+        slot.pending_bundle->depth = nullptr;
+        slot.pending_bundle->depth_format = kNoFormat;
+    }
+    return FilamentSwapchainDecision{};
+}
+
+bool FilamentSwapchainRegistry::depth_attached(
+    size_t eye_index) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return eye_index < eyes_.size() &&
+           eyes_[eye_index].bundle.depth != nullptr &&
+           eyes_[eye_index].bundle.depth_format !=
+               kNoFormat;
+}
+
 bool FilamentSwapchainRegistry::image_pending(
     size_t eye_index) const {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -318,17 +390,37 @@ FilamentSwapchainRegistry::update_eye_bundle(
         slot.pending_bundle.has_value()
             ? *slot.pending_bundle
             : slot.bundle;
-    if (same_bundle(current, bundle)) {
+    // M19.26: a recreated OpenXR bundle arrives with
+    // null depth (the seam never carries it). Carry the
+    // attached platform depth over when the extent is
+    // unchanged; an extent change needs the depth image
+    // recreated first — block by name instead of
+    // silently dropping to null depth.
+    FilamentEyeBundle adopted = bundle;
+    if (adopted.depth == nullptr &&
+        current.depth != nullptr) {
+        if (adopted.width != current.width ||
+            adopted.height != current.height) {
+            return blocked(
+                {"OpenXR swapchain extent changed; the "
+                 "platform depth image must be recreated "
+                 "at the new extent before the bundle "
+                 "update"});
+        }
+        adopted.depth = current.depth;
+        adopted.depth_format = current.depth_format;
+    }
+    if (same_bundle(current, adopted)) {
         FilamentSwapchainDecision decision;
         decision.handle = slot.live;
         return decision;
     }
     if (!slot.live.valid()) {
-        slot.bundle = bundle;
+        slot.bundle = adopted;
         slot.pending_bundle.reset();
         slot.resized = false;
     } else {
-        slot.pending_bundle = bundle;
+        slot.pending_bundle = adopted;
         slot.resized = true;
     }
     FilamentSwapchainDecision decision;

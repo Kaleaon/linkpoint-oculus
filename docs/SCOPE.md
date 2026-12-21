@@ -1097,6 +1097,35 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
 
+- [x] M19.26 Platform-owned depth image
+  (Dec 21, 2026): per-eye depth VkImage at swapchain
+  extent wired into the Filament SwapChainBundle —
+  depth + depthFormat no longer null when created.
+  Pure filament_depth_plan: format preference
+  D32_SFLOAT > D24_UNORM_S8_UINT >
+  D32_SFLOAT_S8_UINT > D16_UNORM, chosen only from
+  live vkGetPhysicalDeviceFormatProperties support
+  (optimal-tiling depth-stencil attachment; none
+  supported blocks by name), device-local memory type
+  required, single-sample plan at the swapchain
+  extent, teardown decision (destroy after the Engine;
+  pending/unflushed leaks by name). Live owner creates/
+  allocates/binds via the dynamically loaded Vulkan
+  loader, all entry points resolved first, partial
+  creation rolled back. Engine creation sequences
+  registry configure -> depth create + registry attach
+  (refused under a live swapchain) -> Engine build ->
+  eye swapchains; teardown swapchains -> Engine ->
+  depth -> platform -> device/session. Depth failure
+  fails Engine creation by name, frame leg falls back
+  to the named clear; same-extent bundle recreation
+  carries depth, extent change blocks until depth is
+  recreated. 18 new harness checks; stub 9879/0, SDK
+  9877/0. Depth creation/rendering not exercised — no
+  runtime. Next is cube content / the `lp_*` surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

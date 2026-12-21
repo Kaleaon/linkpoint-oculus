@@ -86,6 +86,11 @@ enum class FilamentEngineBackend : uint8_t {
 enum class FilamentEngineCreateStep {
     kConfigureRegistry = 0,
     kCreatePlatform,
+    // M19.26: platform depth images created + attached
+    // to the registry bundles before the Engine exists,
+    // so the bundle Filament reads at swapchain
+    // creation already carries depth.
+    kCreateDepthImages,
     kBuildEngine,
     kCreateLeftSwapchain,
     kCreateRightSwapchain,
@@ -100,6 +105,9 @@ enum class FilamentEngineCreateStep {
 enum class FilamentEngineTeardownStep {
     kDestroySwapchains = 0,
     kDestroyEngine,
+    // M19.26: depth after the Engine (Filament may hold
+    // views of it until then), before the platform.
+    kDestroyDepthImages,
     kDestroyPlatform,
     kDestroyVkDeviceAndSession,
 };
