@@ -738,6 +738,31 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand
   — see docs/M19-CI.md.
 
+- [x] M19.13 bounded frame cycle probe (Dec 21, 2026):
+  inside the M19.12 swapchains (new swapchain-observer hook;
+  empty = M19.12 unchanged; session live handles now carry the
+  XrInstance for `xrPollEvent`), session-state events are
+  polled with a hard bound (50 polls x 10 ms per phase — a
+  startup probe never hangs waiting for a wearer),
+  `xrBeginSession` runs only on READY with the primary-stereo
+  configuration, then exactly one frame cycle: `xrWaitFrame`,
+  `xrBeginFrame`, per-eye `xrAcquireSwapchainImage` +
+  `xrWaitSwapchainImage` (finite 1 s timeout) +
+  `xrReleaseSwapchainImage` only when `shouldRender`, and
+  `xrEndFrame` with zero layers on every path after begin
+  (nothing rendered yet — the projection layer is the
+  Filament seam's). Exit is orderly and bounded:
+  `xrRequestExitSession`, STOPPING makes `xrEndSession` legal,
+  otherwise the session is destroyed begun and that is named.
+  Mirrors verified against the pinned 1.1.65 headers
+  (begin-info 24 B, frame-state 40 B, frame-end 40 B,
+  acquire/wait/release 16/24/16 B, state-changed event 40 B).
+  Startup reports the outcome beside the swapchain line
+  (today not attempted: no runtime). Next is the Filament
+  seam / projection layer and the `lp_*` surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand
+  — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

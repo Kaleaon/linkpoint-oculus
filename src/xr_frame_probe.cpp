@@ -1,0 +1,425 @@
+// xr_frame_probe.cpp — see xr_frame_probe.h.
+//
+// Pure half shared by both builds; live half only with
+// LINKPOINT_OCULUS_HAVE_OPENXR (real loader, M19.2). All
+// info/state structs are handed over through the local mirrors
+// (the M19.11/M19.12 pattern), verified against the pinned
+// 1.1.65 headers.
+#include "linkpoint_oculus/xr_frame_probe.h"
+
+#include <chrono>
+#include <cstddef>
+#include <thread>
+
+#if defined(LINKPOINT_OCULUS_HAVE_OPENXR)
+#include <openxr/openxr.h>
+#endif
+
+namespace lpoculus {
+
+std::string xr_session_state_name(int32_t state) {
+    switch (state) {
+        case kXrSessionStateUnknown: return "UNKNOWN";
+        case kXrSessionStateIdle: return "IDLE";
+        case kXrSessionStateReady: return "READY";
+        case kXrSessionStateSynchronized: return "SYNCHRONIZED";
+        case kXrSessionStateVisible: return "VISIBLE";
+        case kXrSessionStateFocused: return "FOCUSED";
+        case kXrSessionStateStopping: return "STOPPING";
+        case kXrSessionStateLossPending: return "LOSS_PENDING";
+        case kXrSessionStateExiting: return "EXITING";
+        default:
+            return "state " + std::to_string(state);
+    }
+}
+
+FrameProbeAction frame_probe_action_for_state(int32_t state,
+                                              bool session_begun) {
+    switch (state) {
+        case kXrSessionStateReady:
+            return session_begun ? FrameProbeAction::kRunFrame
+                                 : FrameProbeAction::kBeginSession;
+        case kXrSessionStateSynchronized:
+        case kXrSessionStateVisible:
+        case kXrSessionStateFocused:
+            // Only reachable once begun; if somehow observed
+            // before, polling on is the honest move.
+            return session_begun ? FrameProbeAction::kRunFrame
+                                 : FrameProbeAction::kWaitForReady;
+        case kXrSessionStateStopping:
+            return FrameProbeAction::kEndSession;
+        case kXrSessionStateLossPending:
+        case kXrSessionStateExiting:
+            return FrameProbeAction::kGiveUp;
+        case kXrSessionStateUnknown:
+        case kXrSessionStateIdle:
+            return FrameProbeAction::kWaitForReady;
+        default:
+            return FrameProbeAction::kGiveUp;
+    }
+}
+
+XrFrameInputs build_xr_frame_inputs(
+    const ProbeResult& probe, bool session_present,
+    uint32_t swapchains_created,
+    const std::vector<uint32_t>& images_per_eye) {
+    XrFrameInputs inputs;
+    inputs.view_configuration_type =
+        probe.selected_view_configuration;
+    inputs.blend_mode = probe.selected_blend_mode;
+    inputs.swapchain_count = swapchains_created;
+    if (probe.selected_view_configuration !=
+        kViewConfigPrimaryStereo)
+        inputs.blockers.push_back(
+            "primary-stereo view configuration not selected");
+    if (probe.selected_blend_mode != kBlendModeOpaque)
+        inputs.blockers.push_back(
+            "opaque environment blend mode not selected");
+    if (!session_present)
+        inputs.blockers.push_back("no XrSession created");
+    if (swapchains_created != 2)
+        inputs.blockers.push_back(
+            "expected 2 swapchains for the frame cycle, got " +
+            std::to_string(swapchains_created));
+    if (images_per_eye.size() < 2) {
+        inputs.blockers.push_back(
+            "swapchain image counts not reported for both eyes");
+    } else {
+        for (size_t eye = 0; eye < 2; ++eye)
+            if (images_per_eye[eye] == 0)
+                inputs.blockers.push_back(
+                    "eye " + std::to_string(eye) +
+                    " swapchain has no images");
+    }
+    return inputs;
+}
+
+std::string xr_frame_summary(const XrFrameProbe& probe) {
+    if (probe.frame_ended) {
+        std::string out =
+            "OpenXR frame cycle completed (probe): session "
+            "begun, frame waited (shouldRender " +
+            std::string(probe.should_render ? "true" : "false") +
+            ", period " +
+            std::to_string(probe.predicted_display_period) +
+            " ns), images acquired/waited/released " +
+            std::to_string(probe.images_acquired) + "/" +
+            std::to_string(probe.images_waited) + "/" +
+            std::to_string(probe.images_released) +
+            ", frame ended, session " +
+            (probe.session_ended ? "ended" : "not ended");
+        if (!probe.reason.empty()) out += "; " + probe.reason;
+        return out;
+    }
+    if (probe.attempted) {
+        std::string out = "OpenXR frame cycle failed: " +
+                          (probe.reason.empty()
+                               ? std::string("frame not ended")
+                               : probe.reason);
+        if (probe.xr_result_reported)
+            out += " (result " +
+                   std::to_string(probe.xr_result) + ")";
+        return out;
+    }
+    if (!probe.blockers.empty()) {
+        std::string out =
+            "OpenXR frame cycle not attempted: " +
+            probe.blockers[0];
+        if (probe.blockers.size() > 1)
+            out += " (+" +
+                   std::to_string(probe.blockers.size() - 1) +
+                   " more)";
+        return out;
+    }
+    if (!probe.reason.empty())
+        return "OpenXR frame cycle not attempted: " +
+               probe.reason;
+    return "OpenXR frame cycle not attempted: " +
+           xr_swapchain_summary(probe.swapchain_probe);
+}
+
+#if defined(LINKPOINT_OCULUS_HAVE_OPENXR)
+
+namespace {
+
+// Drains pending events, recording the latest state for our
+// session. Returns false (with the XrResult) on a poll error
+// other than XR_EVENT_UNAVAILABLE.
+bool drain_events(XrInstance instance, XrSession session,
+                  XrFrameProbe* out) {
+    for (;;) {
+        // XrEventDataBuffer: type + next + 4000 varying bytes.
+        alignas(8) uint8_t buffer[4016] = {};
+        *reinterpret_cast<int32_t*>(buffer) =
+            kXrTypeEventDataBuffer;
+        const XrResult rc = xrPollEvent(
+            instance,
+            reinterpret_cast<XrEventDataBuffer*>(buffer));
+        if (rc == XR_EVENT_UNAVAILABLE) return true;
+        if (XR_FAILED(rc)) {
+            out->xr_result_reported = true;
+            out->xr_result = static_cast<int32_t>(rc);
+            return false;
+        }
+        const auto* header =
+            reinterpret_cast<const EventDataSessionStateChangedMirror*>(
+                buffer);
+        if (header->type ==
+                kXrTypeEventDataSessionStateChanged &&
+            header->session == session)
+            out->last_session_state = header->state;
+    }
+}
+
+// Bounded wait until the state action leaves kWaitForReady.
+// Returns that action; on poll error or bound exhaustion the
+// reason is named and kGiveUp returned.
+FrameProbeAction wait_for_action(XrInstance instance,
+                                 XrSession session, bool begun,
+                                 XrFrameProbe* out,
+                                 const char* phase) {
+    for (uint32_t poll = 0; poll < kFrameProbeMaxEventPolls;
+         ++poll) {
+        if (!drain_events(instance, session, out)) {
+            out->reason = std::string("xrPollEvent failed while ") +
+                          phase;
+            return FrameProbeAction::kGiveUp;
+        }
+        const FrameProbeAction action =
+            frame_probe_action_for_state(out->last_session_state,
+                                         begun);
+        if (action != FrameProbeAction::kWaitForReady)
+            return action;
+        std::this_thread::sleep_for(std::chrono::milliseconds(
+            kFrameProbeEventPollSleepMs));
+    }
+    out->reason =
+        std::string("session state still ") +
+        xr_session_state_name(out->last_session_state) +
+        " after the bounded event poll while " + phase;
+    return FrameProbeAction::kGiveUp;
+}
+
+bool fail(XrFrameProbe* out, XrResult rc, const char* what) {
+    out->xr_result_reported = true;
+    out->xr_result = static_cast<int32_t>(rc);
+    out->reason = what;
+    return false;
+}
+
+}  // namespace
+
+XrFrameProbe probe_xr_frame_cycle(const ProbeResult& probe,
+                                  const VulkanLoaderProbe& loader,
+                                  const std::string& path) {
+    XrFrameProbe out;
+    XrSwapchainObserver observer =
+        [&](const XrSwapchainLiveHandles& live) {
+        const XrInstance instance =
+            static_cast<XrInstance>(live.instance);
+        const XrSession session =
+            static_cast<XrSession>(live.session);
+        const ProbeResult empty_probe;
+        const XrFrameInputs inputs = build_xr_frame_inputs(
+            live.probe ? *live.probe : empty_probe,
+            session != XR_NULL_HANDLE,
+            static_cast<uint32_t>(live.swapchains.size()),
+            live.images_per_eye);
+        if (!inputs.ready()) {
+            out.blockers = inputs.blockers;
+            return;
+        }
+
+        // READY gate, bounded: no wearer, no hang.
+        const FrameProbeAction ready_action = wait_for_action(
+            instance, session, false, &out,
+            "waiting for READY");
+        if (ready_action != FrameProbeAction::kBeginSession) {
+            if (out.reason.empty())
+                out.reason =
+                    "session reached " +
+                    xr_session_state_name(out.last_session_state) +
+                    " before READY — frame cycle not attempted";
+            return;
+        }
+
+        SessionBeginInfoMirror begin_info;
+        begin_info.primary_view_configuration_type =
+            inputs.view_configuration_type;
+        out.attempted = true;
+        XrResult rc = xrBeginSession(
+            session,
+            reinterpret_cast<const XrSessionBeginInfo*>(
+                &begin_info));
+        if (XR_FAILED(rc)) {
+            fail(&out, rc, "xrBeginSession failed");
+            return;
+        }
+        out.session_begun = true;
+
+        // One frame cycle. After xrBeginFrame, xrEndFrame runs
+        // on every path — an un-ended frame wedges the runtime.
+        const FrameWaitInfoMirror wait_info;
+        FrameStateMirror frame_state;
+        rc = xrWaitFrame(
+            session,
+            reinterpret_cast<const XrFrameWaitInfo*>(&wait_info),
+            reinterpret_cast<XrFrameState*>(&frame_state));
+        if (XR_SUCCEEDED(rc)) {
+            out.frame_waited = true;
+            out.should_render_reported = true;
+            out.should_render = frame_state.should_render != 0;
+            out.predicted_display_time =
+                frame_state.predicted_display_time;
+            out.predicted_display_period =
+                frame_state.predicted_display_period;
+            const FrameBeginInfoMirror frame_begin;
+            rc = xrBeginFrame(
+                session,
+                reinterpret_cast<const XrFrameBeginInfo*>(
+                    &frame_begin));
+            if (XR_SUCCEEDED(rc)) {
+                out.frame_begun = true;
+                if (out.should_render) {
+                    std::vector<XrSwapchain> acquired;
+                    for (void* handle : live.swapchains) {
+                        const XrSwapchain swapchain =
+                            static_cast<XrSwapchain>(handle);
+                        const SwapchainImageAcquireInfoMirror
+                            acquire_info;
+                        uint32_t index = 0;
+                        rc = xrAcquireSwapchainImage(
+                            swapchain,
+                            reinterpret_cast<
+                                const XrSwapchainImageAcquireInfo*>(
+                                &acquire_info),
+                            &index);
+                        if (XR_FAILED(rc)) {
+                            fail(&out, rc,
+                                 "xrAcquireSwapchainImage failed");
+                            break;
+                        }
+                        acquired.push_back(swapchain);
+                        ++out.images_acquired;
+                        out.acquired_image_indices.push_back(index);
+                        const SwapchainImageWaitInfoMirror
+                            image_wait;
+                        rc = xrWaitSwapchainImage(
+                            swapchain,
+                            reinterpret_cast<
+                                const XrSwapchainImageWaitInfo*>(
+                                &image_wait));
+                        if (rc == XR_TIMEOUT_EXPIRED) {
+                            fail(&out, rc,
+                                 "xrWaitSwapchainImage timed out");
+                            break;
+                        }
+                        if (XR_FAILED(rc)) {
+                            fail(&out, rc,
+                                 "xrWaitSwapchainImage failed");
+                            break;
+                        }
+                        ++out.images_waited;
+                    }
+                    // Release everything acquired, reverse
+                    // order, whatever happened above.
+                    for (auto it = acquired.rbegin();
+                         it != acquired.rend(); ++it) {
+                        const SwapchainImageReleaseInfoMirror
+                            release_info;
+                        const XrResult release_rc =
+                            xrReleaseSwapchainImage(
+                                *it,
+                                reinterpret_cast<
+                                    const XrSwapchainImageReleaseInfo*>(
+                                    &release_info));
+                        if (XR_SUCCEEDED(release_rc)) {
+                            ++out.images_released;
+                        } else if (out.reason.empty()) {
+                            fail(&out, release_rc,
+                                 "xrReleaseSwapchainImage failed");
+                        }
+                    }
+                }
+                FrameEndInfoMirror frame_end;
+                frame_end.display_time =
+                    out.predicted_display_time;
+                frame_end.environment_blend_mode =
+                    inputs.blend_mode;
+                rc = xrEndFrame(
+                    session,
+                    reinterpret_cast<const XrFrameEndInfo*>(
+                        &frame_end));
+                if (XR_SUCCEEDED(rc)) {
+                    out.frame_ended = true;
+                } else if (out.reason.empty()) {
+                    fail(&out, rc, "xrEndFrame failed");
+                }
+            } else {
+                fail(&out, rc, "xrBeginFrame failed");
+            }
+        } else {
+            fail(&out, rc, "xrWaitFrame failed");
+        }
+
+        // Orderly exit, bounded: STOPPING makes xrEndSession
+        // legal; without it the session is destroyed begun and
+        // that is named, never waited on forever.
+        rc = xrRequestExitSession(session);
+        if (XR_FAILED(rc)) {
+            if (out.reason.empty())
+                fail(&out, rc, "xrRequestExitSession failed");
+            return;
+        }
+        const std::string frame_reason = out.reason;
+        const FrameProbeAction stop_action = wait_for_action(
+            instance, session, true, &out,
+            "waiting for STOPPING");
+        if (stop_action == FrameProbeAction::kEndSession) {
+            out.reason = frame_reason;
+            rc = xrEndSession(session);
+            if (XR_SUCCEEDED(rc)) {
+                out.session_ended = true;
+            } else if (out.reason.empty()) {
+                fail(&out, rc, "xrEndSession failed");
+            }
+        } else if (out.reason.empty() ||
+                   out.reason == frame_reason) {
+            out.reason =
+                (frame_reason.empty() ? std::string()
+                                      : frame_reason + "; ") +
+                "STOPPING not observed — session destroyed "
+                "while begun";
+        }
+    };
+    out.swapchain_probe = probe_create_xr_swapchains(
+        probe, loader, path, observer);
+    if (!out.attempted && out.blockers.empty() &&
+        out.reason.empty()) {
+        // The swapchain leg stopped before the observer ran; its
+        // blockers/reason are the honest frame line too.
+        out.blockers = out.swapchain_probe.blockers;
+        out.reason = out.swapchain_probe.reason;
+    }
+    return out;
+}
+
+#else  // no OpenXR SDK at build time
+
+XrFrameProbe probe_xr_frame_cycle(const ProbeResult& probe,
+                                  const VulkanLoaderProbe& loader,
+                                  const std::string& path) {
+    XrFrameProbe out;
+    out.swapchain_probe =
+        probe_create_xr_swapchains(probe, loader, path);
+    out.blockers = out.swapchain_probe.blockers;
+    out.reason = out.swapchain_probe.reason;
+    if (out.blockers.empty() && out.reason.empty())
+        out.reason =
+            "built without the OpenXR SDK — no frame attempted";
+    return out;
+}
+
+#endif
+
+}  // namespace lpoculus

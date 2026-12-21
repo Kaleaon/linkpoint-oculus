@@ -405,6 +405,40 @@ fabricated-ready-probe attempt honestly answers
 faked. UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 stand.
 
+## M19.13 — bounded frame cycle probe (Dec 21, 2026)
+
+New `xr_frame_probe` module plus a swapchain-observer hook
+into the M19.12 swapchain probe (runs with both swapchains
+alive; empty observer = M19.12 behaviour unchanged) and the
+XrInstance added to the session live handles for
+`xrPollEvent`. Pure half: frame-cycle mirrors verified
+against the pinned 1.1.65 headers (session-begin 24 B / type
+10, frame-wait 16 B / 33, frame-state 40 B / 44, frame-begin
+16 B / 46, frame-end 40 B / 12 with zero layers, swapchain
+image acquire/wait/release 16/24/16 B / 55/56/57,
+session-state-changed event 40 B / 18), the inputs builder
+(primary-stereo + opaque selected, live session, exactly two
+swapchains, images per eye — anything less blocks by name),
+and the state-action decision pinning every transition
+(IDLE waits, READY begins, begun runs the cycle, STOPPING
+ends, LOSS_PENDING/EXITING/unknown give up). Live half (SDK
+builds only; stub returns named not-attempted): bounded
+event poll (50 x 10 ms per phase), `xrBeginSession` on READY,
+one `xrWaitFrame`/`xrBeginFrame`, per-eye
+acquire/wait (finite 1 s timeout)/release only when
+`shouldRender`, `xrEndFrame` with zero layers on every path
+after begin, then `xrRequestExitSession` and `xrEndSession`
+when STOPPING arrives within the bound — otherwise named,
+never waited on forever. Startup reports the outcome beside
+the swapchain line; with no runtime it honestly reports not
+attempted. Still nothing rendered — next is the Filament
+seam / projection layer and the `lp_*` surfaces. 14 new
+harness checks; stub 9697 checks / 0 failures, SDK 9695 / 0.
+On the dev VM the SDK build's fabricated-ready-probe attempt
+honestly answers `xrCreateInstance` failed (no runtime) — no
+frame is faked. UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

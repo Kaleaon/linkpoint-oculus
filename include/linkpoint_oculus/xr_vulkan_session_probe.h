@@ -148,7 +148,8 @@ struct XrVulkanSessionProbe {
 // observer must destroy anything it creates before returning —
 // the session is destroyed immediately after it.
 struct XrSessionLiveHandles {
-    void* session = nullptr;  // XrSession
+    void* instance = nullptr;  // XrInstance (xrPollEvent, M19.13)
+    void* session = nullptr;   // XrSession
     const VulkanSessionPlan* plan = nullptr;
     const ProbeResult* probe = nullptr;
 };

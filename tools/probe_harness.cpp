@@ -237,6 +237,7 @@
 #include "linkpoint_oculus/vulkan_loader_probe.h"
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
+#include "linkpoint_oculus/xr_frame_probe.h"
 #include "linkpoint_oculus/xr_swapchain_probe.h"
 #include "linkpoint_oculus/xr_vulkan_session_probe.h"
 #include "linkpoint_oculus/xr_recenter.h"
@@ -2638,6 +2639,176 @@ int main(int argc, char** argv) {
         check(bogus.swapchains_destroyed ==
                   bogus.swapchains_created,
               "xrswapchain: created swapchains are always destroyed");
+    }
+
+    // --- M19.13 bounded frame cycle --------------------------------
+    {
+        check(kXrTypeSessionBeginInfo == 10 &&
+                  kXrTypeFrameEndInfo == 12 &&
+                  kXrTypeEventDataBuffer == 16 &&
+                  kXrTypeEventDataSessionStateChanged == 18 &&
+                  kXrTypeFrameWaitInfo == 33 &&
+                  kXrTypeFrameState == 44 &&
+                  kXrTypeFrameBeginInfo == 46 &&
+                  kXrTypeSwapchainImageAcquireInfo == 55 &&
+                  kXrTypeSwapchainImageWaitInfo == 56 &&
+                  kXrTypeSwapchainImageReleaseInfo == 57,
+              "xrframe: frame-cycle sTypes are pinned");
+        check(sizeof(void*) != 8 ||
+                  (sizeof(SessionBeginInfoMirror) == 24 &&
+                   sizeof(FrameWaitInfoMirror) == 16 &&
+                   sizeof(FrameStateMirror) == 40 &&
+                   sizeof(FrameBeginInfoMirror) == 16 &&
+                   sizeof(FrameEndInfoMirror) == 40 &&
+                   sizeof(SwapchainImageAcquireInfoMirror) == 16 &&
+                   sizeof(SwapchainImageWaitInfoMirror) == 24 &&
+                   sizeof(SwapchainImageReleaseInfoMirror) == 16 &&
+                   sizeof(EventDataSessionStateChangedMirror) == 40),
+              "xrframe: mirrors match the 1.1.65 ABI sizes");
+        const FrameEndInfoMirror end_info;
+        const SwapchainImageWaitInfoMirror image_wait;
+        const SessionBeginInfoMirror begin_info;
+        check(end_info.layer_count == 0 &&
+                  end_info.layers == nullptr &&
+                  end_info.environment_blend_mode ==
+                      kBlendModeOpaque &&
+                  image_wait.timeout ==
+                      kFrameProbeImageWaitTimeoutNs &&
+                  image_wait.timeout > 0 &&
+                  begin_info.primary_view_configuration_type ==
+                      kViewConfigPrimaryStereo &&
+                  kFrameProbeMaxEventPolls *
+                          kFrameProbeEventPollSleepMs ==
+                      500,
+              "xrframe: empty frame, finite waits, stereo begin");
+        check(xr_session_state_name(kXrSessionStateReady) ==
+                      "READY" &&
+                  xr_session_state_name(kXrSessionStateFocused) ==
+                      "FOCUSED" &&
+                  xr_session_state_name(99) == "state 99",
+              "xrframe: session states named, unknown numbered");
+        check(frame_probe_action_for_state(
+                      kXrSessionStateIdle, false) ==
+                      FrameProbeAction::kWaitForReady &&
+                  frame_probe_action_for_state(
+                      kXrSessionStateReady, false) ==
+                      FrameProbeAction::kBeginSession &&
+                  frame_probe_action_for_state(
+                      kXrSessionStateReady, true) ==
+                      FrameProbeAction::kRunFrame &&
+                  frame_probe_action_for_state(
+                      kXrSessionStateFocused, true) ==
+                      FrameProbeAction::kRunFrame &&
+                  frame_probe_action_for_state(
+                      kXrSessionStateStopping, true) ==
+                      FrameProbeAction::kEndSession &&
+                  frame_probe_action_for_state(
+                      kXrSessionStateLossPending, true) ==
+                      FrameProbeAction::kGiveUp &&
+                  frame_probe_action_for_state(99, true) ==
+                      FrameProbeAction::kGiveUp,
+              "xrframe: state actions pin every transition");
+
+        ProbeResult ready;
+        ready.kind = ProbeKind::kPresent;
+        ready.selected_view_configuration =
+            kViewConfigPrimaryStereo;
+        ready.selected_blend_mode = kBlendModeOpaque;
+        const XrFrameInputs happy =
+            build_xr_frame_inputs(ready, true, 2, {3, 3});
+        check(happy.ready() &&
+                  happy.view_configuration_type ==
+                      kViewConfigPrimaryStereo &&
+                  happy.blend_mode == kBlendModeOpaque &&
+                  happy.swapchain_count == 2,
+              "xrframe: ready inputs from stereo + 2 swapchains");
+        const XrFrameInputs mono =
+            build_xr_frame_inputs(ProbeResult{}, false, 1, {});
+        check(mono.blockers.size() == 5,
+              "xrframe: every missing input blocks by name");
+        const XrFrameInputs no_images =
+            build_xr_frame_inputs(ready, true, 2, {3, 0});
+        check(no_images.blockers.size() == 1 &&
+                  no_images.blockers[0] ==
+                      "eye 1 swapchain has no images",
+              "xrframe: imageless eye blocks by name");
+
+        // Summary shapes.
+        XrFrameProbe made;
+        made.attempted = made.session_begun = true;
+        made.frame_waited = made.should_render_reported = true;
+        made.should_render = true;
+        made.predicted_display_period = 12500000;
+        made.frame_begun = made.frame_ended = true;
+        made.images_acquired = made.images_waited =
+            made.images_released = 2;
+        made.session_ended = true;
+        check(xr_frame_summary(made) ==
+                  "OpenXR frame cycle completed (probe): session "
+                  "begun, frame waited (shouldRender true, period "
+                  "12500000 ns), images acquired/waited/released "
+                  "2/2/2, frame ended, session ended",
+              "xrframe: completed summary line is exact");
+        XrFrameProbe failed;
+        failed.attempted = true;
+        failed.xr_result_reported = true;
+        failed.xr_result = -6;
+        failed.reason = "xrBeginSession failed";
+        check(xr_frame_summary(failed) ==
+                  "OpenXR frame cycle failed: xrBeginSession "
+                  "failed (result -6)",
+              "xrframe: failure summary carries the XrResult");
+        XrFrameProbe not_attempted;
+        not_attempted.blockers = {"first blocker",
+                                  "second blocker"};
+        check(xr_frame_summary(not_attempted) ==
+                  "OpenXR frame cycle not attempted: first "
+                  "blocker (+1 more)",
+              "xrframe: not-attempted summary counts extras");
+
+        // Live honesty: absent probe never attempts; a fabricated
+        // ready probe with a bogus Vulkan loader is named, never
+        // a faked frame (stub: no-SDK reason; SDK: no runtime).
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        loader.version_reported = true;
+        loader.api_major = 1;
+        loader.api_minor = 3;
+        loader.instance_extensions_reported = true;
+        const XrFrameProbe absent_live =
+            probe_xr_frame_cycle(ProbeResult{}, loader);
+        check(!absent_live.attempted &&
+                  !absent_live.frame_ended &&
+                  !absent_live.blockers.empty() &&
+                  xr_frame_summary(absent_live).find(
+                      "OpenXR frame cycle not attempted:") == 0,
+              "xrframe: absent probe never reaches the frame");
+        ProbeResult full = ready;
+        ProbeViewInfo eye;
+        eye.recommended_width = 2064;
+        eye.recommended_height = 2208;
+        eye.max_width = 4096;
+        eye.max_height = 4096;
+        eye.recommended_sample_count = 1;
+        eye.max_sample_count = 1;
+        full.views = {eye, eye};
+        full.vulkan_enable_supported = true;
+        full.vulkan_requirements_reported = true;
+        full.vulkan_min_api_version = pack_xr_version(1, 0, 0);
+        full.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        full.vulkan_instance_extensions_reported = true;
+        full.vulkan_device_extensions_reported = true;
+        const XrFrameProbe bogus = probe_xr_frame_cycle(
+            full, loader, "/nonexistent/libvulkan.so.1");
+        std::printf("xrframe live: %s\n",
+                    xr_frame_summary(bogus).c_str());
+        check(!bogus.frame_ended && !bogus.attempted &&
+                  (!bogus.blockers.empty() ||
+                   !bogus.reason.empty()),
+              "xrframe: ready probe without runtime is honest");
+        check(bogus.images_released <= bogus.images_acquired,
+              "xrframe: acquired images are always released");
     }
     // --- Base bridge honesty + login request shape -------------------
     {

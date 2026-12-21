@@ -1,0 +1,244 @@
+// xr_frame_probe.h — M19.13: one bounded frame cycle.
+//
+// M19.12 created one swapchain per eye inside the session and
+// destroyed them without ever beginning the session. This leg
+// runs inside those swapchains (swapchain-observer hook): poll
+// session-state events (bounded — a startup probe must never
+// hang waiting for a wearer), xrBeginSession on READY with the
+// primary-stereo configuration, then exactly one frame cycle:
+// xrWaitFrame, xrBeginFrame, and — only when the runtime says
+// shouldRender — xrAcquireSwapchainImage +
+// xrWaitSwapchainImage (finite timeout) +
+// xrReleaseSwapchainImage per eye, then xrEndFrame with zero
+// layers (nothing is rendered yet; the projection layer is the
+// Filament seam's). Finally xrRequestExitSession, a bounded
+// wait for STOPPING, and xrEndSession when it arrives; if it
+// does not, that is named and session destruction proceeds —
+// never an unbounded wait, never a faked frame.
+//
+// Pure half (mirrors, inputs builder, state-action decision,
+// summary) needs no OpenXR/Vulkan headers so the harness pins
+// it. The live half needs LINKPOINT_OCULUS_HAVE_OPENXR; without
+// the SDK it returns not-attempted with the reason named.
+// UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL until a
+// Rift runtime answers.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "linkpoint_oculus/vulkan_loader_probe.h"
+#include "linkpoint_oculus/xr_probe.h"
+#include "linkpoint_oculus/xr_swapchain_probe.h"
+
+namespace lpoculus {
+
+// OpenXR enum values, spelled as plain numbers (verified
+// against the pinned 1.1.65 headers, M19.13).
+constexpr int32_t kXrTypeSessionBeginInfo = 10;
+constexpr int32_t kXrTypeFrameEndInfo = 12;
+constexpr int32_t kXrTypeEventDataBuffer = 16;
+constexpr int32_t kXrTypeEventDataSessionStateChanged = 18;
+constexpr int32_t kXrTypeFrameWaitInfo = 33;
+constexpr int32_t kXrTypeFrameState = 44;
+constexpr int32_t kXrTypeFrameBeginInfo = 46;
+constexpr int32_t kXrTypeSwapchainImageAcquireInfo = 55;
+constexpr int32_t kXrTypeSwapchainImageWaitInfo = 56;
+constexpr int32_t kXrTypeSwapchainImageReleaseInfo = 57;
+
+// XrSessionState values.
+constexpr int32_t kXrSessionStateUnknown = 0;
+constexpr int32_t kXrSessionStateIdle = 1;
+constexpr int32_t kXrSessionStateReady = 2;
+constexpr int32_t kXrSessionStateSynchronized = 3;
+constexpr int32_t kXrSessionStateVisible = 4;
+constexpr int32_t kXrSessionStateFocused = 5;
+constexpr int32_t kXrSessionStateStopping = 6;
+constexpr int32_t kXrSessionStateLossPending = 7;
+constexpr int32_t kXrSessionStateExiting = 8;
+
+// Bounded waits: the event poll runs at most this many times
+// with this sleep between polls (500 ms total per phase), and
+// xrWaitSwapchainImage gets a finite 1 s timeout — never
+// XR_INFINITE_DURATION in a startup probe.
+constexpr uint32_t kFrameProbeMaxEventPolls = 50;
+constexpr uint32_t kFrameProbeEventPollSleepMs = 10;
+constexpr int64_t kFrameProbeImageWaitTimeoutNs = 1000000000;
+
+// Mirrors, spelled locally; size asserts pin the 64-bit ABI
+// (all sizes verified against the pinned 1.1.65 headers).
+struct SessionBeginInfoMirror {
+    int32_t type = kXrTypeSessionBeginInfo;
+    const void* next = nullptr;
+    int32_t primary_view_configuration_type =
+        kViewConfigPrimaryStereo;
+};
+static_assert(sizeof(void*) != 8 ||
+                  sizeof(SessionBeginInfoMirror) == 24,
+              "XrSessionBeginInfo ABI is 24 bytes on 64-bit");
+
+struct FrameWaitInfoMirror {
+    int32_t type = kXrTypeFrameWaitInfo;
+    const void* next = nullptr;
+};
+static_assert(sizeof(void*) != 8 ||
+                  sizeof(FrameWaitInfoMirror) == 16,
+              "XrFrameWaitInfo ABI is 16 bytes on 64-bit");
+
+struct FrameStateMirror {
+    int32_t type = kXrTypeFrameState;
+    void* next = nullptr;
+    int64_t predicted_display_time = 0;
+    int64_t predicted_display_period = 0;
+    uint32_t should_render = 0;
+};
+static_assert(sizeof(void*) != 8 ||
+                  sizeof(FrameStateMirror) == 40,
+              "XrFrameState ABI is 40 bytes on 64-bit");
+
+struct FrameBeginInfoMirror {
+    int32_t type = kXrTypeFrameBeginInfo;
+    const void* next = nullptr;
+};
+static_assert(sizeof(void*) != 8 ||
+                  sizeof(FrameBeginInfoMirror) == 16,
+              "XrFrameBeginInfo ABI is 16 bytes on 64-bit");
+
+// layers stays null with layer_count 0: the empty frame. The
+// projection layer arrives with the Filament seam.
+struct FrameEndInfoMirror {
+    int32_t type = kXrTypeFrameEndInfo;
+    const void* next = nullptr;
+    int64_t display_time = 0;
+    int32_t environment_blend_mode = kBlendModeOpaque;
+    uint32_t layer_count = 0;
+    const void* layers = nullptr;
+};
+static_assert(sizeof(void*) != 8 ||
+                  sizeof(FrameEndInfoMirror) == 40,
+              "XrFrameEndInfo ABI is 40 bytes on 64-bit");
+
+struct SwapchainImageAcquireInfoMirror {
+    int32_t type = kXrTypeSwapchainImageAcquireInfo;
+    const void* next = nullptr;
+};
+static_assert(sizeof(void*) != 8 ||
+                  sizeof(SwapchainImageAcquireInfoMirror) == 16,
+              "XrSwapchainImageAcquireInfo ABI is 16 bytes");
+
+struct SwapchainImageWaitInfoMirror {
+    int32_t type = kXrTypeSwapchainImageWaitInfo;
+    const void* next = nullptr;
+    int64_t timeout = kFrameProbeImageWaitTimeoutNs;
+};
+static_assert(sizeof(void*) != 8 ||
+                  sizeof(SwapchainImageWaitInfoMirror) == 24,
+              "XrSwapchainImageWaitInfo ABI is 24 bytes on 64-bit");
+
+struct SwapchainImageReleaseInfoMirror {
+    int32_t type = kXrTypeSwapchainImageReleaseInfo;
+    const void* next = nullptr;
+};
+static_assert(sizeof(void*) != 8 ||
+                  sizeof(SwapchainImageReleaseInfoMirror) == 16,
+              "XrSwapchainImageReleaseInfo ABI is 16 bytes");
+
+// XrEventDataSessionStateChanged as it lands in the event
+// buffer (type, next, session, state, time).
+struct EventDataSessionStateChangedMirror {
+    int32_t type = kXrTypeEventDataSessionStateChanged;
+    const void* next = nullptr;
+    void* session = nullptr;  // XrSession
+    int32_t state = kXrSessionStateUnknown;
+    int64_t time = 0;
+};
+static_assert(sizeof(void*) != 8 ||
+                  sizeof(EventDataSessionStateChangedMirror) == 40,
+              "XrEventDataSessionStateChanged ABI is 40 bytes");
+
+// "READY", "FOCUSED", ...; unknown values named with their
+// number, never guessed.
+std::string xr_session_state_name(int32_t state);
+
+// What the probe does on observing a session state. Pure so
+// the harness pins every transition the live leg can take.
+enum class FrameProbeAction : int32_t {
+    kWaitForReady = 0,   // not begun, not READY yet: keep polling
+    kBeginSession = 1,   // READY and not begun
+    kRunFrame = 2,       // begun (READY..FOCUSED): run the cycle
+    kEndSession = 3,     // STOPPING: xrEndSession is now legal
+    kGiveUp = 4,         // LOSS_PENDING/EXITING/unknown: stop
+};
+FrameProbeAction frame_probe_action_for_state(int32_t state,
+                                              bool session_begun);
+
+// The pure inputs the frame cycle will take. `blockers` is
+// every reason the cycle must not be attempted; empty = ready.
+struct XrFrameInputs {
+    int32_t view_configuration_type = kNoViewConfig;
+    int32_t blend_mode = kNoBlendMode;
+    uint32_t swapchain_count = 0;
+    std::vector<std::string> blockers;
+
+    bool ready() const { return blockers.empty(); }
+};
+
+// Builds the inputs from the probe and what the swapchain leg
+// actually created: primary-stereo selected, opaque blend
+// selected, a live session, exactly two swapchains, and at
+// least one enumerated image per eye. Anything less blocks by
+// name — a frame is never attempted on guessed inputs.
+XrFrameInputs build_xr_frame_inputs(
+    const ProbeResult& probe, bool session_present,
+    uint32_t swapchains_created,
+    const std::vector<uint32_t>& images_per_eye);
+
+// Outcome of one bounded frame-cycle probe. `attempted` means
+// xrBeginSession was actually called; blocked inputs, no
+// runtime, and READY never arriving are not attempts (each
+// named in blockers/reason/swapchain_probe).
+struct XrFrameProbe {
+    bool attempted = false;
+    bool session_begun = false;
+    bool session_ended = false;
+    int32_t last_session_state = kXrSessionStateUnknown;
+    bool frame_waited = false;
+    bool should_render_reported = false;
+    bool should_render = false;
+    int64_t predicted_display_time = 0;
+    int64_t predicted_display_period = 0;
+    bool frame_begun = false;
+    uint32_t images_acquired = 0;
+    uint32_t images_waited = 0;
+    uint32_t images_released = 0;
+    std::vector<uint32_t> acquired_image_indices;
+    bool frame_ended = false;
+    // XrResult from the call that stopped the leg, when one did.
+    bool xr_result_reported = false;
+    int32_t xr_result = 0;
+    // The swapchain leg's own outcome (session/swapchains).
+    XrSwapchainProbe swapchain_probe;
+    std::vector<std::string> blockers;
+    std::string reason;
+};
+
+// Runs the whole leg: the M19.12 swapchain probe with an
+// observer that, while both swapchains are alive, runs the one
+// bounded frame cycle. `path` overrides the Vulkan loader name
+// (harness honesty check). Without the OpenXR SDK at build
+// time, or with no runtime answering, this is named
+// not-attempted — never a faked frame.
+XrFrameProbe probe_xr_frame_cycle(
+    const ProbeResult& probe, const VulkanLoaderProbe& loader,
+    const std::string& path = "");
+
+// One human line for the mirror status area / console, e.g.
+// "OpenXR frame cycle completed (probe): session begun, frame
+// waited (shouldRender true, period 12500000 ns), images
+// acquired/waited/released 2/2/2, frame ended, session ended",
+// "OpenXR frame cycle not attempted: <first blocker> (+N
+// more)", or "OpenXR frame cycle failed: <reason> (result N)".
+std::string xr_frame_summary(const XrFrameProbe& probe);
+
+}  // namespace lpoculus

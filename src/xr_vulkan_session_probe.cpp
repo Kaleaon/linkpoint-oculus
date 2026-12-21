@@ -390,6 +390,7 @@ XrVulkanSessionProbe probe_create_xr_vulkan_session(
         out.session_created = true;
         if (session_observer) {
             XrSessionLiveHandles live;
+            live.instance = instance;
             live.session = session;
             live.plan = &plan;
             live.probe = &probe;

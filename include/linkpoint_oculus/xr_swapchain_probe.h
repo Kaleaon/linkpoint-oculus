@@ -22,6 +22,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -140,17 +141,38 @@ struct XrSwapchainProbe {
     std::string reason;
 };
 
+// Live handles handed to the swapchain observer while both
+// swapchains are alive (M19.13 frame leg). swapchains are the
+// XrSwapchain handles in eye order; the observer must release
+// anything it acquires before returning — the swapchains are
+// destroyed immediately after it.
+struct XrSwapchainLiveHandles {
+    void* instance = nullptr;  // XrInstance
+    void* session = nullptr;   // XrSession
+    std::vector<void*> swapchains;  // XrSwapchain, eye order
+    std::vector<uint32_t> images_per_eye;
+    const VulkanSessionPlan* plan = nullptr;
+    const ProbeResult* probe = nullptr;
+};
+using XrSwapchainObserver =
+    std::function<void(const XrSwapchainLiveHandles&)>;
+
 // Runs the whole leg: the M19.11 session probe with an observer
 // that, while the session is alive, enumerates swapchain
 // formats, builds the inputs, creates one swapchain per eye,
 // enumerates image counts, and destroys the swapchains in
-// reverse order before session teardown. `path` overrides the
-// Vulkan loader name (harness honesty check). Without the
-// OpenXR SDK at build time, or with no runtime answering, this
-// is named not-attempted — never faked swapchains.
+// reverse order before session teardown. `swapchain_observer`,
+// when set, runs with both swapchains alive before they are
+// destroyed (M19.13 frame leg); empty = M19.12 behaviour
+// unchanged. `path` overrides the Vulkan loader name (harness
+// honesty check). Without the OpenXR SDK at build time, or
+// with no runtime answering, this is named not-attempted —
+// never faked swapchains.
 XrSwapchainProbe probe_create_xr_swapchains(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path = "");
+    const std::string& path = "",
+    const XrSwapchainObserver& swapchain_observer =
+        XrSwapchainObserver{});
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR swapchains created and destroyed (probe): 2 eyes,

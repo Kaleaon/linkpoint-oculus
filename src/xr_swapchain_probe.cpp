@@ -153,7 +153,8 @@ constexpr uint32_t kMaxEnumeratedImages = 64;
 
 XrSwapchainProbe probe_create_xr_swapchains(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path) {
+    const std::string& path,
+    const XrSwapchainObserver& swapchain_observer) {
     XrSwapchainProbe out;
     XrSessionObserver observer =
         [&](const XrSessionLiveHandles& live) {
@@ -281,6 +282,19 @@ XrSwapchainProbe probe_create_xr_swapchains(
             }
         }
 
+        if (swapchain_observer &&
+            swapchains.size() == inputs.eyes.size()) {
+            XrSwapchainLiveHandles live_swapchains;
+            live_swapchains.instance = live.instance;
+            live_swapchains.session = live.session;
+            for (XrSwapchain swapchain : swapchains)
+                live_swapchains.swapchains.push_back(swapchain);
+            live_swapchains.images_per_eye = out.images_per_eye;
+            live_swapchains.plan = live.plan;
+            live_swapchains.probe = live.probe;
+            swapchain_observer(live_swapchains);
+        }
+
         // Reverse-order teardown while the session is alive.
         for (auto it = swapchains.rbegin(); it != swapchains.rend();
              ++it) {
@@ -310,8 +324,10 @@ XrSwapchainProbe probe_create_xr_swapchains(
 
 XrSwapchainProbe probe_create_xr_swapchains(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path) {
+    const std::string& path,
+    const XrSwapchainObserver& swapchain_observer) {
     (void)path;
+    (void)swapchain_observer;
     XrSwapchainProbe out;
     out.session_probe =
         probe_create_xr_vulkan_session(probe, loader);
