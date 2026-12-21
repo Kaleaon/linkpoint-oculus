@@ -632,6 +632,50 @@ UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 stand. Next: Filament source build in CI + Engine
 creation on the shared context.
 
+## M19.21 — Filament swapchain registry (Dec 21, 2026)
+
+The state machine behind the M19.20 platform subclass,
+landed before the Engine leg so that leg starts from
+proven behaviour instead of stubs:
+`FilamentSwapchainRegistry` (always compiled) adopts a
+ready seam plan's per-eye bundles — a blocked plan
+configures nothing, reconfiguring with live swapchains
+blocks — creates exactly one live swapchain per eye with
+monotonic never-reused handles and an extent that must
+match the OpenXR images, records the shell-acquired index
+per eye, hands it to Filament's acquire exactly once,
+requires present to name that same index before the next
+shell acquire is legal, turns an OpenXR swapchain
+recreation into hasResized/recreate (recreate blocked
+while an image is pending or acquired; an identical
+bundle is a no-op, not a resize), and keeps destroyed
+handles stale forever. Every refusal names its blocker
+and changes nothing; a mutex guards the shell-frame /
+Filament-backend thread hand-off.
+
+`XrFilamentPlatform` is now a thin translation layer
+over the registry: the native-window pointer is an
+`XrFilamentEyeToken` naming the eye, `getSwapChainBundle`
+copies the registry bundle, acquire fills `ImageSyncData`
+with the shell-acquired index and a null image-ready
+semaphore (the shell already waited
+`xrWaitSwapchainImage`) or answers
+`VK_ERROR_OUT_OF_DATE_KHR` when resized, present records
+the finished-drawing semaphore for the shell to wait
+before releasing the image (handed over exactly once;
+presentation itself is `xrEndFrame`), and
+`getCustomization` disables the present-layout transition
+because the runtime, not a window system, consumes the
+image. Syntax-checked against the pinned Filament 1.81
+headers with a local bluevk type stub (warnings only
+inside Filament's own headers). No Engine is created yet
+and Filament is still not linked — the source-build
+finding stands. 18 new harness checks; stub 9809 checks
+/ 0 failures, SDK 9807 / 0.
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+stand. Next: Filament source build in CI + Engine
+creation on the shared context.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -86,6 +86,7 @@ add_library(lpoculus_core STATIC
     src/xr_layer_submit_probe.cpp
     src/filament_seam_probe.cpp
     src/filament_platform.cpp
+    src/filament_swapchain_registry.cpp
     src/xr_session.cpp
     src/xr_swapchain.cpp
     src/xr_scene.cpp

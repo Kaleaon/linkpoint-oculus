@@ -239,6 +239,7 @@
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
 #include "linkpoint_oculus/filament_seam_probe.h"
+#include "linkpoint_oculus/filament_swapchain_registry.h"
 #include "linkpoint_oculus/xr_layer_submit_probe.h"
 #include "linkpoint_oculus/xr_locate_views_probe.h"
 #include "linkpoint_oculus/xr_projection_layer_probe.h"
@@ -3804,6 +3805,138 @@ int main(int argc, char** argv) {
                   filament_seam_summary(absent_seam).find(
                       "Filament seam not attempted:") == 0,
               "filament: absent probe never reaches the plan");
+    }
+
+
+    // --- M19.21: Filament swapchain registry ------------------------
+    {
+        int instance_storage = 0, physical_storage = 0,
+            device_storage = 0;
+        int image_storage[9] = {};
+        const std::vector<SwapchainEyeInputs> eyes = {
+            {2064, 2208, 1}, {2064, 2208, 1}};
+        const std::vector<std::vector<void*>> images = {
+            {&image_storage[0], &image_storage[1],
+             &image_storage[2]},
+            {&image_storage[3], &image_storage[4],
+             &image_storage[5]}};
+        const uint64_t usage =
+            kSwapchainUsageColorAttachmentBit |
+            kSwapchainUsageTransferDstBit;
+        const FilamentSeamPlan ready = build_filament_seam_plan(
+            &instance_storage, &physical_storage,
+            &device_storage, 0, 4, 43, usage, eyes, images,
+            true);
+        const FilamentSeamPlan unlinked =
+            build_filament_seam_plan(
+                &instance_storage, &physical_storage,
+                &device_storage, 0, 4, 43, usage, eyes,
+                images, false);
+
+        FilamentSwapchainRegistry registry;
+        check(!registry.configured() &&
+                  !registry.create(0, 0, 0).ok(),
+              "filamentreg: unconfigured registry creates "
+              "nothing");
+        check(!registry.configure(unlinked).ok() &&
+                  !registry.configured(),
+              "filamentreg: blocked plan configures nothing");
+        check(registry.configure(ready).ok() &&
+                  registry.configured() &&
+                  registry.live_count() == 0,
+              "filamentreg: ready plan configures both eyes");
+        const FilamentSwapchainDecision left =
+            registry.create(0, 0, 0);
+        const FilamentSwapchainDecision right =
+            registry.create(1, 2064, 2208);
+        check(left.ok() && right.ok() &&
+                  left.handle != right.handle &&
+                  registry.live_count() == 2,
+              "filamentreg: one swapchain per eye");
+        check(!registry.create(0, 0, 0).ok() &&
+                  !registry.create(2, 0, 0).ok(),
+              "filamentreg: duplicate / third eye blocked");
+        check(!registry.configure(ready).ok(),
+              "filamentreg: reconfigure while live blocked");
+        FilamentEyeBundle bundle;
+        size_t eye_of_left = 9;
+        check(registry.bundle(left.handle, &bundle) &&
+                  bundle.colors.size() == 3 &&
+                  bundle.colors[0] == &image_storage[0] &&
+                  registry.eye_of(left.handle, &eye_of_left) &&
+                  eye_of_left == 0 &&
+                  !registry.has_resized(left.handle) &&
+                  !registry.is_protected(left.handle),
+              "filamentreg: bundle + eye from live handle");
+        check(!registry.acquire(left.handle).ok(),
+              "filamentreg: acquire before shell acquire "
+              "blocked");
+        check(!registry.set_shell_acquired(0, 3).ok() &&
+                  registry.set_shell_acquired(0, 2).ok() &&
+                  !registry.set_shell_acquired(0, 1).ok(),
+              "filamentreg: shell index bounded, recorded "
+              "once");
+        const FilamentSwapchainDecision acquired =
+            registry.acquire(left.handle);
+        check(acquired.ok() && acquired.image_index == 2 &&
+                  !registry.acquire(left.handle).ok(),
+              "filamentreg: acquire returns shell index "
+              "once");
+        check(!registry.present(left.handle, 1).ok() &&
+                  registry.present(left.handle, 2).ok() &&
+                  registry.presents(0) == 1 &&
+                  registry.last_presented_index(0) == 2,
+              "filamentreg: present must name acquired "
+              "index");
+        check(registry.set_shell_acquired(0, 0).ok() &&
+                  registry.acquire(left.handle).image_index ==
+                      0 &&
+                  registry.present(left.handle, 0).ok() &&
+                  registry.presents(0) == 2,
+              "filamentreg: next frame acquires again");
+
+        // OpenXR recreation: new images for the right eye.
+        FilamentEyeBundle recreated =
+            build_filament_eye_bundle(ready, 1);
+        recreated.colors = {&image_storage[6],
+                            &image_storage[7],
+                            &image_storage[8]};
+        check(registry.update_eye_bundle(1, recreated).ok() &&
+                  registry.has_resized(right.handle) &&
+                  !registry.acquire(right.handle).ok(),
+              "filamentreg: recreated eye reports resized, "
+              "acquire blocked");
+        check(registry.recreate(right.handle).ok() &&
+                  !registry.has_resized(right.handle) &&
+                  registry.bundle(right.handle, &bundle) &&
+                  bundle.colors[0] == &image_storage[6] &&
+                  !registry.recreate(right.handle).ok(),
+              "filamentreg: recreate adopts pending bundle "
+              "once");
+        check(registry.update_eye_bundle(1, recreated).ok() &&
+                  !registry.has_resized(right.handle),
+              "filamentreg: identical bundle is not a "
+              "resize");
+
+        check(registry.destroy(left.handle).ok() &&
+                  registry.live_count() == 1 &&
+                  !registry.bundle(left.handle, &bundle) &&
+                  !registry.acquire(left.handle).ok() &&
+                  !registry.destroy(left.handle).ok() &&
+                  registry.last_presented_index(0) ==
+                      kFilamentInvalidImageIndex,
+              "filamentreg: destroyed handle stays stale");
+        const FilamentSwapchainDecision left_again =
+            registry.create(0, 0, 0);
+        check(left_again.ok() &&
+                  left_again.handle != left.handle,
+              "filamentreg: eye recreated under a fresh "
+              "handle");
+        check(registry.destroy(right.handle).ok() &&
+                  !registry.create(1, 100, 100).ok() &&
+                  registry.create(1, 2064, 2208).ok(),
+              "filamentreg: wrong extent blocked, bundle "
+              "extent accepted");
     }
 
     // --- Base bridge honesty + login request shape -------------------

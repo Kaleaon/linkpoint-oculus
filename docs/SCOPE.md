@@ -928,6 +928,34 @@ for it. Full queue in docs/M19-CI.md.
   shared context, then scene content over the clear and
   the `lp_*` surfaces. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
+- [x] M19.21 Filament swapchain registry (Dec 21, 2026):
+  the per-eye swapchain state machine behind the M19.20
+  platform subclass, always compiled and harness-tested
+  without Filament headers. The registry adopts a ready
+  seam plan's bundles (a blocked plan configures nothing),
+  creates exactly one live swapchain per eye (monotonic
+  never-reused handles, extent must match the OpenXR
+  images), hands Filament's acquire exactly the index the
+  shell acquired from OpenXR once, requires present to
+  name that index, surfaces an OpenXR recreation as
+  hasResized/recreate (blocked while an image is pending),
+  and keeps stale handles stale forever; every refusal
+  names its blocker and changes nothing. Mutex-guarded
+  for the shell/backend thread hand-off.
+  XrFilamentPlatform is now a thin translation layer over
+  it (eye token as the native-window pointer, bundle copy,
+  null image-ready semaphore since the shell already
+  waited the image, VK_ERROR_OUT_OF_DATE_KHR when
+  resized, finished-drawing semaphore handed to the shell
+  exactly once, no present-layout transition — xrEndFrame
+  presents), syntax-checked against the pinned 1.81
+  headers with a local bluevk stub. No Engine yet;
+  Filament still not linked. 18 new harness checks; stub
+  9809/0, SDK 9807/0. Next is linking Filament (source
+  build in CI) + Engine creation on the shared context,
+  then scene content and the `lp_*` surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 
