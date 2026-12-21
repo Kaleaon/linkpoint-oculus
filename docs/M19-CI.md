@@ -117,6 +117,26 @@ executable — compiled under MSVC on that first run.
   in both the stub and SDK builds; locally the SDK
   build answers honestly absent with no runtime, and
   CI compiles the enumerations under MSVC.
+- [x] **M19.4 Vulkan graphics requirements** (Dec 20,
+  2026): the call the spec requires before a Vulkan
+  session. When `XR_KHR_vulkan_enable` is offered, the
+  probe instance now enables it (enabling failure
+  retries without it and names itself — the probe still
+  answers present/absent honestly) and
+  `xrGetVulkanGraphicsRequirementsKHR`, resolved via
+  `xrGetInstanceProcAddr`, reports the runtime's
+  Vulkan API version range. The requirements struct is
+  spelled locally (type/next + two `XrVersion`s,
+  verified against the pinned 1.1.65 headers) because
+  `openxr_platform.h` gates it behind the Vulkan
+  headers this shell does not carry until the Filament
+  seam. Pure helpers pin the session gate
+  (`probe_ready_for_vulkan_session`: stereo + two
+  views + opaque + extension + reported requirements,
+  every leg runtime-answered) and version-range checks
+  (14 new harness checks; stub 9513/0). Still no
+  session and no Vulkan instance — the first Rift run
+  now also prints the accepted Vulkan API range.
 
 ## What CI does not prove
 

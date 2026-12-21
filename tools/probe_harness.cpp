@@ -1026,7 +1026,8 @@ int main(int argc, char** argv) {
               "capability: present + stereo + 2 views supports stereo");
         check(probe_capability_summary(present) ==
                   "stereo, 2 views, recommended 2064x2208 per eye, "
-                  "opaque blend, XR_KHR_vulkan_enable available",
+                  "opaque blend, XR_KHR_vulkan_enable available, "
+                  "Vulkan requirements not reported",
               "capability: full summary line is exact");
 
         ProbeResult one_view = present;
@@ -1072,6 +1073,63 @@ int main(int argc, char** argv) {
                   "xrEnumerateViewConfigurations failed") !=
                   std::string::npos,
               "capability: enumeration failure reason kept");
+    }
+    // --- M19.4 Vulkan graphics requirements (pure half) -------------
+    {
+        check(pack_xr_version(1, 3, 0) ==
+                  ((1ULL << 48) | (3ULL << 32)),
+              "vulkan: XrVersion packing matches XR_MAKE_VERSION");
+        check(format_xr_version(pack_xr_version(1, 3, 275)) ==
+                  "1.3.275",
+              "vulkan: packed version formats exactly");
+        check(format_xr_version(0) == "0.0.0",
+              "vulkan: zero version formats as 0.0.0, not invented");
+
+        ProbeResult ready;
+        ready.kind = ProbeKind::kPresent;
+        ready.view_configuration_types = {kViewConfigPrimaryStereo};
+        ready.selected_view_configuration = kViewConfigPrimaryStereo;
+        ProbeViewInfo eye;
+        eye.recommended_width = 2064;
+        eye.recommended_height = 2208;
+        ready.views = {eye, eye};
+        ready.blend_modes = {kBlendModeOpaque};
+        ready.selected_blend_mode = kBlendModeOpaque;
+        ready.vulkan_enable_supported = true;
+        check(!probe_ready_for_vulkan_session(ready),
+              "vulkan: unreported requirements block the session gate");
+        check(!probe_vulkan_api_supported(ready, 1, 0),
+              "vulkan: unreported range supports no version");
+
+        ready.vulkan_requirements_reported = true;
+        ready.vulkan_min_api_version = pack_xr_version(1, 0, 0);
+        ready.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        check(probe_ready_for_vulkan_session(ready),
+              "vulkan: every leg answered opens the session gate");
+        check(probe_vulkan_api_supported(ready, 1, 0),
+              "vulkan: range low end is supported");
+        check(probe_vulkan_api_supported(ready, 1, 3),
+              "vulkan: range high end is supported");
+        check(!probe_vulkan_api_supported(ready, 1, 4),
+              "vulkan: above the range is not supported");
+        check(!probe_vulkan_api_supported(ready, 2, 0),
+              "vulkan: next major is not supported");
+        check(probe_capability_summary(ready) ==
+                  "stereo, 2 views, recommended 2064x2208 per eye, "
+                  "opaque blend, XR_KHR_vulkan_enable available, "
+                  "Vulkan API 1.0.0-1.3.0",
+              "vulkan: summary carries the reported range exactly");
+
+        ProbeResult no_blend = ready;
+        no_blend.selected_blend_mode = kNoBlendMode;
+        check(!probe_ready_for_vulkan_session(no_blend),
+              "vulkan: missing opaque blend blocks the session gate");
+        ProbeResult absent = ready;
+        absent.kind = ProbeKind::kAbsent;
+        check(!probe_ready_for_vulkan_session(absent),
+              "vulkan: stale fields never open the gate when absent");
+        check(!probe_vulkan_api_supported(absent, 1, 0),
+              "vulkan: absent probe supports no version");
     }
     // --- Base bridge honesty + login request shape -------------------
     {

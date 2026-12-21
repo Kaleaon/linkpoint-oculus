@@ -596,6 +596,18 @@ for it. Full queue in docs/M19-CI.md.
   and answer honestly absent with no runtime.
   UNVERIFIED-ON-HEADSET stands until a Rift runtime
   answers them — see docs/M19-CI.md.
+- [x] M19.4 Vulkan graphics requirements (Dec 20,
+  2026): when `XR_KHR_vulkan_enable` is offered the
+  probe instance enables it and
+  `xrGetVulkanGraphicsRequirementsKHR` reports the
+  runtime's Vulkan API version range — the call the
+  spec requires before a Vulkan session, and the last
+  capability leg M2 session creation was missing.
+  `probe_ready_for_vulkan_session` is the gate: every
+  leg (stereo, two views, opaque, extension, reported
+  requirements) must be runtime-answered. Still no
+  session created. UNVERIFIED-ON-HEADSET stands —
+  see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

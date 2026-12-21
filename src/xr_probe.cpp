@@ -45,6 +45,32 @@ bool probe_supports_stereo(const ProbeResult& probe) {
            probe.views.size() >= 2;
 }
 
+std::string format_xr_version(uint64_t packed) {
+    return std::to_string((packed >> 48) & 0xffff) + "." +
+           std::to_string((packed >> 32) & 0xffff) + "." +
+           std::to_string(packed & 0xffffffffULL);
+}
+
+bool probe_vulkan_api_supported(const ProbeResult& probe,
+                                uint32_t major, uint32_t minor) {
+    if (probe.kind != ProbeKind::kPresent ||
+        !probe.vulkan_requirements_reported)
+        return false;
+    const uint64_t wanted = pack_xr_version(major, minor, 0);
+    const uint64_t low = probe.vulkan_min_api_version &
+                         ~0xffffffffULL;  // compare major.minor only
+    const uint64_t high = probe.vulkan_max_api_version &
+                          ~0xffffffffULL;
+    return wanted >= low && wanted <= high;
+}
+
+bool probe_ready_for_vulkan_session(const ProbeResult& probe) {
+    return probe_supports_stereo(probe) &&
+           probe.selected_blend_mode == kBlendModeOpaque &&
+           probe.vulkan_enable_supported &&
+           probe.vulkan_requirements_reported;
+}
+
 std::string probe_capability_summary(const ProbeResult& probe) {
     if (probe.kind != ProbeKind::kPresent)
         return "stereo capabilities not probed (no runtime)";
@@ -69,6 +95,13 @@ std::string probe_capability_summary(const ProbeResult& probe) {
     out += probe.vulkan_enable_supported
                ? ", XR_KHR_vulkan_enable available"
                : ", XR_KHR_vulkan_enable not reported";
+    if (probe.vulkan_requirements_reported) {
+        out += ", Vulkan API " +
+               format_xr_version(probe.vulkan_min_api_version) + "-" +
+               format_xr_version(probe.vulkan_max_api_version);
+    } else if (probe.vulkan_enable_supported) {
+        out += ", Vulkan requirements not reported";
+    }
     if (!probe.capability_reason.empty())
         out += " (" + probe.capability_reason + ")";
     return out;
@@ -95,17 +128,13 @@ bool enumerate(Fn&& fn, std::vector<T>* out) {
     return filled > 0;
 }
 
-// Fills the M19.3 capability fields of a present probe. Every
-// step is best-effort: a failed enumeration records why in
-// capability_reason and leaves that field empty; the probe stays
-// kPresent because the headset itself was found.
-void probe_capabilities(XrInstance instance, XrSystemId system_id,
-                        ProbeResult* out) {
-    // XR_KHR_vulkan_enable is what the M2 Filament/Vulkan session
-    // will enable; report whether the runtime offers it. The
-    // probe instance itself enables nothing.
+// Whether the runtime offers XR_KHR_vulkan_enable, asked before
+// instance creation: M19.4 enables it on the probe instance so
+// the graphics-requirements call is legal. No runtime (or a
+// failed enumeration) answers false — never assumed.
+bool vulkan_extension_offered() {
     std::vector<XrExtensionProperties> extensions;
-    if (enumerate<XrExtensionProperties>(
+    if (!enumerate<XrExtensionProperties>(
             [](uint32_t capacity, uint32_t* count,
                XrExtensionProperties* props) {
                 if (props) {
@@ -115,15 +144,70 @@ void probe_capabilities(XrInstance instance, XrSystemId system_id,
                 return xrEnumerateInstanceExtensionProperties(
                     nullptr, capacity, count, props);
             },
-            &extensions)) {
-        for (const XrExtensionProperties& ext : extensions) {
-            if (std::strcmp(ext.extensionName,
-                            "XR_KHR_vulkan_enable") == 0) {
-                out->vulkan_enable_supported = true;
-                break;
-            }
-        }
+            &extensions))
+        return false;
+    for (const XrExtensionProperties& ext : extensions) {
+        if (std::strcmp(ext.extensionName, "XR_KHR_vulkan_enable") == 0)
+            return true;
     }
+    return false;
+}
+
+// XrGraphicsRequirementsVulkanKHR lives in openxr_platform.h
+// behind XR_USE_GRAPHICS_API_VULKAN, which needs the Vulkan
+// headers this shell does not carry yet (Filament seam, M2).
+// The struct is two XrVersions behind the standard type/next
+// header; spelling it here keeps the requirements call usable
+// without inventing a Vulkan dependency. Layout verified
+// against the pinned 1.1.65 headers (M19.4).
+struct GraphicsRequirementsVulkan {
+    XrStructureType type;
+    void* next;
+    XrVersion min_api_version_supported;
+    XrVersion max_api_version_supported;
+};
+using PfnGetVulkanGraphicsRequirements =
+    XrResult(XRAPI_PTR*)(XrInstance, XrSystemId,
+                         GraphicsRequirementsVulkan*);
+
+// The call the spec requires before a Vulkan session: which
+// Vulkan API versions this runtime accepts. Best-effort like
+// every capability step — failure names itself, fields stay
+// unreported, the probe stays present.
+void probe_vulkan_requirements(XrInstance instance,
+                               XrSystemId system_id,
+                               ProbeResult* out) {
+    PfnGetVulkanGraphicsRequirements fn = nullptr;
+    if (XR_FAILED(xrGetInstanceProcAddr(
+            instance, "xrGetVulkanGraphicsRequirementsKHR",
+            reinterpret_cast<PFN_xrVoidFunction*>(&fn))) ||
+        !fn) {
+        if (out->capability_reason.empty())
+            out->capability_reason =
+                "xrGetInstanceProcAddr(xrGetVulkanGraphicsRequirementsKHR) failed";
+        return;
+    }
+    GraphicsRequirementsVulkan req{
+        XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN_KHR, nullptr, 0, 0};
+    if (XR_FAILED(fn(instance, system_id, &req))) {
+        if (out->capability_reason.empty())
+            out->capability_reason =
+                "xrGetVulkanGraphicsRequirementsKHR failed";
+        return;
+    }
+    out->vulkan_requirements_reported = true;
+    out->vulkan_min_api_version = req.min_api_version_supported;
+    out->vulkan_max_api_version = req.max_api_version_supported;
+}
+
+// Fills the M19.3/M19.4 capability fields of a present probe.
+// Every step is best-effort: a failed enumeration records why
+// in capability_reason and leaves that field empty; the probe
+// stays kPresent because the headset itself was found.
+void probe_capabilities(XrInstance instance, XrSystemId system_id,
+                        bool vulkan_enabled, ProbeResult* out) {
+    if (vulkan_enabled)
+        probe_vulkan_requirements(instance, system_id, out);
 
     std::vector<XrViewConfigurationType> configs;
     if (!enumerate<XrViewConfigurationType>(
@@ -212,7 +296,28 @@ ProbeResult probe_openxr_runtime() {
                  XR_MAX_APPLICATION_NAME_SIZE - 1);
     std::strncpy(create_info.applicationInfo.engineName, "linkpoint-base",
                  XR_MAX_ENGINE_NAME_SIZE - 1);
+    // M19.4: enable XR_KHR_vulkan_enable when offered so the
+    // graphics-requirements call is legal. If enabling fails
+    // despite the offer, retry without it — the probe must still
+    // answer present/absent honestly, with the failure named.
+    const bool vulkan_offered = vulkan_extension_offered();
+    const char* extensions[] = {"XR_KHR_vulkan_enable"};
+    bool vulkan_enabled = false;
+    bool vulkan_enable_failed = false;
+    if (vulkan_offered) {
+        create_info.enabledExtensionCount = 1;
+        create_info.enabledExtensionNames = extensions;
+        vulkan_enabled = true;
+    }
     XrResult rc = xrCreateInstance(&create_info, &instance);
+    if (XR_FAILED(rc) && vulkan_enabled &&
+        rc == XR_ERROR_EXTENSION_NOT_PRESENT) {
+        create_info.enabledExtensionCount = 0;
+        create_info.enabledExtensionNames = nullptr;
+        vulkan_enabled = false;
+        vulkan_enable_failed = true;
+        rc = xrCreateInstance(&create_info, &instance);
+    }
     if (XR_FAILED(rc)) {
         out.kind = (rc == XR_ERROR_RUNTIME_UNAVAILABLE ||
                     rc == XR_ERROR_RUNTIME_FAILURE)
@@ -239,7 +344,11 @@ ProbeResult probe_openxr_runtime() {
         out.kind = ProbeKind::kPresent;
         out.has_xr_result = true;
         out.xr_result = static_cast<int32_t>(XR_SUCCESS);
-        probe_capabilities(instance, system_id, &out);
+        out.vulkan_enable_supported = vulkan_offered;
+        if (vulkan_enable_failed)
+            out.capability_reason =
+                "XR_KHR_vulkan_enable offered but enabling it failed";
+        probe_capabilities(instance, system_id, vulkan_enabled, &out);
     } else {
         out.kind = ProbeKind::kAbsent;
         out.reason = "No head-mounted display system found";
