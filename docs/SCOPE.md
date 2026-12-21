@@ -698,6 +698,26 @@ for it. Full queue in docs/M19-CI.md.
   cross-check), the Filament seam, and the `lp_*` surfaces.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand
   — see docs/M19-CI.md.
+- [x] M19.11 OpenXR Vulkan session probe (Dec 21, 2026):
+  the `xrCreateSession` leg consuming every prior input alive
+  together — XrInstance with `XR_KHR_vulkan_enable` + HMD
+  system, the spec-required
+  `xrGetVulkanGraphicsRequirementsKHR` on that instance, then
+  the M19.10 device probe driven with an observer:
+  `xrGetVulkanGraphicsDeviceKHR` cross-checks the runtime's
+  graphics device against the selected physical device before
+  `vkCreateDevice` (mismatch/unreported/not-enumerated blocks
+  by name, both devices named; no reselection guessed), and
+  with the VkDevice alive the session is created from an
+  `XrGraphicsBindingVulkanKHR` mirror (48 B, type 1000025000)
+  chained into `XrSessionCreateInfo` (32 B), then destroyed —
+  teardown session, device, VkInstance, XrInstance. Pure
+  inputs builder/cross-check/summary harness-pinned; startup
+  reports the outcome beside the logical-device line (today
+  not attempted: no runtime). Still no swapchain or frame
+  loop; next is swapchain enumeration/creation, the Filament
+  seam, and the `lp_*` surfaces. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

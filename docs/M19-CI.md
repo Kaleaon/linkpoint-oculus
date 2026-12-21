@@ -342,6 +342,39 @@ executable — compiled under MSVC on that first run.
   result is faked. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.11 — OpenXR Vulkan session probe (Dec 21, 2026)
+
+New `xr_vulkan_session_probe` module plus an observer hook
+into the M19.10 device probe (`VulkanDeviceObserver`:
+before-create may abort by name, after-create runs with the
+VkDevice alive; empty observer = M19.10 behaviour unchanged).
+Pure half: `XrGraphicsBindingVulkanKHR` mirror (48 B, type
+1000025000) and `XrSessionCreateInfo` mirror (32 B, type 8),
+both verified against the pinned 1.1.65 headers; the
+graphics-device cross-check (match clears; mismatch names
+both devices; unreported and not-among-enumerated block); the
+session inputs builder (plan blockers carry over except the
+queue-families one enumeration answers, queue index past the
+family count blocks, missing handles/unobtained queue named).
+Live half (SDK builds only; stub returns named
+not-attempted): gate-check first so no XrInstance is created
+for a probe that cannot host a session, then XrInstance with
+`XR_KHR_vulkan_enable`, HMD system,
+`xrGetVulkanGraphicsRequirementsKHR` on that instance, the
+device probe with the cross-check
+(`xrGetVulkanGraphicsDeviceKHR`) before `vkCreateDevice` and
+`xrCreateSession` + `xrDestroySession` while the VkDevice is
+alive; teardown session, device, VkInstance, XrInstance.
+Startup reports the outcome beside the logical-device line;
+with no runtime it honestly reports not attempted. Still no
+swapchain or frame loop — next is swapchain
+enumeration/creation, the Filament seam, and the `lp_*`
+surfaces. 19 new harness checks; stub 9666 checks / 0
+failures, SDK 9664 / 0. On the dev VM the SDK build's
+fabricated-ready-probe attempt honestly answers
+`xrCreateInstance` failed (no runtime) — no session is faked.
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -237,6 +237,7 @@
 #include "linkpoint_oculus/vulkan_loader_probe.h"
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
+#include "linkpoint_oculus/xr_vulkan_session_probe.h"
 #include "linkpoint_oculus/xr_recenter.h"
 #include "linkpoint_oculus/xr_frame_timing.h"
 #include "linkpoint_oculus/xr_idle.h"
@@ -2278,6 +2279,188 @@ int main(int argc, char** argv) {
                               (!live.instance_created ||
                                live.instance_destroyed),
               "vklogicaldevice: live create/destroy probe is consistent");
+    }
+
+    // --- M19.11 OpenXR Vulkan session probe -------------------------
+    {
+        const GraphicsBindingVulkanMirror binding;
+        const SessionCreateInfoMirror session_info;
+        check(binding.type == 1000025000 && session_info.type == 8 &&
+                  kXrTypeGraphicsBindingVulkanKhr == 1000025000 &&
+                  kXrTypeSessionCreateInfo == 8,
+              "xrsession: binding/session sTypes are pinned values");
+        check(sizeof(void*) != 8 ||
+                  (sizeof(GraphicsBindingVulkanMirror) == 48 &&
+                   sizeof(SessionCreateInfoMirror) == 32),
+              "xrsession: binding/session mirrors are 48/32 bytes");
+        check(binding.next == nullptr && binding.instance == nullptr &&
+                  binding.physical_device == nullptr &&
+                  binding.device == nullptr &&
+                  session_info.next == nullptr &&
+                  session_info.create_flags == 0 &&
+                  session_info.system_id == 0,
+              "xrsession: mirrors default to no handles, no flags");
+
+        ProbeResult ready;
+        ready.kind = ProbeKind::kPresent;
+        ready.view_configuration_types = {kViewConfigPrimaryStereo};
+        ready.selected_view_configuration = kViewConfigPrimaryStereo;
+        ProbeViewInfo eye;
+        eye.recommended_width = 2064;
+        eye.recommended_height = 2208;
+        eye.max_width = 4096;
+        eye.max_height = 4096;
+        ready.views = {eye, eye};
+        ready.blend_modes = {kBlendModeOpaque};
+        ready.selected_blend_mode = kBlendModeOpaque;
+        ready.vulkan_enable_supported = true;
+        ready.vulkan_requirements_reported = true;
+        ready.vulkan_min_api_version = pack_xr_version(1, 0, 0);
+        ready.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        ready.vulkan_instance_extensions_reported = true;
+        ready.vulkan_device_extensions_reported = true;
+        const VulkanSessionPlan plan =
+            build_vulkan_session_plan(ready, {}, {}, {});
+        check(plan.blockers.size() == 1,
+              "xrsession: ready plan blocks only on queue families");
+
+        PhysicalDeviceInfo discrete;
+        discrete.name = "Discrete";
+        discrete.device_type = kPhysicalDeviceTypeDiscreteGpu;
+        discrete.api_major = 1;
+        discrete.api_minor = 3;
+        discrete.queue_families = {{kQueueComputeBit, 1},
+                                   {kQueueGraphicsBit, 2}};
+        discrete.extensions_reported = true;
+        PhysicalDeviceInfo integrated = discrete;
+        integrated.name = "Integrated";
+        integrated.device_type = kPhysicalDeviceTypeIntegratedGpu;
+        const std::vector<PhysicalDeviceInfo> devices = {integrated,
+                                                         discrete};
+
+        // Cross-check: match, mismatch, unreported, not enumerated.
+        check(evaluate_graphics_device_crosscheck(devices, 1, 1, true)
+                  .empty(),
+              "xrsession: runtime naming selected device clears");
+        const std::vector<std::string> mismatch =
+            evaluate_graphics_device_crosscheck(devices, 1, 0, true);
+        check(mismatch.size() == 1 &&
+                  mismatch[0] ==
+                      "runtime graphics device Integrated does not "
+                      "match selected device Discrete",
+              "xrsession: mismatch names both devices");
+        check(evaluate_graphics_device_crosscheck(devices, 1, 1, false)
+                      .size() == 1,
+              "xrsession: unreported runtime device blocks");
+        const std::vector<std::string> not_enumerated =
+            evaluate_graphics_device_crosscheck(devices, 1, -1, true);
+        check(not_enumerated.size() == 1 &&
+                  not_enumerated[0].find("not among the 2") !=
+                      std::string::npos,
+              "xrsession: runtime device outside enumeration blocks");
+
+        // Inputs builder: happy path tolerates the queue blocker.
+        const XrVulkanSessionInputs happy =
+            build_xr_vulkan_session_inputs(ready, plan, &discrete, 1,
+                                           0, true, true, true,
+                                           true, {});
+        check(happy.ready() && happy.graphics_queue_family == 1 &&
+                  happy.queue_index == 0,
+              "xrsession: ready inputs from gate+plan+handles");
+        const XrVulkanSessionInputs bad_queue =
+            build_xr_vulkan_session_inputs(ready, plan, &discrete, 1,
+                                           2, true, true, true,
+                                           true, {});
+        check(bad_queue.blockers.size() == 1 &&
+                  bad_queue.blockers[0].find("queue index 2") == 0,
+              "xrsession: queue index past family count blocks");
+        const XrVulkanSessionInputs compute_family =
+            build_xr_vulkan_session_inputs(ready, plan, &discrete, 0,
+                                           0, true, true, true,
+                                           true, {});
+        check(compute_family.blockers.size() == 1 &&
+                  compute_family.blockers[0].find(
+                      "lacks VK_QUEUE_GRAPHICS_BIT") !=
+                      std::string::npos,
+              "xrsession: non-graphics family blocks by name");
+        const XrVulkanSessionInputs no_handles =
+            build_xr_vulkan_session_inputs(ready, plan, nullptr,
+                                           kNoQueueFamily, 0, false,
+                                           false, false, false,
+                                           mismatch);
+        check(no_handles.blockers.size() == 6,
+              "xrsession: every missing leg surfaces together");
+        ProbeResult absent;
+        const VulkanSessionPlan absent_plan =
+            build_vulkan_session_plan(absent, {}, {}, {});
+        const XrVulkanSessionInputs gated =
+            build_xr_vulkan_session_inputs(absent, absent_plan,
+                                           &discrete, 1, 0, true,
+                                           true, true, true, {});
+        check(!gated.ready() && !gated.blockers.empty(),
+              "xrsession: absent probe gate blockers carry over");
+
+        // Summary shapes.
+        XrVulkanSessionProbe made;
+        made.attempted = made.session_created =
+            made.session_destroyed = true;
+        made.graphics_device_reported = true;
+        made.graphics_device_matches = true;
+        made.selected_device_name = "Discrete";
+        made.graphics_queue_family = 1;
+        check(xr_vulkan_session_summary(made) ==
+                  "OpenXR Vulkan session created and destroyed "
+                  "(probe): Discrete (graphics queue family 1, "
+                  "queue 0, runtime graphics device matches)",
+              "xrsession: created summary line is exact");
+        XrVulkanSessionProbe failed;
+        failed.attempted = true;
+        failed.xr_result_reported = true;
+        failed.xr_result = -6;
+        check(xr_vulkan_session_summary(failed) ==
+                  "OpenXR Vulkan session creation failed: "
+                  "xrCreateSession result -6",
+              "xrsession: failure summary carries the XrResult");
+        XrVulkanSessionProbe not_attempted;
+        not_attempted.blockers = {"first blocker", "second blocker"};
+        check(xr_vulkan_session_summary(not_attempted) ==
+                  "OpenXR Vulkan session not attempted: first "
+                  "blocker (+1 more)",
+              "xrsession: not-attempted summary counts extras");
+
+        // Live honesty: absent probe never attempts; a fabricated
+        // ready probe with a bogus Vulkan loader is named, never
+        // a faked session (stub build: no-SDK reason; SDK build:
+        // no runtime on this machine / bogus loader).
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        loader.version_reported = true;
+        loader.api_major = 1;
+        loader.api_minor = 3;
+        loader.instance_extensions_reported = true;
+        const XrVulkanSessionProbe absent_live =
+            probe_create_xr_vulkan_session(absent, loader);
+        check(!absent_live.attempted &&
+                  !absent_live.session_created &&
+                  !absent_live.blockers.empty() &&
+                  xr_vulkan_session_summary(absent_live).find(
+                      "OpenXR Vulkan session not attempted:") == 0,
+              "xrsession: absent probe never reaches xrCreateSession");
+        const XrVulkanSessionProbe bogus =
+            probe_create_xr_vulkan_session(
+                ready, loader, "/nonexistent/libvulkan.so.1");
+        std::printf("xrsession live: %s\n",
+                    xr_vulkan_session_summary(bogus).c_str());
+        check(!bogus.session_created &&
+                  (bogus.attempted
+                       ? (bogus.xr_result_reported &&
+                          bogus.xr_result != 0)
+                       : (!bogus.blockers.empty() ||
+                          !bogus.reason.empty())),
+              "xrsession: ready probe without runtime/loader is honest");
+        check(!bogus.session_created || bogus.session_destroyed,
+              "xrsession: a created session is always destroyed");
     }
     // --- Base bridge honesty + login request shape -------------------
     {

@@ -46,6 +46,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -299,6 +300,9 @@ struct VulkanDeviceCreateProbe {
     std::string loader_name;
     // Blockers that kept creation from being attempted.
     std::vector<std::string> blockers;
+    // An observer (below) aborted creation before
+    // vkCreateDevice; reason carries its named verdict.
+    bool creation_aborted = false;
     // Why the loader/entry points/instance/selection/queue
     // were unusable, or empty.
     std::string reason;
@@ -321,6 +325,44 @@ struct VulkanDeviceCreateProbe {
 VulkanDeviceCreateProbe probe_create_vulkan_device(
     const VulkanSessionPlan& plan, const VulkanLoaderProbe& loader,
     const std::string& path = "");
+
+// Live handles handed to an observer while they exist
+// (M19.11: the xrCreateSession leg needs VkInstance +
+// VkPhysicalDevice + VkDevice alive together, and the
+// runtime graphics-device cross-check needs the VkInstance
+// before the VkDevice is created). Handles are opaque void*
+// — pass them to the runtime/Vulkan, never dereference.
+// `device` is set only in the after-create call.
+struct VulkanDeviceLiveHandles {
+    void* vk_instance = nullptr;
+    void* physical_device = nullptr;
+    void* device = nullptr;
+    const std::vector<PhysicalDeviceInfo>* devices = nullptr;
+    const std::vector<void*>* physical_device_handles = nullptr;
+    int32_t selected_index = -1;
+    int32_t graphics_queue_family = kNoQueueFamily;
+    uint32_t queue_index = 0;
+    bool queue_obtained = false;
+};
+
+// Observer hooks into probe_create_vulkan_device_observed.
+// before_device_create runs after selection + ready create
+// inputs, before vkCreateDevice: return empty to proceed, or
+// a named reason to abort creation (recorded, not attempted).
+// after_device_create runs with the VkDevice alive and queue
+// 0 obtained-or-named, before destruction.
+struct VulkanDeviceObserver {
+    std::function<std::string(const VulkanDeviceLiveHandles&)>
+        before_device_create;
+    std::function<void(const VulkanDeviceLiveHandles&)>
+        after_device_create;
+};
+
+// probe_create_vulkan_device with observer hooks (above).
+// With an empty observer this is exactly the M19.10 probe.
+VulkanDeviceCreateProbe probe_create_vulkan_device_observed(
+    const VulkanSessionPlan& plan, const VulkanLoaderProbe& loader,
+    const std::string& path, const VulkanDeviceObserver& observer);
 
 // One human line for the mirror status area / console, e.g.
 // "Vulkan logical device created and destroyed (probe):

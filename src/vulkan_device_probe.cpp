@@ -725,6 +725,13 @@ VulkanDeviceCreateInputs build_vulkan_device_create_inputs(
 VulkanDeviceCreateProbe probe_create_vulkan_device(
     const VulkanSessionPlan& plan, const VulkanLoaderProbe& loader,
     const std::string& path) {
+    return probe_create_vulkan_device_observed(plan, loader, path,
+                                               VulkanDeviceObserver{});
+}
+
+VulkanDeviceCreateProbe probe_create_vulkan_device_observed(
+    const VulkanSessionPlan& plan, const VulkanLoaderProbe& loader,
+    const std::string& path, const VulkanDeviceObserver& observer) {
     VulkanDeviceCreateProbe probe;
 #if defined(_WIN32)
     probe.loader_name = path.empty() ? "vulkan-1.dll" : path;
@@ -839,6 +846,28 @@ VulkanDeviceCreateProbe probe_create_vulkan_device(
         return probe;
     }
 
+    // M19.11 observer: cross-checks that need the VkInstance
+    // (xrGetVulkanGraphicsDeviceKHR) run here, before any
+    // VkDevice exists on a possibly wrong physical device.
+    if (observer.before_device_create) {
+        VulkanDeviceLiveHandles handles;
+        handles.vk_instance = instance_guard.instance;
+        handles.physical_device = physical_device;
+        handles.devices = &enumerated.devices;
+        handles.physical_device_handles = &enumerated.handles;
+        handles.selected_index = selection.selected_index;
+        handles.graphics_queue_family =
+            selection.graphics_queue_family;
+        const std::string abort_reason =
+            observer.before_device_create(handles);
+        if (!abort_reason.empty()) {
+            probe.creation_aborted = true;
+            probe.reason = abort_reason;
+            destroy_instance();
+            return probe;
+        }
+    }
+
     const float queue_priority = create_inputs.queue_priority;
     VkDeviceQueueCreateInfoMirror queue_info;
     queue_info.queue_family_index =
@@ -899,6 +928,23 @@ VulkanDeviceCreateProbe probe_create_vulkan_device(
             std::to_string(create_inputs.graphics_queue_family) +
             " queue 0";
 
+    // M19.11 observer: the session leg creates+destroys its
+    // XrSession here, while instance/physical/device are all
+    // alive; teardown order stays session, device, instance.
+    if (observer.after_device_create) {
+        VulkanDeviceLiveHandles handles;
+        handles.vk_instance = instance_guard.instance;
+        handles.physical_device = physical_device;
+        handles.device = device_guard.device;
+        handles.devices = &enumerated.devices;
+        handles.physical_device_handles = &enumerated.handles;
+        handles.selected_index = selection.selected_index;
+        handles.graphics_queue_family =
+            selection.graphics_queue_family;
+        handles.queue_obtained = probe.queue_obtained;
+        observer.after_device_create(handles);
+    }
+
     // Probe leg: destroy device, then instance, explicitly so
     // both destroyed flags are observed. Guards then see nulls.
     entry.destroy_device(device_guard.device, nullptr);
@@ -947,6 +993,11 @@ std::string vulkan_device_create_summary(
                    " more)";
         return out;
     }
+    if (probe.creation_aborted)
+        return "Vulkan logical device not attempted: " +
+               (probe.reason.empty()
+                    ? std::string("observer aborted creation")
+                    : probe.reason);
     if (probe.devices_enumerated &&
         probe.enumerated_device_count > 0)
         return "Vulkan logical device: none of " +
