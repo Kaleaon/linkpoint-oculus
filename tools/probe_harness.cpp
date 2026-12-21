@@ -251,6 +251,7 @@
 #include "linkpoint_oculus/xr_projection_layer_probe.h"
 #include "linkpoint_oculus/xr_swapchain_clear_probe.h"
 #include "linkpoint_oculus/xr_swapchain_probe.h"
+#include "linkpoint_oculus/xr_touch_actions_probe.h"
 #include "linkpoint_oculus/xr_vulkan_session_probe.h"
 #include "linkpoint_oculus/xr_recenter.h"
 #include "linkpoint_oculus/xr_frame_timing.h"
@@ -3804,6 +3805,219 @@ int main(int argc, char** argv) {
                           kFrameProbeEventPollSleepMs ==
                       30000,
               "vrrun: READY poll 50 probe, 3000 sustained");
+    }
+    // --- M19.29: Touch action set plan + conversion -----------------
+    {
+        const TouchActionPlan plan = build_touch_action_plan();
+        check(plan.ready() && plan.actions.size() == 9 &&
+                  plan.binding_count() == 14 &&
+                  plan.interaction_profile ==
+                      "/interaction_profiles/oculus/"
+                      "touch_controller" &&
+                  validate_touch_action_plan(plan).empty(),
+              "touch: plan ready, 9 actions, 14 bindings");
+        const auto find_action = [&](const char* name) {
+            for (const TouchActionDef& a : plan.actions)
+                if (a.name == name) return a;
+            return TouchActionDef{};
+        };
+        check(find_action("button_a").hand_mask ==
+                      kHandMaskRight &&
+                  find_action("button_a").bindings ==
+                      std::vector<std::string>{
+                          "/user/hand/right/input/a/click"} &&
+                  find_action("button_x").hand_mask ==
+                      kHandMaskLeft &&
+                  find_action("button_x").bindings ==
+                      std::vector<std::string>{
+                          "/user/hand/left/input/x/click"} &&
+                  find_action("aim_pose").action_type ==
+                      kActionTypePoseInput &&
+                  find_action("thumbstick").bindings.size() ==
+                      2,
+              "touch: A/B right-only, X/Y left-only");
+        // Hand-built plans are re-validated: a crossed A
+        // binding, a duplicate binding, and a float bound
+        // to a click component each refuse by name. (The
+        // Touch profile has no trigger/click at all.)
+        TouchActionPlan crossed = plan;
+        crossed.actions[5].hand_mask = kHandMaskLeft;
+        crossed.actions[5].bindings = {
+            "/user/hand/left/input/a/click"};
+        check(!validate_touch_action_plan(crossed).empty(),
+              "touch: A on the left hand refused");
+        TouchActionPlan dup = plan;
+        dup.actions[3].bindings[0] =
+            dup.actions[2].bindings[0];
+        check(!validate_touch_action_plan(dup).empty(),
+              "touch: duplicate binding refused");
+        TouchActionPlan shape = plan;
+        shape.actions[2].bindings[0] =
+            "/user/hand/left/input/trigger/click";
+        check(!validate_touch_action_plan(shape).empty(),
+              "touch: float on a click component refused");
+        std::vector<std::string> blockers;
+        check(choose_touch_reference_space(
+                  {kReferenceSpaceStage, kReferenceSpaceView,
+                   kReferenceSpaceLocal},
+                  true, &blockers) ==
+                      kReferenceSpaceLocal &&
+                  choose_touch_reference_space(
+                      {kReferenceSpaceStage,
+                       kReferenceSpaceView},
+                      true, &blockers) ==
+                      kReferenceSpaceView &&
+                  choose_touch_reference_space(
+                      {kReferenceSpaceStage}, true,
+                      &blockers) == kNoReferenceSpace &&
+                  !blockers.empty() &&
+                  choose_touch_reference_space({}, false,
+                                               &blockers) ==
+                      kNoReferenceSpace,
+              "touch: LOCAL preferred, VIEW fallback, else "
+              "blocked");
+        // Identity aim pose: position converts OpenXR
+        // (x right, y up, z back) -> SL (x fwd, y left,
+        // z up), orientation stays identity.
+        TouchRawHand raw;
+        raw.pose_active = true;
+        raw.location_flags = kViewStatePositionValidBit |
+                             kViewStateOrientationValidBit |
+                             kViewStatePositionTrackedBit |
+                             kViewStateOrientationTrackedBit;
+        raw.position[0] = 0.2f;
+        raw.position[1] = 1.4f;
+        raw.position[2] = -0.3f;
+        ControllerState state;
+        std::vector<std::string> problems;
+        check(convert_touch_hand(kRightHand, raw, &state,
+                                 &problems) &&
+                  problems.empty() &&
+                  std::fabs(state.pose.position[0] - 0.3) <
+                      1e-6 &&
+                  std::fabs(state.pose.position[1] + 0.2) <
+                      1e-6 &&
+                  std::fabs(state.pose.position[2] - 1.4) <
+                      1e-6 &&
+                  std::fabs(state.pose.orientation[3] - 1.0) <
+                      1e-6 &&
+                  state.pose.position_tracked,
+              "touch: identity aim pose converts to SL");
+        // OpenXR yaw-left 90 degrees about +Y becomes SL
+        // yaw-left about +Z; the aim ray points +Y (left).
+        const float s45 = 0.70710678f;
+        raw.orientation[1] = s45;
+        raw.orientation[3] = s45;
+        double origin[3], direction[3];
+        check(convert_touch_hand(kRightHand, raw, &state,
+                                 &problems) &&
+                  std::fabs(state.pose.orientation[2] - s45) <
+                      1e-5 &&
+                  std::fabs(state.pose.orientation[3] - s45) <
+                      1e-5 &&
+                  aim_ray(state.pose, origin, direction) &&
+                  std::fabs(direction[0]) < 1e-5 &&
+                  std::fabs(direction[1] - 1.0) < 1e-5,
+              "touch: yaw-left converts, aim ray points left");
+        // Buttons assemble per hand; the trigger click is
+        // derived from the analog value at the threshold.
+        TouchRawHand right;
+        right.trigger_active = true;
+        right.trigger = 0.8f;
+        right.squeeze_active = true;
+        right.squeeze = 0.4f;
+        right.thumbstick_click_active = true;
+        right.thumbstick_click = true;
+        right.primary_active = true;
+        right.primary_click = true;
+        right.secondary_active = true;
+        right.secondary_click = true;
+        check(convert_touch_hand(kRightHand, right, &state,
+                                 &problems) &&
+                  state.buttons_down ==
+                      (kButtonA | kButtonB |
+                       kButtonThumbstick | kButtonTrigger) &&
+                  std::fabs(state.squeeze - 0.4) < 1e-6,
+              "touch: right buttons + derived trigger click");
+        right.trigger = 0.5f;
+        check(convert_touch_hand(kLeftHand, right, &state,
+                                 &problems) &&
+                  state.buttons_down ==
+                      (kButtonX | kButtonY |
+                       kButtonThumbstick),
+              "touch: left X/Y, half trigger is no click");
+        // Nothing active converts to an honest zero state.
+        check(convert_touch_hand(kLeftHand, TouchRawHand{},
+                                 &state, &problems) &&
+                  state.buttons_down == 0 &&
+                  !state.pose.position_valid &&
+                  valid_controller_state(kLeftHand, state),
+              "touch: inactive hand converts to zeros");
+        // Refusals name themselves and leave *out alone.
+        ControllerState untouched;
+        untouched.trigger = 0.25;
+        TouchRawHand bad;
+        bad.trigger_active = true;
+        bad.trigger = 1.5f;
+        check(!convert_touch_hand(kRightHand, bad,
+                                  &untouched, &problems) &&
+                  !problems.empty() &&
+                  untouched.trigger == 0.25,
+              "touch: out-of-range trigger refused");
+        bad = TouchRawHand{};
+        bad.pose_active = true;
+        bad.location_flags = kViewStateOrientationValidBit;
+        bad.orientation[3] = 2.0f;
+        check(!convert_touch_hand(kRightHand, bad,
+                                  &untouched, &problems),
+              "touch: non-normalized orientation refused");
+        bad.orientation[3] = 1.0f;
+        bad.location_flags = kViewStatePositionTrackedBit;
+        check(!convert_touch_hand(kRightHand, bad,
+                                  &untouched, &problems),
+              "touch: tracked without valid refused");
+        // Summary honesty in all three shapes.
+        XrTouchActionsProbe summary_probe;
+        summary_probe.blockers = {"no runtime"};
+        check(xr_touch_actions_summary(summary_probe) ==
+                  "OpenXR Touch actions not attempted: "
+                  "no runtime",
+              "touch: not-attempted summary names blocker");
+        summary_probe = XrTouchActionsProbe{};
+        summary_probe.attempted = true;
+        summary_probe.reason = "xrCreateAction failed";
+        summary_probe.xr_result_reported = true;
+        summary_probe.xr_result = -6;
+        check(xr_touch_actions_summary(summary_probe) ==
+                  "OpenXR Touch actions failed: "
+                  "xrCreateAction failed (result -6)",
+              "touch: failed summary names call + result");
+        summary_probe = XrTouchActionsProbe{};
+        summary_probe.attempted = true;
+        summary_probe.attached = true;
+        summary_probe.torn_down = true;
+        summary_probe.actions_created = 9;
+        summary_probe.bindings_suggested = 14;
+        summary_probe.frames_synced = 30;
+        summary_probe.frames_converted = 30;
+        summary_probe.input_frames_finished = 30;
+        check(xr_touch_actions_summary(summary_probe)
+                      .find("attached, 9 actions, 14 bindings") !=
+                  std::string::npos,
+              "touch: success summary counts actions/bindings");
+        // No runtime: the live leg is named not-attempted,
+        // never faked controller state.
+        ProbeResult absent_probe;
+        absent_probe.reason = "no OpenXR runtime";
+        VulkanLoaderProbe absent_loader;
+        const XrTouchActionsProbe absent_touch =
+            probe_xr_touch_actions(absent_probe, absent_loader);
+        check(!absent_touch.attempted &&
+                  !absent_touch.attached &&
+                  absent_touch.frames_synced == 0 &&
+                  (!absent_touch.blockers.empty() ||
+                   !absent_touch.reason.empty()),
+              "touch: absent probe never creates actions");
     }
     // --- M19.20: Filament seam plan ---------------------------------
     {

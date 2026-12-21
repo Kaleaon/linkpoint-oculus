@@ -37,6 +37,7 @@
 #include "linkpoint_oculus/xr_layer_submit_probe.h"
 #include "linkpoint_oculus/xr_swapchain_clear_probe.h"
 #include "linkpoint_oculus/xr_swapchain_probe.h"
+#include "linkpoint_oculus/xr_touch_actions_probe.h"
 #include "linkpoint_oculus/xr_vulkan_session_probe.h"
 #include "linkpoint_oculus/xr_session.h"
 
@@ -237,6 +238,22 @@ std::string filament_frame_text(
                                        frames));
 }
 
+// M19.29: Touch action set + bindings attached inside
+// its own bounded frame leg, synced and read per frame
+// into the xr_input seam. Gate blockers still block by
+// name, so today this prints why no actions were created.
+// Probe runs only: a sustained --vr run keeps skipping it
+// (named in the skipped-legs line) until the input leg is
+// joined into the sustained Filament frame leg itself —
+// attaching a second session's action set there is the
+// next leg, not a startup side effect.
+std::string touch_actions_text(
+    const lpoculus::ProbeResult& probe,
+    const lpoculus::VulkanLoaderProbe& loader) {
+    return lpoculus::xr_touch_actions_summary(
+        lpoculus::probe_xr_touch_actions(probe, loader));
+}
+
 // Startup lines in order (M19.28). Probe run: every leg,
 // exactly as before. Sustained run: probe + base + loader,
 // then the mode and skipped-legs lines, then only the
@@ -264,8 +281,8 @@ std::vector<std::string> startup_lines(
         lines.push_back(
             "startup probe legs skipped for sustained VR "
             "run (instance/device/session/swapchain/frame/"
-            "locate/projection/clear/submit/seam) — running "
-            "only the Filament frame leg");
+            "locate/projection/clear/submit/seam/touch) — "
+            "running only the Filament frame leg");
         lines.push_back(
             filament_frame_text(probe, loader,
                                 options.frames));
@@ -283,6 +300,7 @@ std::vector<std::string> startup_lines(
     lines.push_back(layer_submit_summary(probe, loader));
     lines.push_back(filament_seam_text(probe, loader));
     lines.push_back(filament_frame_text(probe, loader));
+    lines.push_back(touch_actions_text(probe, loader));
     return lines;
 }
 

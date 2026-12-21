@@ -893,6 +893,65 @@ failures, SDK 9900 / 0). UNVERIFIED-ON-HEADSET
 stands: no sustained run has happened on a Rift yet —
 that first `--vr` run is the point of the option.
 
+## M19.29 — Touch controller action set (Dec 21, 2026)
+
+The M3 pure input seam (`xr_input.h`) finally meets the
+real OpenXR action APIs, in the established probe shape:
+
+- Pure plan (`xr_touch_actions_probe`): one action set
+  `linkpoint_touch`, nine actions covering
+  `ControllerState` — aim pose, thumbstick vector2,
+  trigger + squeeze floats, thumbstick click, A/B
+  (right hand only), X/Y (left hand only) — with 14
+  suggested bindings for
+  `/interaction_profiles/oculus/touch_controller`.
+  Binding paths were verified against the Oculus Touch
+  profile table (Unity OpenXR plugin docs): `aim/pose`,
+  `thumbstick`, `thumbstick/click`, `trigger/value`,
+  `squeeze/value`, `a/click`, `b/click`, `x/click`,
+  `y/click`. The profile has no `trigger/click`, so
+  `kButtonTrigger` is derived in the pure conversion
+  from the analog trigger at a named 0.75 threshold —
+  not invented as a binding. Hand-built plans are
+  re-validated before any xr* call: crossed A/B/X/Y
+  hands, duplicate bindings, wrong component shapes
+  (e.g. a float on a `/click`), and name-limit
+  violations refuse by name. Enum values and mirror
+  struct sizes verified against the pinned SDK 1.1.65
+  headers (two size asserts initially wrong, caught by
+  the local build and corrected against `sizeof` of the
+  real structs).
+- Live leg rides the M19.13 frame cycle for 30 frames:
+  session hooks create the action set, actions, suggest
+  bindings and `xrAttachSessionActionSets` before the
+  READY wait (attach precedes `xrBeginSession`), create
+  per-hand aim action spaces and a LOCAL/VIEW reference
+  space (M19.14 policy); the frame observer
+  `xrSyncActions` (XR_SESSION_NOT_FOCUSED counted, not
+  an error), reads every action per hand, locates the
+  aim space at the predicted display time, converts to
+  SL z-up `ControllerState` (position (-z,-x,y),
+  orientation basis-conjugated — identity and yaw-left
+  pinned in the harness), and feeds an `InputSession`.
+  Teardown destroys reference space, aim spaces,
+  actions in reverse order, then the action set, on
+  every path; partial setup failure rolls back by name
+  and the frame leg continues empty. Zero layers
+  submitted — this leg proves input, not rendering.
+- Startup: probe runs print the Touch line after the
+  Filament frame line. Sustained `--vr` runs keep
+  skipping it (now named in the skipped-legs line):
+  joining Touch sync/reads into the sustained Filament
+  leg's own session is the next leg, not a second
+  session's side effect. M19.28 behaviour otherwise
+  unchanged.
+
+18 new harness checks (stub 9920 / 0, SDK 9918 / 0).
+No runtime on this VM or the CI runners, so action
+creation, binding acceptance, sync and reads remain
+unexercised. UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -138,6 +138,7 @@ add_library(lpoculus_core STATIC
     src/filament_scene.cpp
     src/filament_frame_plan.cpp
     src/filament_frame_probe.cpp
+    src/xr_touch_actions_probe.cpp
     src/xr_session.cpp
     src/xr_swapchain.cpp
     src/xr_scene.cpp

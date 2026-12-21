@@ -1155,6 +1155,52 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
 
+- [x] M19.28 Sustained VR run option (Dec 21, 2026):
+  `--vr` sustains the Filament frame leg 5400 frames
+  (~60 s at 90 Hz; `--vr-frames N`, cap 54000), skipping
+  the redundant startup probe legs (named skipped line)
+  with a 30 s bounded READY wait; no args keeps the
+  30-frame probe startup, bad args are named errors
+  falling back to probe. Pure parser in xr_frame_probe.
+  13 new harness checks; stub 9902/0, SDK 9900/0.
+  Sustained rendering not exercised — no runtime. Next
+  is the first hardware run / the `lp_*` surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
+
+- [x] M19.29 Touch controller action set (Dec 21,
+  2026): the M3 xr_input seam wired to real OpenXR
+  actions. Pure touch action plan — one action set
+  (`linkpoint_touch`), nine actions covering
+  ControllerState (aim pose, thumbstick vector2, trigger
+  + squeeze floats, thumbstick click, A/B right-only,
+  X/Y left-only), 14 suggested bindings for
+  /interaction_profiles/oculus/touch_controller
+  (profile table verified; it has no trigger/click, so
+  kButtonTrigger is derived from the analog value at a
+  named 0.75 threshold in conversion) — re-validated
+  before use (crossed hands, duplicate bindings, and
+  component-shape mismatches refuse by name). Live leg
+  rides the frame cycle: session hooks create/attach
+  before the READY wait, aim action spaces + LOCAL/VIEW
+  reference space alongside; the frame observer
+  xrSyncActions + per-hand reads + xrLocateSpace inside
+  each begun frame, converts OpenXR axes to SL z-up
+  (position (-z,-x,y), orientation basis-conjugated;
+  identity and yaw-left pinned), and feeds an
+  InputSession. Teardown destroys reference space, aim
+  spaces, actions (reverse) and the action set on every
+  path; partial setup rolls back by name. Startup probe
+  runs print the Touch line; sustained `--vr` keeps
+  skipping it (named in the skipped-legs line) until
+  input joins the sustained Filament leg itself. 18 new
+  harness checks; stub 9920/0, SDK 9918/0. No runtime
+  here, so creation/sync/reads not exercised. Next is
+  joining Touch sync/reads into the sustained `--vr`
+  Filament leg / first hardware run.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
