@@ -14,7 +14,7 @@
 //       uint64_t flags = 0) -> SwapChain*
 //   engine->destroy(const SwapChain*) -> bool
 //   Engine::destroy(Engine**) — clears the pointer
-//   backend::VulkanSharedContext { instance,
+//   backend::VulkanPlatform::VulkanSharedContext { instance,
 //       physicalDevice, logicalDevice,
 //       graphicsQueueFamilyIndex, graphicsQueueIndex,
 //       debugUtilsEnabled, debugMarkersSupported,

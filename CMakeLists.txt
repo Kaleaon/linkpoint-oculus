@@ -82,14 +82,18 @@ set(LINKPOINT_BASE_DIR "" CACHE PATH
 # LINKPOINT_OCULUS_REQUIRE_OPENXR: silently falling back to
 # not-linked would stop compiling the Engine leg unnoticed. Note
 # the 1.81 release tarballs do not ship bluevk/BlueVK.h, which
-# VulkanPlatform.h includes (M19.20 finding) — a real link needs a
-# Filament source build; that CI leg is next, not assumed here.
+# VulkanPlatform.h includes (M19.20 finding) — M19.23's CI leg
+# supplements the release prefix with libs/bluevk/include from
+# the same v1.81.0 source tag (bluevk + the vendored vulkan/
+# headers), so the prefix must carry that header too or
+# configure fails here instead of mid-compile.
 set(LINKPOINT_OCULUS_FILAMENT_DIR "" CACHE PATH
     "Filament install prefix (include/ + lib/) for the Engine leg")
 if(LINKPOINT_OCULUS_FILAMENT_DIR)
     foreach(_lpoculus_filament_header
             include/filament/Engine.h
-            include/backend/platforms/VulkanPlatform.h)
+            include/backend/platforms/VulkanPlatform.h
+            include/bluevk/BlueVK.h)
         if(NOT EXISTS
            "${LINKPOINT_OCULUS_FILAMENT_DIR}/${_lpoculus_filament_header}")
             message(FATAL_ERROR
@@ -208,6 +212,10 @@ if(UNIX)
     target_link_libraries(lpoculus_core PUBLIC dl)
 endif()
 if(LPOCULUS_HAVE_FILAMENT)
+    # Filament 1.81 headers use designated initializers
+    # (backend/DriverEnums.h), which MSVC only accepts from
+    # C++20; the not-linked build stays C++17.
+    target_compile_features(lpoculus_core PUBLIC cxx_std_20)
     target_compile_definitions(lpoculus_core PUBLIC
         LINKPOINT_OCULUS_HAVE_FILAMENT)
     target_include_directories(lpoculus_core PUBLIC
@@ -215,16 +223,23 @@ if(LPOCULUS_HAVE_FILAMENT)
     # Link the Filament static libraries the install provides;
     # the main library must be there or the prefix is not a
     # usable install — fail loudly rather than link half an
-    # Engine. (Exact library set is the source-build leg's to
-    # pin; names here are Filament's documented static libs.)
+    # Engine. Release prefixes nest the libraries by arch and
+    # sometimes by configuration (lib/x86_64, lib/x86_64/release);
+    # search those, in release-first order, and only those.
     foreach(_lpoculus_filament_lib
             filament backend bluevk bluegl filabridge filaflat
-            utils geometry smol-v vkshaders ibl)
+            utils geometry smol-v vkshaders shaders ibl perfetto
+            zstd)
         find_library(_lpoculus_filament_found
             NAMES ${_lpoculus_filament_lib}
-            PATHS ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib
+            PATHS ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib/x86_64/md
+                  ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib/x86_64/release
+                  ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib/x86_64/Release
+                  ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib/release
+                  ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib/Release
                   ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib/x86_64
                   ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib/arm64
+                  ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib
             NO_DEFAULT_PATH)
         if(_lpoculus_filament_found)
             target_link_libraries(lpoculus_core PUBLIC
@@ -237,6 +252,12 @@ if(LPOCULUS_HAVE_FILAMENT)
         endif()
         unset(_lpoculus_filament_found CACHE)
     endforeach()
+    if(WIN32)
+        # bluegl's WGL loader and Filament's Win32 platform code
+        # resolve against these system libraries.
+        target_link_libraries(lpoculus_core PUBLIC
+            opengl32 gdi32 user32)
+    endif()
 endif()
 
 # --- The viewer ------------------------------------------------------------
@@ -522,6 +543,12 @@ lpoculus_copy_runtime_dlls(linkpoint-oculus)
 # Windows-gated).
 add_executable(probe_harness
     tools/probe_harness.cpp)
+if(LPOCULUS_HAVE_FILAMENT)
+    # Isolated TU: filament_engine.h pulls windows.h macros
+    # that break probe_harness.cpp under MSVC (M19.23).
+    target_sources(probe_harness PRIVATE
+        tools/filament_link_check.cpp)
+endif()
 target_link_libraries(probe_harness PRIVATE lpoculus_core)
 lpoculus_copy_runtime_dlls(probe_harness)
 if(MSVC)

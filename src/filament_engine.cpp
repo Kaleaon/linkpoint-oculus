@@ -82,7 +82,8 @@ FilamentEngineDecision XrFilamentEngine::create(
         return begun;
     }
 
-    filament::backend::VulkanSharedContext shared;
+    filament::backend::VulkanPlatform::VulkanSharedContext
+        shared;
     shared.instance =
         static_cast<VkInstance>(plan.vk_instance);
     shared.physicalDevice = static_cast<VkPhysicalDevice>(

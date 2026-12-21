@@ -19,7 +19,7 @@
 //     XrFilamentPlatform and destroys it after the Engine;
 //     Filament never deletes it.
 //   * Builder::sharedContext(void*) — a
-//     backend::VulkanSharedContext { VkInstance instance,
+//     backend::VulkanPlatform::VulkanSharedContext { VkInstance instance,
 //     VkPhysicalDevice physicalDevice, VkDevice
 //     logicalDevice, uint32_t graphicsQueueFamilyIndex,
 //     uint32_t graphicsQueueIndex, bool

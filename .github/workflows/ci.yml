@@ -27,6 +27,20 @@
 # uploaded Windows executable opens the mirror window and says
 # no runtime / not linked rather than faking either; on a PC
 # with a Rift runtime the same build probes it for real.
+#
+# M19.23: the filament-windows job additionally links Filament.
+# The pinned 1.81.0 Windows release tarball (sha256-verified)
+# ships the static libraries but not bluevk/BlueVK.h, which
+# backend/platforms/VulkanPlatform.h includes (M19.20 finding);
+# the job supplements the release prefix with libs/bluevk/include
+# sparse-checked-out from the same v1.81.0 source tag (bluevk +
+# its vendored vulkan/ headers), then configures with
+# LINKPOINT_OCULUS_FILAMENT_DIR so the platform subclass and
+# Engine wrapper compile against the real headers and link the
+# real libraries. That proves compile + link only: no Vulkan
+# device or runtime on the runner, so Engine creation itself
+# stays unexercised until a hardware run. The Linux release
+# libraries are libc++ ABI, so no ubuntu Filament job yet.
 name: CI
 
 on:
@@ -45,6 +59,8 @@ concurrency:
 env:
   OPENXR_SDK_VERSION: "1.1.65"
   OPENXR_SDK_SHA256: "24594e93e43c93f734c55f6f857ed3950583f087636c36e1548ca7759bdbf329"
+  FILAMENT_VERSION: "1.81.0"
+  FILAMENT_WINDOWS_SHA256: "c0181617a3056501fe9c987d1de99c9f112a5b27db3f8a155821eb613b25010e"
 
 jobs:
   build:
@@ -102,6 +118,85 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linkpoint-oculus-windows-${{ github.sha }}
+          path: |
+            build/Release/linkpoint-oculus.exe
+            build/Release/openxr_loader.dll
+          if-no-files-found: error
+          retention-days: 14
+
+  filament-windows:
+    name: windows-latest (Filament linked)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch OpenXR SDK source (pinned, sha256-verified)
+        shell: bash
+        run: |
+          curl -fsSL -o openxr-sdk.tar.gz \
+            "https://github.com/KhronosGroup/OpenXR-SDK-Source/releases/download/release-${OPENXR_SDK_VERSION}/OpenXR-SDK-Source-release-${OPENXR_SDK_VERSION}.tar.gz"
+          echo "${OPENXR_SDK_SHA256}  openxr-sdk.tar.gz" | sha256sum -c -
+          tar -xzf openxr-sdk.tar.gz
+          mv "OpenXR-SDK-Source-release-${OPENXR_SDK_VERSION}" openxr-sdk
+
+      - name: Build and install OpenXR loader
+        run: >-
+          cmake -S openxr-sdk -B openxr-build
+          -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_API_LAYERS=OFF
+          -DBUILD_TESTS=OFF
+          -DBUILD_CONFORMANCE_TESTS=OFF
+          -DBUILD_SDK_TESTS=OFF
+          -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/openxr-install"
+          && cmake --build openxr-build --config Release --parallel
+          && cmake --install openxr-build --config Release
+
+      # The Windows release tarball is large (four runtime
+      # variants under lib/x86_64/{md,mdd,mt,mtd} plus tools);
+      # extract only include/ and the md libraries this
+      # Release /MD build links. It lacks bluevk/BlueVK.h, so
+      # supplement the prefix with libs/bluevk/include from
+      # the same source tag.
+      - name: Fetch Filament Windows release + bluevk headers
+        shell: bash
+        run: |
+          curl -fsSL -o filament-windows.tgz \
+            "https://github.com/google/filament/releases/download/v${FILAMENT_VERSION}/filament-v${FILAMENT_VERSION}-windows.tgz"
+          echo "${FILAMENT_WINDOWS_SHA256}  filament-windows.tgz" | sha256sum -c -
+          mkdir filament-extract
+          tar -xzf filament-windows.tgz -C filament-extract \
+            --wildcards 'include/*' 'lib/x86_64/md/*'
+          git clone --depth 1 --branch "v${FILAMENT_VERSION}" \
+            --filter=blob:none --sparse \
+            https://github.com/google/filament.git filament-src
+          git -C filament-src sparse-checkout set libs/bluevk/include
+          engine_h=$(find filament-extract -path '*/include/filament/Engine.h' | head -n 1)
+          test -n "$engine_h"
+          prefix=$(dirname "$(dirname "$(dirname "$engine_h")")")
+          cp -r filament-src/libs/bluevk/include/. "$prefix/include/"
+          test -f "$prefix/include/bluevk/BlueVK.h"
+          echo "Filament prefix: $prefix"
+          find "$prefix/lib" -maxdepth 3 -type d | sort
+          echo "FILAMENT_PREFIX=${{ github.workspace }}/$prefix" >> "$GITHUB_ENV"
+
+      - name: Configure (Filament linked)
+        shell: bash
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="${{ github.workspace }}/openxr-install"
+          -DLINKPOINT_OCULUS_REQUIRE_OPENXR=ON
+          -DLINKPOINT_OCULUS_FILAMENT_DIR="$FILAMENT_PREFIX"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Probe harness (ctest, mock base)
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Upload Windows viewer (Filament linked)
+        uses: actions/upload-artifact@v4
+        with:
+          name: linkpoint-oculus-windows-filament-${{ github.sha }}
           path: |
             build/Release/linkpoint-oculus.exe
             build/Release/openxr_loader.dll

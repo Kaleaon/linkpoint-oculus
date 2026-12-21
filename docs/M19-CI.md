@@ -689,7 +689,7 @@ headers — `Builder::backend(Backend::VULKAN)`,
 lifetime rule (the platform must outlive the Engine, so
 the shell owns it and destroys it after), and
 `Builder::sharedContext(void*)` taking a
-`backend::VulkanSharedContext` (instance, physicalDevice,
+`backend::VulkanPlatform::VulkanSharedContext` (instance, physicalDevice,
 logicalDevice, graphicsQueueFamilyIndex,
 graphicsQueueIndex, and the debug/multiview bools, which
 stay false until a leg proves the shell enabled them on
@@ -737,6 +737,38 @@ checks; stub 9826 checks / 0 failures, SDK 9824 / 0.
 UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 stand.
 
+M19.23 closes the linking gap without building Filament
+from source: the `filament-windows` job fetches the pinned
+1.81.0 Windows release tarball (sha256-verified; only
+`include/` and `lib/` extracted from the large archive) and
+supplements the prefix with `libs/bluevk/include`
+sparse-checked-out from the same `v1.81.0` source tag —
+exactly the `bluevk/BlueVK.h` plus vendored `vulkan/`
+headers the release tarball omits. Configuring with
+`LINKPOINT_OCULUS_FILAMENT_DIR` (alongside the OpenXR SDK
+and `LINKPOINT_OCULUS_REQUIRE_OPENXR=ON`) then compiles
+`XrFilamentPlatform` and `XrFilamentEngine` against the
+real headers and links the real static libraries; the
+harness runs in that build and the Filament-linked viewer
+is uploaded as its own artifact. CMake requires
+`include/bluevk/BlueVK.h` in the prefix, so an
+unsupplemented release prefix fails configure naming the
+missing header instead of failing mid-compile, searches
+release-nested library layouts, and links the Win32 system
+libraries bluegl needs. This proves compile + link only:
+the runner has no Vulkan device or OpenXR runtime, so
+Engine creation itself remains unexercised until a
+hardware run. The Linux release libraries are libc++ ABI,
+so there is no ubuntu Filament job yet; the Windows job is
+the target platform regardless. The harness references
+`XrFilamentEngine` under `LINKPOINT_OCULUS_HAVE_FILAMENT`
+(2 checks, that build only: starts empty, destroy without
+an Engine refused by name) so the linker cannot discard
+the wrapper object from the static core and skip resolving
+Filament symbols — without that reference the first green
+run's artifact was the same size as the unlinked build.
+Stub 9826/0, SDK 9824/0 stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
@@ -748,8 +780,10 @@ stand.
 - No Rift, no Touch controllers, no real
   `linkpoint_base.dll`: UNVERIFIED-ON-HEADSET and
   UNVERIFIED-AGAINST-REAL-DLL stand until a hardware
-  run, and the Filament seam (M2) stays Windows-gated
-  on the 1.81 headers.
+  run. The Filament seam (M2) compiles and links in
+  the filament-windows job (M19.23), but Engine
+  creation and rendering into OpenXR images remain
+  unexercised without a Vulkan device and runtime.
 - A green Windows job retires UNVERIFIED-ON-WINDOWS
   for compilation and the harness only — not for the
   mirror window's behaviour on a real desktop, which

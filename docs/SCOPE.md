@@ -993,6 +993,35 @@ for it. Full queue in docs/M19-CI.md.
   and runs, then scene content and the `lp_*` surfaces.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
+- [x] M19.23 Filament-linked Windows CI (Dec 21, 2026):
+  the wrapper now compiles and links against real
+  Filament in CI, without a Filament source build. The
+  new filament-windows job fetches the pinned 1.81.0
+  Windows release tarball (sha256-verified, include/ +
+  lib/ extracted) and supplements the prefix with
+  libs/bluevk/include sparse-checked-out from the same
+  v1.81.0 source tag — the bluevk + vendored vulkan/
+  headers the release tarball omits (M19.20 finding) —
+  then configures with LINKPOINT_OCULUS_FILAMENT_DIR
+  alongside the OpenXR SDK, so XrFilamentPlatform and
+  XrFilamentEngine compile against the real headers
+  and link the real static libraries, and the harness
+  runs in that build. CMake now also requires
+  include/bluevk/BlueVK.h in the prefix (an
+  unsupplemented release prefix fails configure naming
+  it), searches release-nested library layouts, and
+  links the Win32 system libraries bluegl needs. The
+  harness references XrFilamentEngine under
+  LINKPOINT_OCULUS_HAVE_FILAMENT (2 checks, that build
+  only) so the linker cannot discard the wrapper object
+  and skip resolving Filament symbols; stub 9826/0, SDK
+  9824/0 stand. Engine creation itself is still not
+  exercised — no Vulkan device/runtime on the runner —
+  and the Linux release libraries are libc++ ABI, so
+  no ubuntu Filament job yet. Next is scene content
+  over the clear and the `lp_*` surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

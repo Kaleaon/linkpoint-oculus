@@ -266,6 +266,13 @@
 
 using namespace lpoculus;
 
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+namespace lpoculus {
+// tools/filament_link_check.cpp (M19.23).
+bool filament_link_check(std::string* destroy_blocker);
+}  // namespace lpoculus
+#endif
+
 namespace {
 int g_checks = 0;
 int g_failures = 0;
@@ -4144,6 +4151,27 @@ int main(int argc, char** argv) {
               "filamenteng: recreate after destroy; failed "
               "build rolls back for retry");
     }
+
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+    // --- M19.23: Filament-linked wrapper -----------------------------
+    // The reference lives in tools/filament_link_check.cpp:
+    // including filament_engine.h here would pull windows.h
+    // macros (`small`) into this TU under MSVC. Referencing
+    // XrFilamentEngine at all is what makes the linked build
+    // resolve Filament symbols instead of discarding the
+    // wrapper object from the static core.
+    {
+        std::string destroy_blocker;
+        check(filament_link_check(&destroy_blocker),
+              "filamenteng: linked wrapper starts empty, "
+              "destroy without an Engine refused");
+        check(destroy_blocker.find(
+                  "no Filament Engine to destroy") !=
+                  std::string::npos,
+              "filamenteng: destroy refusal names the "
+              "missing Engine");
+    }
+#endif
 
     // --- Base bridge honesty + login request shape -------------------
     {
