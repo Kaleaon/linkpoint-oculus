@@ -245,6 +245,7 @@
 #include "linkpoint_oculus/filament_frame_plan.h"
 #include "linkpoint_oculus/filament_frame_probe.h"
 #include "linkpoint_oculus/filament_ground_grid_plan.h"
+#include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
@@ -4967,7 +4968,8 @@ int main(int argc, char** argv) {
                   "aim rays not shown, panel not hovered, "
                   "teleport marker not shown, ground "
                   "grid not created, controller grips "
-                  "not shown; "
+                  "not shown, origin marker not "
+                  "created; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
         // M19.30: every summary shape names the joined
@@ -5012,7 +5014,8 @@ int main(int argc, char** argv) {
                   "not shown, panel not hovered, "
                   "teleport marker not shown, ground "
                   "grid not created, controller grips "
-                  "not shown",
+                  "not shown, origin marker not "
+                  "created",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
         // XR-space offset (see filament_frame_plan.h for
@@ -7344,6 +7347,227 @@ int main(int argc, char** argv) {
             check(recenter_state.identity() &&
                       recenter_state.yaw_degrees() == 0.0,
                   "recenter: reset restores identity");
+        }
+
+        // --- M19.43: origin / north marker -----------
+        // Flat ground arrow at the origin pointing
+        // north (-z) so snap turns/teleports/recenter
+        // have a heading reference; between grid and
+        // marker-ring heights, named refusals
+        // (filament_origin_marker_plan.h).
+        {
+            auto nearf = [](double a, double b) {
+                return std::fabs(a - b) < 1e-6;
+            };
+            const FilamentOriginMarkerPlan origin_plan =
+                build_filament_origin_marker_plan(4096);
+            check(origin_plan.ready() &&
+                      origin_plan.vertices.size() ==
+                          kFilamentOriginMarkerVertexCount &&
+                      origin_plan.indices.size() ==
+                          kFilamentOriginMarkerIndexCount &&
+                      nearf(origin_plan.u_color[0], 1.0) &&
+                      nearf(origin_plan.u_color[3], 1.0),
+                  "origin marker: counts, white uColor");
+            // Shaft x in [-0.06, 0.06], z +0.5 -> -0.7;
+            // head base x = +/-0.25 at z = -0.7, tip
+            // (0, -1.2) beyond the shaft front; yellow
+            // shaft, orange head.
+            const auto& shaft_tail =
+                origin_plan.vertices[0];
+            const auto& shaft_front =
+                origin_plan.vertices[2];
+            const auto& tip = origin_plan.vertices[4];
+            const auto& head_left =
+                origin_plan.vertices[5];
+            const auto& head_right =
+                origin_plan.vertices[6];
+            check(nearf(shaft_tail.position[0],
+                        -kFilamentOriginMarkerShaftHalfWidthM) &&
+                      nearf(shaft_tail.position[2],
+                            kFilamentOriginMarkerShaftTailZM) &&
+                      nearf(shaft_front.position[0],
+                            kFilamentOriginMarkerShaftHalfWidthM) &&
+                      nearf(shaft_front.position[2],
+                            kFilamentOriginMarkerHeadBaseZM) &&
+                      nearf(tip.position[0], 0.0) &&
+                      nearf(tip.position[2],
+                            kFilamentOriginMarkerTipZM) &&
+                      tip.position[2] <
+                          shaft_front.position[2] &&
+                      nearf(head_left.position[0],
+                            -kFilamentOriginMarkerHeadHalfWidthM) &&
+                      nearf(head_right.position[0],
+                            kFilamentOriginMarkerHeadHalfWidthM) &&
+                      nearf(head_left.position[2],
+                            kFilamentOriginMarkerHeadBaseZM) &&
+                      nearf(shaft_tail.color[0],
+                            kFilamentOriginMarkerShaftColor[0]) &&
+                      nearf(tip.color[1],
+                            kFilamentOriginMarkerHeadColor[1]) &&
+                      filament_origin_marker_plan_summary(
+                          origin_plan)
+                              .find("north arrow") !=
+                          std::string::npos,
+                  "origin marker: shaft/head/tip geometry "
+                  "+ colours");
+            // Top face CCW from above on every
+            // triangle; height strictly between the
+            // grid and the teleport marker ring.
+            bool winding_ok = true;
+            for (size_t tri = 0;
+                 tri < origin_plan.indices.size();
+                 tri += 3) {
+                const auto& a = origin_plan.vertices
+                    [origin_plan.indices[tri]];
+                const auto& b = origin_plan.vertices
+                    [origin_plan.indices[tri + 1]];
+                const auto& c = origin_plan.vertices
+                    [origin_plan.indices[tri + 2]];
+                const double normal_y =
+                    static_cast<double>(b.position[2] -
+                                        a.position[2]) *
+                        (c.position[0] - a.position[0]) -
+                    static_cast<double>(b.position[0] -
+                                        a.position[0]) *
+                        (c.position[2] - a.position[2]);
+                winding_ok = winding_ok &&
+                             normal_y > 0.0 &&
+                             origin_plan.indices[tri] <
+                                 kFilamentOriginMarkerVertexCount;
+            }
+            bool height_ok = true;
+            for (const auto& vertex :
+                 origin_plan.vertices)
+                height_ok = height_ok &&
+                    nearf(vertex.position[1],
+                          kFilamentOriginMarkerHeightM) &&
+                    vertex.color[3] == 1.0f;
+            check(winding_ok && height_ok &&
+                      kFilamentGroundGridHeightM <
+                          kFilamentOriginMarkerHeightM &&
+                      kFilamentOriginMarkerHeightM <
+                          kFilamentTeleportMarkerHeightM,
+                  "origin marker: CCW winding, height "
+                  "between grid and marker ring");
+            // Bounds contain the geometry, centred on
+            // the arrow's z span.
+            bool bounds_ok =
+                nearf(origin_plan.bounding_center[0],
+                      0.0) &&
+                nearf(origin_plan.bounding_center[1],
+                      kFilamentOriginMarkerHeightM) &&
+                nearf(origin_plan.bounding_center[2],
+                      -0.35) &&
+                nearf(origin_plan.bounding_half_extent[0],
+                      kFilamentOriginMarkerHeadHalfWidthM) &&
+                nearf(origin_plan.bounding_half_extent[2],
+                      0.85);
+            for (const auto& vertex :
+                 origin_plan.vertices) {
+                for (int axis = 0; axis < 3; ++axis)
+                    bounds_ok = bounds_ok &&
+                        std::fabs(vertex.position[axis] -
+                                  origin_plan
+                                      .bounding_center[axis]) <=
+                            origin_plan
+                                    .bounding_half_extent[axis] +
+                                1e-6;
+            }
+            check(bounds_ok,
+                  "origin marker: bounds contain geometry");
+            // Creation ends in scene; teardown starts
+            // by leaving it (grips/marker still created
+            // after / torn down before it in the
+            // scene).
+            check(origin_plan.creation_order.size() ==
+                          6 &&
+                      origin_plan.creation_order.back() ==
+                          FilamentOriginMarkerCreateStep::
+                              kAddToScene &&
+                      origin_plan.teardown_order.size() ==
+                          6 &&
+                      origin_plan.teardown_order.front() ==
+                          FilamentOriginMarkerTeardownStep::
+                              kRemoveFromScene,
+                  "origin marker: creation/teardown order");
+            // Refusals by name: empty material, bad
+            // half widths, head not wider than shaft,
+            // tip not beyond the head base, tail not
+            // behind it, sunk height.
+            FilamentOriginMarkerParams bad;
+            bad.shaft_half_width_m = 0.0;
+            const bool width_refused =
+                !build_filament_origin_marker_plan(4096,
+                                                   bad)
+                     .ready();
+            bad = FilamentOriginMarkerParams();
+            bad.head_half_width_m =
+                bad.shaft_half_width_m;
+            const bool narrow_head_refused =
+                !build_filament_origin_marker_plan(4096,
+                                                   bad)
+                     .ready();
+            bad = FilamentOriginMarkerParams();
+            bad.tip_z_m = bad.head_base_z_m;
+            const bool tip_refused =
+                !build_filament_origin_marker_plan(4096,
+                                                   bad)
+                     .ready();
+            bad = FilamentOriginMarkerParams();
+            bad.shaft_tail_z_m = bad.head_base_z_m;
+            const bool tail_refused =
+                !build_filament_origin_marker_plan(4096,
+                                                   bad)
+                     .ready();
+            bad = FilamentOriginMarkerParams();
+            bad.height_m = -0.01;
+            const bool height_refused =
+                !build_filament_origin_marker_plan(4096,
+                                                   bad)
+                     .ready();
+            check(!build_filament_origin_marker_plan(0)
+                       .ready() &&
+                      width_refused &&
+                      narrow_head_refused && tip_refused &&
+                      tail_refused && height_refused &&
+                      filament_origin_marker_plan_summary(
+                          build_filament_origin_marker_plan(
+                              0))
+                              .find("blocked") !=
+                          std::string::npos,
+                  "origin marker: bad params refused by "
+                  "name");
+            // Non-default shape: a longer arrow keeps
+            // counts and moves tip/bounds with it.
+            FilamentOriginMarkerParams longer;
+            longer.tip_z_m = -2.0;
+            const FilamentOriginMarkerPlan longer_plan =
+                build_filament_origin_marker_plan(4096,
+                                                  longer);
+            check(longer_plan.ready() &&
+                      longer_plan.vertices.size() ==
+                          kFilamentOriginMarkerVertexCount &&
+                      nearf(longer_plan.vertices[4]
+                                .position[2],
+                            -2.0) &&
+                      nearf(longer_plan
+                                .bounding_half_extent[2],
+                            1.25),
+                  "origin marker: custom tip distance");
+            // Summary segment in every shape: created
+            // says in scene, default says not created.
+            FilamentFrameProbe origin_probe =
+                joined_probe;
+            origin_probe.origin_marker_created = true;
+            check(filament_frame_summary(origin_probe)
+                          .find("origin marker in scene") !=
+                      std::string::npos &&
+                      filament_frame_summary(joined_probe)
+                              .find("origin marker not "
+                                    "created") !=
+                          std::string::npos,
+                  "origin marker: summary segment");
         }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;

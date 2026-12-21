@@ -1537,6 +1537,34 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.43 Origin / north marker (Dec 21, 2026):
+  a flat ground arrow at the world origin pointing
+  north (-z, the initial forward) so snap turns,
+  teleports, and recenter have a heading reference
+  the grid's axis lines alone do not give. Shaft
+  quad x in [-0.06, 0.06], z from +0.5 to -0.7;
+  triangular head tip (0, -1.2), base x = +/-0.25
+  at z = -0.7; height 1 cm — above the grid's
+  5 mm, below the teleport marker ring's 2 cm —
+  top face CCW from above. Yellow shaft, orange
+  head (vertex colours, white uColor, shared cube
+  material, own buffers/entity), in the scene from
+  creation with no toggle and no per-frame update;
+  created after the ground grid and before the
+  controller grips so the teleport marker stays
+  last-created / first-torn-down, torn down after
+  the grips, before the grid. Pure plan refuses bad
+  parameters by name (non-finite / non-positive
+  half widths, head not wider than the shaft,
+  shaft/head z order not running north, sunk
+  height, empty material). Summary names the
+  origin marker in every shape. 8 new harness
+  checks; stub 10085/0, SDK 10082/0. No runtime
+  here, so arrow legibility not exercised. Next is
+  first hardware run. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

@@ -31,6 +31,9 @@
 // controller grip proxies are built there too, from
 // the original ray plan (not the rays-toggle-hidden
 // scene copy), and fed to the scene beside the rays.
+// M19.43: the origin / north marker is static scene
+// content like the grid; the probe only records its
+// creation.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
 #include "linkpoint_oculus/filament_controller_plan.h"
@@ -359,6 +362,18 @@ static std::string controller_grip_segment(
     return out;
 }
 
+// M19.43: the origin-marker segment, appended after
+// the controller-grip segment in every summary
+// shape. The arrow is static and in the scene from
+// creation, so there is no per-frame count: created
+// says in scene, otherwise not created plainly.
+static std::string origin_marker_segment(
+    const FilamentFrameProbe& probe) {
+    return probe.origin_marker_created
+               ? ", origin marker in scene"
+               : ", origin marker not created";
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -389,6 +404,7 @@ static std::string touch_segment(
         out += teleport_marker_segment(probe);
         out += ground_grid_segment(probe);
         out += controller_grip_segment(probe);
+        out += origin_marker_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -406,6 +422,7 @@ static std::string touch_segment(
         out += teleport_marker_segment(probe);
         out += ground_grid_segment(probe);
         out += controller_grip_segment(probe);
+        out += origin_marker_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -423,6 +440,7 @@ static std::string touch_segment(
     out += teleport_marker_segment(probe);
     out += ground_grid_segment(probe);
     out += controller_grip_segment(probe);
+    out += origin_marker_segment(probe);
     return out;
 }
 
@@ -868,6 +886,8 @@ FilamentFrameProbe probe_filament_frame(
                     scene->teleport_marker_created();
                 out.ground_grid_created =
                     scene->ground_grid_created();
+                out.origin_marker_created =
+                    scene->origin_marker_created();
                 out.controller_grips_created =
                     scene->controller_grips_created();
             } else {

@@ -67,6 +67,14 @@
 // the marker, torn down right after the marker and
 // before the grid); update_controller_grips feeds
 // each frame's grip plan in beside the aim rays.
+// M19.43: create also creates the origin / north
+// marker (filament_origin_marker_plan.h — shared
+// cube material, white instance, vertex-coloured
+// ground arrow pointing -z, in the scene from
+// creation, static); it is created after the grid
+// and before the grips so the marker (teleport
+// ring) stays last-created / first-torn-down, and
+// the arrow dies after the grips, before the grid.
 // Scene
 // creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
@@ -97,6 +105,7 @@
 #include "linkpoint_oculus/filament_engine.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
 #include "linkpoint_oculus/filament_ground_grid_plan.h"
+#include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
@@ -124,10 +133,12 @@ public:
     // aim rays (out of scene until shown), the
     // M19.36 panel (in scene, idle colour), the
     // M19.40 ground grid (in scene, static), the
+    // M19.43 origin marker (in scene, static), the
     // M19.41 controller grips (out of scene until
     // shown), and the M19.39 teleport marker (out of
     // scene until an armed preview resolves); a
-    // cube/ray/panel/grid/grip/marker-plan refusal
+    // cube/ray/panel/grid/origin/grip/marker-plan
+    // refusal
     // fails creation by name (no half scene).
     FilamentSceneDecision create(XrFilamentEngine& engine,
                                  const FilamentScenePlan& plan,
@@ -233,6 +244,9 @@ public:
     bool ground_grid_created() const {
         return grid_entity_.getId() != 0;
     }
+    bool origin_marker_created() const {
+        return origin_entity_.getId() != 0;
+    }
     bool controller_grips_created() const {
         return grip_entities_[0].getId() != 0 &&
                grip_entities_[1].getId() != 0;
@@ -299,6 +313,16 @@ private:
     filament::VertexBuffer* grid_vertices_ = nullptr;
     filament::IndexBuffer* grid_indices_ = nullptr;
     utils::Entity grid_entity_{};
+    // M19.43 origin / north marker: shared cube
+    // material, own instance/entity/buffers, in
+    // scene from creation (created after the grid,
+    // before the grips; dies after the grips,
+    // before the grid).
+    filament::MaterialInstance* origin_instance_ =
+        nullptr;
+    filament::VertexBuffer* origin_vertices_ = nullptr;
+    filament::IndexBuffer* origin_indices_ = nullptr;
+    utils::Entity origin_entity_{};
     // M19.41 controller grips: shared cube material,
     // own instance/entity per hand, own unit-box
     // buffers, out of scene until shown (created

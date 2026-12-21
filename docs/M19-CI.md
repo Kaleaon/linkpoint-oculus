@@ -1293,6 +1293,29 @@ so gesture feel is unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.43 origin / north marker
+
+A flat ground arrow at the world origin pointing
+north (-z; shaft z +0.5 to -0.7, head tip
+(0, -1.2), 1 cm over y = 0 — above the grid,
+below the teleport marker ring, yellow shaft /
+orange head) joins the scene at creation, static,
+so snap turns/teleports/recenter have a heading
+reference on the first hardware run. Created
+after the ground grid, before the controller
+grips (teleport marker stays last-created /
+first-torn-down), torn down after the grips,
+before the grid; shared cube material, summary
+names it in every shape. CI's filament-windows
+job is the compile/link proof; no runtime draws
+the arrow, so legibility at headset distance is
+unexercised.
+
+8 new harness checks (stub 10085 / 0, SDK
+10082 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

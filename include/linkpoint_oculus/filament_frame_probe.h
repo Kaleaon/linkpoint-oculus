@@ -125,7 +125,10 @@
 // hides the scene copy, so toggling rays off hides
 // the lasers, not the hands. Shown/hidden counts
 // cover only present-verified rendered frames, same
-// discipline.
+// discipline. M19.43: the scene also carries the
+// static world-fixed origin / north marker
+// (filament_origin_marker_plan.h) from creation;
+// the probe only records that it was created.
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -248,6 +251,12 @@ struct FilamentFrameProbe {
     // per-frame decision to count). False = no scene
     // ever created it; the summary says not created.
     bool ground_grid_created = false;
+    // M19.43: origin / north marker created with
+    // the scene and in it from creation (static,
+    // world-fixed; no per-frame decision to count).
+    // False = no scene ever created it; the summary
+    // says not created.
+    bool origin_marker_created = false;
     // M19.41: controller grips created with the
     // scene; per-hand shown vs hidden on frames
     // Filament rendered (presents verified), with
