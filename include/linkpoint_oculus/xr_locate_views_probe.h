@@ -189,6 +189,12 @@ struct XrLocateViewsProbe {
     int32_t chosen_space_type = kNoReferenceSpace;
     bool reference_space_created = false;
     bool reference_space_destroyed = false;
+    // Live XrSpace when the caller asked to keep it alive past
+    // the observer for frame-end layer submission (M19.18);
+    // nullptr once destroyed here. The caller then owns
+    // destroying it (the frame-end cleanup does).
+    void* reference_space = nullptr;
+    bool reference_space_kept_alive = false;
     bool locate_attempted = false;
     uint32_t views_reported = 0;
     uint64_t view_state_flags = 0;
@@ -221,7 +227,12 @@ using XrLocatedViewsObserver = std::function<void(
 // destruction (M19.15 projection layer); empty = M19.14
 // behaviour unchanged. `acquired_observer` forwards to the
 // frame leg (M19.17 clear write, after acquire+wait, before
-// release). `path` overrides the Vulkan loader name
+// release); `frame_end_provider` forwards likewise (M19.18
+// layer submission). `keep_reference_space_alive` defers
+// xrDestroySpace to the caller — only on the validated-views
+// path where the located observer ran; every other path
+// still destroys here, so a kept-alive space is always one
+// the caller was handed. `path` overrides the Vulkan loader name
 // (harness honesty check). Without the OpenXR SDK at build
 // time, or with no runtime answering, this is named
 // not-attempted — never faked views.
@@ -231,7 +242,10 @@ XrLocateViewsProbe probe_xr_locate_views(
     const XrLocatedViewsObserver& located_observer =
         XrLocatedViewsObserver{},
     const XrAcquiredImagesObserver& acquired_observer =
-        XrAcquiredImagesObserver{});
+        XrAcquiredImagesObserver{},
+    const XrFrameEndLayerProvider& frame_end_provider =
+        XrFrameEndLayerProvider{},
+    bool keep_reference_space_alive = false);
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR located views (probe): LOCAL reference space created

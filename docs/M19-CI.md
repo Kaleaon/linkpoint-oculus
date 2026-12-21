@@ -553,6 +553,26 @@ with no runtime it honestly reports not attempted. 8 new
 harness checks; stub 9760 checks / 0 failures, SDK 9758 / 0.
 UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.18 — projection layer submission probe (Dec 21, 2026)
+
+The joined leg: one frame builds the M19.15 layer from
+located views, keeps the reference space alive past the
+locate observer (deferred `xrDestroySpace`, validated path
+only), clears both acquired images (M19.17) and waits the
+fence, releases both, and the frame leg's new frame-end
+layer provider hands the layer to `xrEndFrame`; cleanup
+destroys the space after the `xrEndFrame` attempt on every
+path. A pure decision builder gates submission (layer
+built, space alive, shouldRender, both cleared + fence
+signalled, both released) — anything less ends the frame
+with zero layers, blockers named; null layer pointers
+block likewise. `layers_submitted` counts only a
+successful `xrEndFrame` carrying the layer. Startup
+reports the outcome beside the clear line; with no runtime
+it honestly reports not attempted. 12 new harness checks;
+stub 9772 checks / 0 failures, SDK 9770 / 0.
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

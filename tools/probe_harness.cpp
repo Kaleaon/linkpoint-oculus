@@ -238,6 +238,7 @@
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
+#include "linkpoint_oculus/xr_layer_submit_probe.h"
 #include "linkpoint_oculus/xr_locate_views_probe.h"
 #include "linkpoint_oculus/xr_projection_layer_probe.h"
 #include "linkpoint_oculus/xr_swapchain_clear_probe.h"
@@ -2754,7 +2755,8 @@ int main(int argc, char** argv) {
                   "OpenXR frame cycle completed (probe): session "
                   "begun, frame waited (shouldRender true, period "
                   "12500000 ns), images acquired/waited/released "
-                  "2/2/2, frame ended, session ended",
+                  "2/2/2, frame ended (0 layers submitted), "
+                  "session ended",
               "xrframe: completed summary line is exact");
         XrFrameProbe failed;
         failed.attempted = true;
@@ -3105,8 +3107,9 @@ int main(int argc, char** argv) {
                   xr_projection_layer_summary(made) ==
                       "OpenXR projection layer built (probe): "
                       "2 views, 2064x2208 / 2064x2208 per eye, "
-                      "not submitted (swapchain images "
-                      "unwritten — clear leg next)",
+                      "not submitted by the standalone "
+                      "projection leg (submission is the "
+                      "M19.18 leg)",
               "xrproj: built summary never claims submission");
         XrProjectionLayerProbe failed;
         failed.attempted = true;
@@ -3337,7 +3340,7 @@ int main(int argc, char** argv) {
                   "OpenXR swapchain clear completed (probe): "
                   "2 images cleared (indices 1/0, queue "
                   "family 0), fence signalled, zero layers "
-                  "submitted (layer submission next)",
+                  "submitted by the standalone clear leg",
               "xrclear: cleared summary after fence signals");
         XrSwapchainClearProbe unfenced = cleared;
         unfenced.fence_signalled = false;
@@ -3409,6 +3412,175 @@ int main(int argc, char** argv) {
                   (!bogus.blockers.empty() ||
                    !bogus.reason.empty()),
               "xrclear: ready probe without runtime is honest");
+    }
+    // --- M19.18: projection layer submission -----------------------
+    {
+        const XrLayerSubmitDecision ready_decision =
+            build_xr_layer_submit_decision(true, true, true, 2,
+                                           true, 2);
+        check(ready_decision.submit() &&
+                  ready_decision.blockers.empty(),
+              "xrsubmit: complete frame may submit the layer");
+        const XrLayerSubmitDecision empty_decision =
+            build_xr_layer_submit_decision(false, false, false,
+                                           0, false, 0);
+        check(!empty_decision.submit() &&
+                  empty_decision.blockers.size() == 6 &&
+                  empty_decision.blockers[0] ==
+                      "projection layer not built" &&
+                  empty_decision.blockers[5] ==
+                      "expected 2 released swapchain images, "
+                      "got 0",
+              "xrsubmit: every unmet condition blocks by name");
+        check(build_xr_layer_submit_decision(false, true, true,
+                                             2, true, 2)
+                      .blockers.size() == 1 &&
+                  build_xr_layer_submit_decision(true, false,
+                                                 true, 2, true,
+                                                 2)
+                          .blockers.size() == 1 &&
+                  build_xr_layer_submit_decision(true, true,
+                                                 false, 2,
+                                                 true, 2)
+                          .blockers.size() == 1,
+              "xrsubmit: layer/space/shouldRender each gate");
+        check(build_xr_layer_submit_decision(true, true, true,
+                                             1, true, 2)
+                      .blockers.size() == 1 &&
+                  build_xr_layer_submit_decision(true, true,
+                                                 true, 2,
+                                                 false, 2)
+                          .blockers.size() == 1 &&
+                  build_xr_layer_submit_decision(true, true,
+                                                 true, 2, true,
+                                                 1)
+                          .blockers.size() == 1,
+              "xrsubmit: cleared/fence/released each gate");
+        int layer_anchor = 0;
+        check(validate_frame_end_layers({}).empty() &&
+                  validate_frame_end_layers({&layer_anchor})
+                      .empty() &&
+                  validate_frame_end_layers({nullptr}).size() ==
+                      1 &&
+                  validate_frame_end_layers(
+                      {&layer_anchor, nullptr})
+                          .size() == 1,
+              "xrsubmit: null layer pointers block the list");
+
+        XrFrameProbe submitted_frame;
+        submitted_frame.frame_ended = true;
+        submitted_frame.should_render = true;
+        submitted_frame.predicted_display_period = 12500000;
+        submitted_frame.images_acquired =
+            submitted_frame.images_waited =
+                submitted_frame.images_released = 2;
+        submitted_frame.layers_submitted = 1;
+        submitted_frame.session_ended = true;
+        check(xr_frame_summary(submitted_frame) ==
+                  "OpenXR frame cycle completed (probe): "
+                  "session begun, frame waited (shouldRender "
+                  "true, period 12500000 ns), images "
+                  "acquired/waited/released 2/2/2, frame "
+                  "ended (1 layer submitted), session ended",
+              "xrsubmit: frame summary counts submitted layer");
+        XrLocateViewsProbe kept;
+        kept.views_validated = true;
+        kept.chosen_space_type = kReferenceSpaceLocal;
+        kept.views.resize(2);
+        kept.reference_space_kept_alive = true;
+        check(xr_locate_views_summary(kept) ==
+                  "OpenXR located views (probe): LOCAL "
+                  "reference space created and kept alive for "
+                  "frame-end layer submission, 2 views located "
+                  "and validated",
+              "xrsubmit: kept-alive space summary is honest");
+
+        XrLayerSubmitProbe made;
+        made.attempted = made.layer_built = true;
+        made.view_count = 2;
+        made.reference_space_kept_alive = true;
+        made.reference_space_destroyed = true;
+        made.images_cleared = 2;
+        made.fence_signalled = true;
+        made.images_released = 2;
+        made.decision_ready = true;
+        made.layer_submitted = true;
+        made.layers_submitted = 1;
+        check(xr_layer_submit_summary(made) ==
+                  "OpenXR projection layer submitted (probe): "
+                  "1 layer, 2 views, 2 images cleared, fence "
+                  "signalled, reference space destroyed after "
+                  "xrEndFrame",
+              "xrsubmit: submitted summary line is exact");
+        XrLayerSubmitProbe blocked;
+        blocked.attempted = blocked.layer_built = true;
+        blocked.decision_blockers = {
+            "expected 2 cleared swapchain images, got 0",
+            "clear fence not signalled"};
+        check(!blocked.layer_submitted &&
+                  xr_layer_submit_summary(blocked) ==
+                      "OpenXR projection layer not submitted "
+                      "(probe): expected 2 cleared swapchain "
+                      "images, got 0 (+1 more)",
+              "xrsubmit: blocked summary names the decision");
+        XrLayerSubmitProbe not_attempted;
+        not_attempted.blockers = {"first blocker",
+                                  "second blocker"};
+        check(xr_layer_submit_summary(not_attempted) ==
+                  "OpenXR layer submission not attempted: "
+                  "first blocker (+1 more)",
+              "xrsubmit: not-attempted summary counts extras");
+
+        // Live honesty: absent probe never attempts; a
+        // fabricated ready probe with a bogus Vulkan loader
+        // is named, never a faked submission.
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        loader.version_reported = true;
+        loader.api_major = 1;
+        loader.api_minor = 3;
+        loader.instance_extensions_reported = true;
+        const ProbeResult absent;
+        const XrLayerSubmitProbe absent_live =
+            probe_xr_layer_submit(absent, loader);
+        check(!absent_live.attempted &&
+                  !absent_live.layer_submitted &&
+                  absent_live.layers_submitted == 0 &&
+                  (!absent_live.blockers.empty() ||
+                   !absent_live.reason.empty()) &&
+                  xr_layer_submit_summary(absent_live).find(
+                      "OpenXR layer submission not "
+                      "attempted:") == 0,
+              "xrsubmit: absent probe never reaches submission");
+        ProbeResult full;
+        full.kind = ProbeKind::kPresent;
+        full.selected_view_configuration =
+            kViewConfigPrimaryStereo;
+        full.selected_blend_mode = kBlendModeOpaque;
+        ProbeViewInfo view_info;
+        view_info.recommended_width = 2064;
+        view_info.recommended_height = 2208;
+        view_info.max_width = 4096;
+        view_info.max_height = 4096;
+        view_info.recommended_sample_count = 1;
+        view_info.max_sample_count = 1;
+        full.views = {view_info, view_info};
+        full.vulkan_enable_supported = true;
+        full.vulkan_requirements_reported = true;
+        full.vulkan_min_api_version = pack_xr_version(1, 0, 0);
+        full.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        full.vulkan_instance_extensions_reported = true;
+        full.vulkan_device_extensions_reported = true;
+        const XrLayerSubmitProbe bogus = probe_xr_layer_submit(
+            full, loader, "/nonexistent/libvulkan.so.1");
+        std::printf("xrsubmit live: %s\n",
+                    xr_layer_submit_summary(bogus).c_str());
+        check(!bogus.attempted && !bogus.layer_submitted &&
+                  bogus.layers_submitted == 0 &&
+                  (!bogus.blockers.empty() ||
+                   !bogus.reason.empty()),
+              "xrsubmit: ready probe without runtime is honest");
     }
     // --- Base bridge honesty + login request shape -------------------
     {

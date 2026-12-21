@@ -83,6 +83,7 @@ add_library(lpoculus_core STATIC
     src/xr_locate_views_probe.cpp
     src/xr_projection_layer_probe.cpp
     src/xr_swapchain_clear_probe.cpp
+    src/xr_layer_submit_probe.cpp
     src/xr_session.cpp
     src/xr_swapchain.cpp
     src/xr_scene.cpp

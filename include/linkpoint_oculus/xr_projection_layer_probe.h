@@ -153,8 +153,9 @@ struct XrProjectionLayerProbe {
 // observer that, while the reference space is still alive
 // inside the begun frame, builds and validates the projection
 // layer from the located views and the frame's per-eye
-// swapchains/extents. The layer is not submitted (unwritten
-// images); the frame ends with zero layers as in M19.13.
+// swapchains/extents. Standalone, the layer is not
+// submitted; the frame ends with zero layers as in M19.13
+// (M19.18 submits it over cleared images).
 // `path` overrides the Vulkan loader name (harness honesty
 // check). Without the OpenXR SDK at build time, or with no
 // runtime answering, this is named not-attempted — never a
@@ -165,8 +166,8 @@ XrProjectionLayerProbe probe_xr_projection_layer(
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR projection layer built (probe): 2 views, 2064x2208
-// per eye, not submitted (swapchain images unwritten — clear
-// leg next)", "OpenXR projection layer not attempted: <first
+// per eye, not submitted by the standalone projection leg",
+// "OpenXR projection layer not attempted: <first
 // blocker> (+N more)", or "OpenXR projection layer failed:
 // <reason>".
 std::string xr_projection_layer_summary(

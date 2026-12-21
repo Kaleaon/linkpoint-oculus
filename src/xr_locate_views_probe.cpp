@@ -135,10 +135,16 @@ std::string xr_locate_views_summary(
         std::string out =
             "OpenXR located views (probe): " +
             reference_space_type_name(probe.chosen_space_type) +
-            " reference space created and destroyed, " +
+            " reference space created and " +
+            (probe.reference_space_kept_alive
+                 ? "kept alive for frame-end layer submission, "
+                 : "destroyed, ") +
             std::to_string(probe.views.size()) +
-            " views located and validated, zero layers "
-            "submitted (nothing rendered)";
+            " views located and validated" +
+            (probe.reference_space_kept_alive
+                 ? ""
+                 : ", zero layers submitted (nothing "
+                   "rendered)");
         if (!probe.reason.empty()) out += "; " + probe.reason;
         return out;
     }
@@ -187,7 +193,9 @@ XrLocateViewsProbe probe_xr_locate_views(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
     const std::string& path,
     const XrLocatedViewsObserver& located_observer,
-    const XrAcquiredImagesObserver& acquired_observer) {
+    const XrAcquiredImagesObserver& acquired_observer,
+    const XrFrameEndLayerProvider& frame_end_provider,
+    bool keep_reference_space_alive) {
     XrLocateViewsProbe out;
     XrFrameObserver observer =
         [&](const XrFrameLiveHandles& live) {
@@ -298,6 +306,16 @@ XrLocateViewsProbe probe_xr_locate_views(
         }
         if (out.views_validated && located_observer)
             located_observer(live, space, out.views);
+        // M19.18: a validated space the caller was handed may
+        // outlive this observer so a projection layer naming
+        // it can reach xrEndFrame; the frame-end cleanup
+        // destroys it. Every other path destroys here.
+        if (keep_reference_space_alive && out.views_validated &&
+            located_observer) {
+            out.reference_space = space;
+            out.reference_space_kept_alive = true;
+            return;
+        }
         const XrResult destroy_rc = xrDestroySpace(space);
         if (XR_SUCCEEDED(destroy_rc)) {
             out.reference_space_destroyed = true;
@@ -307,7 +325,8 @@ XrLocateViewsProbe probe_xr_locate_views(
         }
     };
     out.frame_probe = probe_xr_frame_cycle(
-        probe, loader, path, observer, acquired_observer);
+        probe, loader, path, observer, acquired_observer,
+        frame_end_provider);
     if (!out.attempted && out.blockers.empty() &&
         out.reason.empty()) {
         // The frame leg stopped before the observer ran; its
@@ -324,9 +343,13 @@ XrLocateViewsProbe probe_xr_locate_views(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
     const std::string& path,
     const XrLocatedViewsObserver& located_observer,
-    const XrAcquiredImagesObserver& acquired_observer) {
+    const XrAcquiredImagesObserver& acquired_observer,
+    const XrFrameEndLayerProvider& frame_end_provider,
+    bool keep_reference_space_alive) {
     (void)located_observer;  // no SDK: never any live views
     (void)acquired_observer;  // no SDK: never any live images
+    (void)frame_end_provider;  // no SDK: never a begun frame
+    (void)keep_reference_space_alive;  // no SDK: no space
     XrLocateViewsProbe out;
     out.frame_probe = probe_xr_frame_cycle(probe, loader, path);
     out.blockers = out.frame_probe.blockers;

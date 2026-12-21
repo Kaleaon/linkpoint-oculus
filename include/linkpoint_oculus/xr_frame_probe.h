@@ -9,9 +9,10 @@
 // xrWaitFrame, xrBeginFrame, and — only when the runtime says
 // shouldRender — xrAcquireSwapchainImage +
 // xrWaitSwapchainImage (finite timeout) +
-// xrReleaseSwapchainImage per eye, then xrEndFrame with zero
-// layers (nothing is rendered yet; the projection layer is the
-// Filament seam's). Finally xrRequestExitSession, a bounded
+// xrReleaseSwapchainImage per eye, then xrEndFrame — with zero
+// layers unless a frame-end layer provider (M19.18) hands over
+// layers whose images were actually written and released.
+// Finally xrRequestExitSession, a bounded
 // wait for STOPPING, and xrEndSession when it arrives; if it
 // does not, that is named and session destruction proceeds —
 // never an unbounded wait, never a faked frame.
@@ -106,8 +107,10 @@ static_assert(sizeof(void*) != 8 ||
                   sizeof(FrameBeginInfoMirror) == 16,
               "XrFrameBeginInfo ABI is 16 bytes on 64-bit");
 
-// layers stays null with layer_count 0: the empty frame. The
-// projection layer arrives with the Filament seam.
+// layers stays null with layer_count 0: the empty frame. A
+// frame-end layer provider (M19.18) may set layer_count and
+// point layers at an array of layer-struct pointers that stay
+// alive until xrEndFrame returns.
 struct FrameEndInfoMirror {
     int32_t type = kXrTypeFrameEndInfo;
     const void* next = nullptr;
@@ -215,6 +218,10 @@ struct XrFrameProbe {
     uint32_t images_released = 0;
     std::vector<uint32_t> acquired_image_indices;
     bool frame_ended = false;
+    // Layers actually passed to a successful xrEndFrame
+    // (M19.18). Zero on every earlier leg and on any blocked
+    // or failed submission — never counted on intent alone.
+    uint32_t layers_submitted = 0;
     // XrResult from the call that stopped the leg, when one did.
     bool xr_result_reported = false;
     int32_t xr_result = 0;
@@ -268,13 +275,47 @@ using XrAcquiredImagesObserver = std::function<void(
     const XrFrameLiveHandles&,
     const std::vector<uint32_t>& acquired_indices)>;
 
+// Layers handed to xrEndFrame (M19.18). `layers` points at
+// layer structs (XrCompositionLayerBaseHeader mirrors) that
+// must stay alive until xrEndFrame returns; `cleanup` then
+// runs on every path after the xrEndFrame attempt — success,
+// failure, or a blocked (null-pointer) layer list — before
+// session exit, so anything the layers name (e.g. a reference
+// space kept alive for the submission) is destroyed exactly
+// once and never before the runtime has consumed the frame.
+struct XrFrameEndSubmission {
+    std::vector<const void*> layers;
+    std::function<void()> cleanup;
+};
+
+// Called after acquire/wait/write/release (or immediately
+// when shouldRender is false), just before xrEndFrame, with
+// the acquired indices and how many images were actually
+// released. Returning zero layers keeps the empty frame;
+// cleanup still runs.
+using XrFrameEndLayerProvider =
+    std::function<XrFrameEndSubmission(
+        const XrFrameLiveHandles&,
+        const std::vector<uint32_t>& acquired_indices,
+        uint32_t images_released)>;
+
+// Pure guard for a provider's layer list: every pointer
+// non-null. Returns every problem by name; empty = the list
+// may go to xrEndFrame. A blocked list ends the frame with
+// zero layers instead — xrEndFrame still runs, because an
+// un-ended begun frame wedges the runtime.
+std::vector<std::string> validate_frame_end_layers(
+    const std::vector<const void*>& layers);
+
 // Runs the whole leg: the M19.12 swapchain probe with an
 // observer that, while both swapchains are alive, runs the one
 // bounded frame cycle. `frame_observer`, when set, runs inside
 // the begun frame before acquire/xrEndFrame (M19.14 locate
 // views); `acquired_observer`, when set, runs after both eyes
-// are acquired+waited and before release (M19.17 clear write).
-// Either empty = earlier behaviour unchanged. `path` overrides
+// are acquired+waited and before release (M19.17 clear write);
+// `frame_end_provider`, when set, supplies the layers for
+// xrEndFrame after release (M19.18 layer submission).
+// Any empty = earlier behaviour unchanged. `path` overrides
 // the Vulkan loader name
 // (harness honesty check). Without the OpenXR SDK at build
 // time, or with no runtime answering, this is named
@@ -284,7 +325,9 @@ XrFrameProbe probe_xr_frame_cycle(
     const std::string& path = "",
     const XrFrameObserver& frame_observer = XrFrameObserver{},
     const XrAcquiredImagesObserver& acquired_observer =
-        XrAcquiredImagesObserver{});
+        XrAcquiredImagesObserver{},
+    const XrFrameEndLayerProvider& frame_end_provider =
+        XrFrameEndLayerProvider{});
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR frame cycle completed (probe): session begun, frame

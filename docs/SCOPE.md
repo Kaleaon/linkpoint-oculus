@@ -866,6 +866,28 @@ for it. Full queue in docs/M19-CI.md.
   9760/0, SDK 9758/0. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
 
+- [x] M19.18 projection layer submission probe (Dec 21,
+  2026): the joined leg. In ONE frame, located views build
+  the M19.15 layer while the reference space is kept alive
+  past the locate observer (deferred `xrDestroySpace`, only
+  on the validated path), the M19.17 clear writes both
+  acquired images and waits its fence, both images are
+  released, and the frame leg's new frame-end layer provider
+  hands the layer to `xrEndFrame`; the space is destroyed
+  in the provider cleanup after the `xrEndFrame` attempt on
+  every path. Submission is gated by a pure decision
+  builder — layer built, space alive, shouldRender, both
+  images cleared with the fence signalled, both released —
+  anything less ends the frame with zero layers and every
+  blocker named; a null layer pointer likewise blocks.
+  `layers_submitted` counts only a successful `xrEndFrame`
+  carrying the layer. Startup reports the outcome beside
+  the clear line (today not attempted: no runtime). 12 new
+  harness checks; stub 9772/0, SDK 9770/0. Next is the
+  Filament seam (real scene content over the clear) and
+  the `lp_*` surfaces. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

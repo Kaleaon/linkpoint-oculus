@@ -176,8 +176,8 @@ std::string xr_swapchain_clear_summary(
                        probe.graphics_queue_family) +
                    ")";
         out +=
-            ", fence signalled, zero layers submitted (layer "
-            "submission next)";
+            ", fence signalled, zero layers submitted by the "
+            "standalone clear leg";
         if (!probe.reason.empty()) out += "; " + probe.reason;
         return out;
     }
@@ -532,7 +532,11 @@ void write_clear(const XrSwapchainClearInputs& inputs,
 
 XrSwapchainClearProbe probe_xr_swapchain_clear(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path) {
+    const std::string& path,
+    const XrLocatedViewsObserver& extra_located_observer,
+    const XrFrameEndLayerProvider& frame_end_provider,
+    bool keep_reference_space_alive,
+    XrSwapchainClearLiveState* live_state) {
     XrSwapchainClearProbe out;
     // Inputs validated pre-acquire (M19.16) are kept for the
     // acquired-images observer; both observers run inside the
@@ -540,8 +544,8 @@ XrSwapchainClearProbe probe_xr_swapchain_clear(
     XrSwapchainClearInputs inputs;
     bool inputs_built = false;
     XrLocatedViewsObserver observer =
-        [&](const XrFrameLiveHandles& live, void* /*space*/,
-            const std::vector<ViewMirror>& /*views*/) {
+        [&](const XrFrameLiveHandles& live, void* space,
+            const std::vector<ViewMirror>& views) {
         out.attempted = true;
         inputs = build_xr_swapchain_clear_inputs(
             live.vk_device, live.vk_queue,
@@ -558,14 +562,21 @@ XrSwapchainClearProbe probe_xr_swapchain_clear(
                     std::to_string(
                         inputs.blockers.size() - 1) +
                     " more)";
-            return;
+        } else {
+            out.inputs_ready = true;
+            out.graphics_queue_family =
+                inputs.graphics_queue_family;
+            for (const std::vector<void*>& eye : inputs.images)
+                out.images_per_eye.push_back(
+                    static_cast<uint32_t>(eye.size()));
         }
-        out.inputs_ready = true;
-        out.graphics_queue_family =
-            inputs.graphics_queue_family;
-        for (const std::vector<void*>& eye : inputs.images)
-            out.images_per_eye.push_back(
-                static_cast<uint32_t>(eye.size()));
+        if (live_state)
+            live_state->inputs_ready = out.inputs_ready;
+        // M19.18 builds its layer here whether or not the
+        // clear inputs are ready; the submit decision, not
+        // this observer, is what blocks an unwritten layer.
+        if (extra_located_observer)
+            extra_located_observer(live, space, views);
     };
     XrAcquiredImagesObserver acquired_observer =
         [&](const XrFrameLiveHandles& live,
@@ -615,9 +626,16 @@ XrSwapchainClearProbe probe_xr_swapchain_clear(
                 : "libvulkan.so.1";
 #endif
         write_clear(inputs, plan, loader_path, &out);
+        if (live_state) {
+            live_state->inputs_ready = out.inputs_ready;
+            live_state->write_attempted = out.write_attempted;
+            live_state->fence_signalled = out.fence_signalled;
+            live_state->images_cleared = out.images_cleared;
+        }
     };
     out.locate_probe = probe_xr_locate_views(
-        probe, loader, path, observer, acquired_observer);
+        probe, loader, path, observer, acquired_observer,
+        frame_end_provider, keep_reference_space_alive);
     if (!out.attempted && out.blockers.empty() &&
         out.reason.empty()) {
         // The locate leg stopped before either observer ran;

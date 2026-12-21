@@ -21,9 +21,9 @@
 // at release), submits it on the graphics queue with a fence,
 // and waits on the fence (bounded, 1 s) before returning, so
 // release never races the clear. images_cleared counts only
-// after the fence signals. Still zero layers submitted: the
-// cleared images go back unwritten-to-screen until the next
-// leg puts the M19.15 layer in xrEndFrame.
+// after the fence signals. Standalone this leg still
+// submits zero layers; M19.18 puts the M19.15 layer in
+// xrEndFrame over these cleared images.
 //
 // Pure half (inputs builder, write-plan builder, mirrors,
 // summary) needs no OpenXR/Vulkan headers so the harness pins
@@ -262,23 +262,47 @@ struct XrSwapchainClearProbe {
     std::string reason;
 };
 
+// Live mirror of the clear outcome, updated inside the frame
+// as each step lands (M19.18): the frame-end layer provider
+// runs before this probe returns, so it reads the clear
+// result from here rather than from the returned struct.
+// The pointed-to state must outlive the probe call.
+struct XrSwapchainClearLiveState {
+    bool inputs_ready = false;
+    bool write_attempted = false;
+    bool fence_signalled = false;
+    uint32_t images_cleared = 0;
+};
+
 // Runs the whole leg: the M19.14 locate-views probe with an
 // observer that validates the clear inputs inside the begun
 // frame, plus the acquired-images observer that records and
 // submits the clear between acquire/wait and release and
-// waits its fence. The frame still ends with zero layers.
-// `path` overrides the Vulkan loader name (harness honesty
-// check). Without the OpenXR SDK at build time, or with no
-// runtime answering, this is named not-attempted — never
-// faked handles or a faked clear.
+// waits its fence. Standalone, the frame still ends with
+// zero layers. `extra_located_observer` runs after the clear
+// inputs are validated, inside the same located-views
+// observer (M19.18 builds the projection layer there);
+// `frame_end_provider` and `keep_reference_space_alive`
+// forward to the locate/frame legs; `live_state`, when set,
+// mirrors the clear outcome as it lands. `path` overrides
+// the Vulkan loader name (harness honesty check). Without
+// the OpenXR SDK at build time, or with no runtime
+// answering, this is named not-attempted — never faked
+// handles or a faked clear.
 XrSwapchainClearProbe probe_xr_swapchain_clear(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path = "");
+    const std::string& path = "",
+    const XrLocatedViewsObserver& extra_located_observer =
+        XrLocatedViewsObserver{},
+    const XrFrameEndLayerProvider& frame_end_provider =
+        XrFrameEndLayerProvider{},
+    bool keep_reference_space_alive = false,
+    XrSwapchainClearLiveState* live_state = nullptr);
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR swapchain clear completed (probe): 2 images cleared
 // (indices 1/0, queue family 0), fence signalled, zero layers
-// submitted (layer submission next)", "OpenXR swapchain clear
+// submitted by the standalone clear leg", "OpenXR swapchain clear
 // inputs ready (probe): ..., not cleared (no acquired pair)",
 // "OpenXR swapchain clear not attempted: <first blocker> (+N
 // more)", or "OpenXR swapchain clear failed: <reason>".

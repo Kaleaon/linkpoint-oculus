@@ -121,8 +121,8 @@ std::string xr_projection_layer_summary(
                    std::to_string(probe.eyes[1].height) +
                    " per eye";
         out +=
-            ", not submitted (swapchain images unwritten — "
-            "clear leg next)";
+            ", not submitted by the standalone projection "
+            "leg (submission is the M19.18 leg)";
         if (!probe.reason.empty()) out += "; " + probe.reason;
         return out;
     }

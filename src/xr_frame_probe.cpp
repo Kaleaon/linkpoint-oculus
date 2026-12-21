@@ -94,6 +94,17 @@ XrFrameInputs build_xr_frame_inputs(
     return inputs;
 }
 
+std::vector<std::string> validate_frame_end_layers(
+    const std::vector<const void*>& layers) {
+    std::vector<std::string> problems;
+    for (size_t i = 0; i < layers.size(); ++i)
+        if (layers[i] == nullptr)
+            problems.push_back("frame-end layer " +
+                               std::to_string(i) +
+                               " pointer is null");
+    return problems;
+}
+
 std::string xr_frame_summary(const XrFrameProbe& probe) {
     if (probe.frame_ended) {
         std::string out =
@@ -106,7 +117,10 @@ std::string xr_frame_summary(const XrFrameProbe& probe) {
             std::to_string(probe.images_acquired) + "/" +
             std::to_string(probe.images_waited) + "/" +
             std::to_string(probe.images_released) +
-            ", frame ended, session " +
+            ", frame ended (" +
+            std::to_string(probe.layers_submitted) +
+            (probe.layers_submitted == 1 ? " layer" : " layers") +
+            " submitted), session " +
             (probe.session_ended ? "ended" : "not ended");
         if (!probe.reason.empty()) out += "; " + probe.reason;
         return out;
@@ -213,7 +227,8 @@ XrFrameProbe probe_xr_frame_cycle(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
     const std::string& path,
     const XrFrameObserver& frame_observer,
-    const XrAcquiredImagesObserver& acquired_observer) {
+    const XrAcquiredImagesObserver& acquired_observer,
+    const XrFrameEndLayerProvider& frame_end_provider) {
     XrFrameProbe out;
     XrSwapchainObserver observer =
         [&](const XrSwapchainLiveHandles& live) {
@@ -376,20 +391,48 @@ XrFrameProbe probe_xr_frame_cycle(
                         }
                     }
                 }
+                // M19.18: layers for xrEndFrame, asked for
+                // only now — after release, when a provider
+                // can honestly know whether the images were
+                // written and handed back. A blocked layer
+                // list still ends the frame, with zero
+                // layers and the blocker named.
+                XrFrameEndSubmission submission;
+                if (frame_end_provider)
+                    submission = frame_end_provider(
+                        live_frame, out.acquired_image_indices,
+                        out.images_released);
+                const std::vector<std::string> layer_problems =
+                    validate_frame_end_layers(submission.layers);
                 FrameEndInfoMirror frame_end;
                 frame_end.display_time =
                     out.predicted_display_time;
                 frame_end.environment_blend_mode =
                     inputs.blend_mode;
+                if (layer_problems.empty() &&
+                    !submission.layers.empty()) {
+                    frame_end.layer_count = static_cast<uint32_t>(
+                        submission.layers.size());
+                    frame_end.layers = submission.layers.data();
+                } else if (!layer_problems.empty() &&
+                           out.reason.empty()) {
+                    out.reason = layer_problems[0] +
+                                 " — frame ended with zero "
+                                 "layers";
+                }
                 rc = xrEndFrame(
                     session,
                     reinterpret_cast<const XrFrameEndInfo*>(
                         &frame_end));
                 if (XR_SUCCEEDED(rc)) {
                     out.frame_ended = true;
+                    out.layers_submitted = frame_end.layer_count;
                 } else if (out.reason.empty()) {
                     fail(&out, rc, "xrEndFrame failed");
                 }
+                // Whatever the layers named (reference space)
+                // dies only after xrEndFrame was attempted.
+                if (submission.cleanup) submission.cleanup();
             } else {
                 fail(&out, rc, "xrBeginFrame failed");
             }
@@ -445,7 +488,8 @@ XrFrameProbe probe_xr_frame_cycle(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
     const std::string& path,
     const XrFrameObserver&,
-    const XrAcquiredImagesObserver&) {
+    const XrAcquiredImagesObserver&,
+    const XrFrameEndLayerProvider&) {
     XrFrameProbe out;
     out.swapchain_probe =
         probe_create_xr_swapchains(probe, loader, path);
