@@ -219,7 +219,9 @@ using XrLocatedViewsObserver = std::function<void(
 // before returning. `located_observer`, when set, runs with
 // the validated views and the still-live space just before
 // destruction (M19.15 projection layer); empty = M19.14
-// behaviour unchanged. `path` overrides the Vulkan loader name
+// behaviour unchanged. `acquired_observer` forwards to the
+// frame leg (M19.17 clear write, after acquire+wait, before
+// release). `path` overrides the Vulkan loader name
 // (harness honesty check). Without the OpenXR SDK at build
 // time, or with no runtime answering, this is named
 // not-attempted — never faked views.
@@ -227,7 +229,9 @@ XrLocateViewsProbe probe_xr_locate_views(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
     const std::string& path = "",
     const XrLocatedViewsObserver& located_observer =
-        XrLocatedViewsObserver{});
+        XrLocatedViewsObserver{},
+    const XrAcquiredImagesObserver& acquired_observer =
+        XrAcquiredImagesObserver{});
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR located views (probe): LOCAL reference space created

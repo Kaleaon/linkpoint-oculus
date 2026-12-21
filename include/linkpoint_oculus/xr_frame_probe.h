@@ -241,9 +241,10 @@ struct XrFrameLiveHandles {
     std::vector<SwapchainEyeInputs> eyes;
     std::vector<uint32_t> images_per_eye;
     // Vulkan handles + per-eye VkImage lists alive around the
-    // frame (M19.16 clear leg). The observer runs before
-    // acquire, so these name what a later leg will clear,
-    // never images already handed over.
+    // frame (M19.16/M19.17 clear legs). The frame observer
+    // runs before acquire (inputs only); the acquired-images
+    // observer runs after acquire+wait, when the indexed
+    // images are actually handed over and writable.
     void* vk_device = nullptr;  // VkDevice
     void* vk_queue = nullptr;   // VkQueue
     int32_t graphics_queue_family = kNoQueueFamily;
@@ -254,11 +255,26 @@ struct XrFrameLiveHandles {
 using XrFrameObserver =
     std::function<void(const XrFrameLiveHandles&)>;
 
+// Live acquired images handed to an observer after BOTH eyes
+// were acquired and waited, before either is released
+// (M19.17 clear write) — the only window in which writing
+// the swapchain images is valid. `acquired_indices` is in
+// eye order, indexing XrFrameLiveHandles::images per eye.
+// The observer must finish any GPU work it submits (fence
+// wait) before returning: release follows immediately. It
+// runs only on a shouldRender frame where every acquire and
+// wait succeeded; a partial acquire never reaches it.
+using XrAcquiredImagesObserver = std::function<void(
+    const XrFrameLiveHandles&,
+    const std::vector<uint32_t>& acquired_indices)>;
+
 // Runs the whole leg: the M19.12 swapchain probe with an
 // observer that, while both swapchains are alive, runs the one
 // bounded frame cycle. `frame_observer`, when set, runs inside
 // the begun frame before acquire/xrEndFrame (M19.14 locate
-// views); empty = M19.13 behaviour unchanged. `path` overrides
+// views); `acquired_observer`, when set, runs after both eyes
+// are acquired+waited and before release (M19.17 clear write).
+// Either empty = earlier behaviour unchanged. `path` overrides
 // the Vulkan loader name
 // (harness honesty check). Without the OpenXR SDK at build
 // time, or with no runtime answering, this is named
@@ -266,7 +282,9 @@ using XrFrameObserver =
 XrFrameProbe probe_xr_frame_cycle(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
     const std::string& path = "",
-    const XrFrameObserver& frame_observer = XrFrameObserver{});
+    const XrFrameObserver& frame_observer = XrFrameObserver{},
+    const XrAcquiredImagesObserver& acquired_observer =
+        XrAcquiredImagesObserver{});
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR frame cycle completed (probe): session begun, frame

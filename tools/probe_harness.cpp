@@ -3270,6 +3270,51 @@ int main(int argc, char** argv) {
                       .blockers.size() == 8,
               "xrclear: every missing input blocks by name");
 
+        // M19.17 write plan: acquired indices select the
+        // exact image per eye; anything else blocks by name.
+        const XrSwapchainClearWritePlan plan =
+            build_xr_swapchain_clear_write_plan(built, {1, 0});
+        check(plan.ready() && plan.images.size() == 2 &&
+                  plan.images[0] == &img_b &&
+                  plan.images[1] == &img_c &&
+                  plan.barrier_old_layout ==
+                      kVkImageLayoutUndefined &&
+                  plan.clear_layout ==
+                      kVkImageLayoutTransferDstOptimal &&
+                  plan.release_layout ==
+                      kVkImageLayoutColorAttachmentOptimal,
+              "xrclear: write plan selects acquired images");
+        check(build_xr_swapchain_clear_write_plan(built, {2, 0})
+                      .blockers.size() == 1,
+              "xrclear: out-of-range acquired index blocks");
+        check(build_xr_swapchain_clear_write_plan(built, {0})
+                      .blockers.size() == 1,
+              "xrclear: one-eye acquired list blocks");
+        const XrSwapchainClearInputs blocked_inputs =
+            build_xr_swapchain_clear_inputs(
+                nullptr, &queue_token, 0,
+                kSwapchainUsageFlags, 43, images, eyes,
+                kSwapchainClearColor);
+        check(build_xr_swapchain_clear_write_plan(
+                  blocked_inputs, {0, 0})
+                      .blockers.size() == 1,
+              "xrclear: blocked inputs carry into the plan");
+        check(kVkStructureTypeImageMemoryBarrier == 45 &&
+                  kVkStructureTypeCommandPoolCreateInfo == 39 &&
+                  kVkStructureTypeSubmitInfo == 4 &&
+                  kVkImageLayoutTransferDstOptimal == 7 &&
+                  kVkAccessTransferWriteBit == 0x1000 &&
+                  kSwapchainClearFenceTimeoutNs == 1000000000,
+              "xrclear: Vulkan constants pinned");
+        VkImageMemoryBarrierMirror barrier;
+        check(barrier.s_type == 45 &&
+                  barrier.src_queue_family_index ==
+                      kVkQueueFamilyIgnored &&
+                  barrier.subresource_range.aspect_mask ==
+                      kVkImageAspectColorBit &&
+                  barrier.subresource_range.level_count == 1,
+              "xrclear: barrier mirror defaults sane");
+
         XrSwapchainClearProbe made;
         made.attempted = made.inputs_ready = true;
         made.graphics_queue_family = 0;
@@ -3279,8 +3324,30 @@ int main(int argc, char** argv) {
                       "OpenXR swapchain clear inputs ready "
                       "(probe): VkDevice + queue family 0, "
                       "images 3/3, transfer-dst usage, not "
-                      "cleared (acquire-order leg next)",
+                      "cleared (no acquired pair this frame)",
               "xrclear: ready summary never claims a clear");
+        XrSwapchainClearProbe cleared;
+        cleared.attempted = cleared.inputs_ready = true;
+        cleared.write_attempted = cleared.fence_signalled =
+            true;
+        cleared.graphics_queue_family = 0;
+        cleared.acquired_indices = {1, 0};
+        cleared.images_cleared = 2;
+        check(xr_swapchain_clear_summary(cleared) ==
+                  "OpenXR swapchain clear completed (probe): "
+                  "2 images cleared (indices 1/0, queue "
+                  "family 0), fence signalled, zero layers "
+                  "submitted (layer submission next)",
+              "xrclear: cleared summary after fence signals");
+        XrSwapchainClearProbe unfenced = cleared;
+        unfenced.fence_signalled = false;
+        unfenced.reason = "clear fence did not signal";
+        unfenced.vk_result_reported = true;
+        unfenced.vk_result = 2;
+        check(xr_swapchain_clear_summary(unfenced) ==
+                  "OpenXR swapchain clear failed: clear fence "
+                  "did not signal (VkResult 2)",
+              "xrclear: unfenced clear never reads completed");
         XrSwapchainClearProbe failed;
         failed.attempted = true;
         failed.reason = "no VkQueue for the swapchain clear";

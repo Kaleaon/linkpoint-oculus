@@ -186,7 +186,8 @@ bool fail(XrLocateViewsProbe* out, XrResult rc,
 XrLocateViewsProbe probe_xr_locate_views(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
     const std::string& path,
-    const XrLocatedViewsObserver& located_observer) {
+    const XrLocatedViewsObserver& located_observer,
+    const XrAcquiredImagesObserver& acquired_observer) {
     XrLocateViewsProbe out;
     XrFrameObserver observer =
         [&](const XrFrameLiveHandles& live) {
@@ -305,8 +306,8 @@ XrLocateViewsProbe probe_xr_locate_views(
             out.views_validated = false;
         }
     };
-    out.frame_probe =
-        probe_xr_frame_cycle(probe, loader, path, observer);
+    out.frame_probe = probe_xr_frame_cycle(
+        probe, loader, path, observer, acquired_observer);
     if (!out.attempted && out.blockers.empty() &&
         out.reason.empty()) {
         // The frame leg stopped before the observer ran; its
@@ -322,8 +323,10 @@ XrLocateViewsProbe probe_xr_locate_views(
 XrLocateViewsProbe probe_xr_locate_views(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
     const std::string& path,
-    const XrLocatedViewsObserver& located_observer) {
+    const XrLocatedViewsObserver& located_observer,
+    const XrAcquiredImagesObserver& acquired_observer) {
     (void)located_observer;  // no SDK: never any live views
+    (void)acquired_observer;  // no SDK: never any live images
     XrLocateViewsProbe out;
     out.frame_probe = probe_xr_frame_cycle(probe, loader, path);
     out.blockers = out.frame_probe.blockers;

@@ -212,7 +212,8 @@ bool fail(XrFrameProbe* out, XrResult rc, const char* what) {
 XrFrameProbe probe_xr_frame_cycle(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
     const std::string& path,
-    const XrFrameObserver& frame_observer) {
+    const XrFrameObserver& frame_observer,
+    const XrAcquiredImagesObserver& acquired_observer) {
     XrFrameProbe out;
     XrSwapchainObserver observer =
         [&](const XrSwapchainLiveHandles& live) {
@@ -281,28 +282,26 @@ XrFrameProbe probe_xr_frame_cycle(
                     &frame_begin));
             if (XR_SUCCEEDED(rc)) {
                 out.frame_begun = true;
-                if (frame_observer) {
-                    XrFrameLiveHandles live_frame;
-                    live_frame.instance = instance;
-                    live_frame.session = session;
-                    live_frame.predicted_display_time =
-                        out.predicted_display_time;
-                    live_frame.view_configuration_type =
-                        inputs.view_configuration_type;
-                    live_frame.should_render = out.should_render;
-                    live_frame.swapchains = live.swapchains;
-                    live_frame.eyes = live.eyes;
-                    live_frame.images_per_eye =
-                        live.images_per_eye;
-                    live_frame.vk_device = live.vk_device;
-                    live_frame.vk_queue = live.vk_queue;
-                    live_frame.graphics_queue_family =
-                        live.graphics_queue_family;
-                    live_frame.usage_flags = live.usage_flags;
-                    live_frame.format = live.format;
-                    live_frame.images = live.images;
-                    frame_observer(live_frame);
-                }
+                XrFrameLiveHandles live_frame;
+                live_frame.instance = instance;
+                live_frame.session = session;
+                live_frame.predicted_display_time =
+                    out.predicted_display_time;
+                live_frame.view_configuration_type =
+                    inputs.view_configuration_type;
+                live_frame.should_render = out.should_render;
+                live_frame.swapchains = live.swapchains;
+                live_frame.eyes = live.eyes;
+                live_frame.images_per_eye =
+                    live.images_per_eye;
+                live_frame.vk_device = live.vk_device;
+                live_frame.vk_queue = live.vk_queue;
+                live_frame.graphics_queue_family =
+                    live.graphics_queue_family;
+                live_frame.usage_flags = live.usage_flags;
+                live_frame.format = live.format;
+                live_frame.images = live.images;
+                if (frame_observer) frame_observer(live_frame);
                 if (out.should_render) {
                     std::vector<XrSwapchain> acquired;
                     for (void* handle : live.swapchains) {
@@ -344,6 +343,19 @@ XrFrameProbe probe_xr_frame_cycle(
                         }
                         ++out.images_waited;
                     }
+                    // M19.17: both eyes acquired and waited —
+                    // the only valid write window. A partial
+                    // acquire/wait never reaches the observer;
+                    // release below still runs for whatever
+                    // was acquired.
+                    if (acquired_observer &&
+                        acquired.size() ==
+                            live.swapchains.size() &&
+                        out.images_waited ==
+                            live.swapchains.size())
+                        acquired_observer(
+                            live_frame,
+                            out.acquired_image_indices);
                     // Release everything acquired, reverse
                     // order, whatever happened above.
                     for (auto it = acquired.rbegin();
@@ -432,7 +444,8 @@ XrFrameProbe probe_xr_frame_cycle(
 XrFrameProbe probe_xr_frame_cycle(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
     const std::string& path,
-    const XrFrameObserver&) {
+    const XrFrameObserver&,
+    const XrAcquiredImagesObserver&) {
     XrFrameProbe out;
     out.swapchain_probe =
         probe_create_xr_swapchains(probe, loader, path);

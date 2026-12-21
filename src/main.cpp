@@ -173,13 +173,12 @@ std::string projection_layer_summary(
         lpoculus::probe_xr_projection_layer(probe, loader));
 }
 
-// M19.16: clear-leg plumbing inside the M19.14 begun frame —
-// VkDevice/VkQueue/queue family + per-eye VkImage handles
-// threaded through the live-handle chain, swapchains created
-// with transfer-dst usage, clear inputs built and validated.
-// Nothing is cleared yet (the observer runs before acquire);
-// gate blockers still block by name, so today this prints why
-// no clear inputs were attempted.
+// M19.16/M19.17: swapchain clear — inputs validated inside
+// the M19.14 begun frame, then the write itself between
+// acquire/wait and release (barriers + vkCmdClearColorImage +
+// fence wait; still zero layers submitted). Gate blockers
+// still block by name, so today this prints why no clear was
+// attempted.
 std::string swapchain_clear_summary(
     const lpoculus::ProbeResult& probe,
     const lpoculus::VulkanLoaderProbe& loader) {

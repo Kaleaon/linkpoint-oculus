@@ -836,6 +836,36 @@ for it. Full queue in docs/M19-CI.md.
   9752/0, SDK 9750/0. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
 
+
+- [x] M19.17 swapchain clear write probe (Dec 21, 2026):
+  the write itself. New acquired-images observer hook in the
+  frame leg (forwarded through locate-views; empty = earlier
+  behaviour unchanged) runs only after BOTH eyes are acquired
+  and waited and before either is released — a partial
+  acquire never reaches it. There the clear probe records one
+  command buffer (barrier UNDEFINED -> TRANSFER_DST_OPTIMAL,
+  `vkCmdClearColorImage` per eye with the M19.16 colour,
+  barrier TRANSFER_DST_OPTIMAL ->
+  COLOR_ATTACHMENT_OPTIMAL for release), submits it on the
+  graphics queue with a fence, and waits the fence (bounded
+  1 s) before returning so release never races the clear;
+  `images_cleared` counts only after the fence signals, and
+  a fence timeout names itself and deliberately leaks the
+  pool/fence rather than destroying in-use objects. Pure
+  write-plan builder selects the acquired image per eye and
+  blocks by name on blocked inputs, non-two/out-of-range
+  indices, or both eyes selecting one image; Vulkan mirrors
+  size-asserted (barrier 72 B, submit 72 B, pool/allocate/
+  begin/fence 24/32/32/24 B), entry points resolved from the
+  dynamically loaded loader before anything is created.
+  Still zero layers submitted — next leg puts the M19.15
+  projection layer in `xrEndFrame` over the cleared images,
+  then the Filament seam / `lp_*` surfaces. Startup reports
+  the outcome beside the projection line (today not
+  attempted: no runtime). 8 new harness checks; stub
+  9760/0, SDK 9758/0. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

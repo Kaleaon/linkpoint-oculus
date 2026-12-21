@@ -523,6 +523,36 @@ runtime it honestly reports not attempted. 19 new harness
 checks; stub 9752 checks / 0 failures, SDK 9750 / 0.
 UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.17 — swapchain clear write probe (Dec 21, 2026)
+
+The write M19.16 plumbed for. A new acquired-images observer
+hook in the frame leg (forwarded through locate-views;
+empty = earlier behaviour unchanged) runs only after both
+eyes are acquired and waited and before either is released;
+a partial acquire/wait never reaches it. In that window the
+clear probe records one command buffer — barrier UNDEFINED
+-> TRANSFER_DST_OPTIMAL, `vkCmdClearColorImage` per eye,
+barrier TRANSFER_DST_OPTIMAL -> COLOR_ATTACHMENT_OPTIMAL
+(the layout the compositor expects at release) — submits it
+on the graphics queue with a fence and waits the fence
+(bounded 1 s) before returning, so release never races the
+clear. `images_cleared` counts only after the fence
+signals; a timeout names itself and deliberately leaks the
+command pool/fence rather than destroying in-use objects.
+The pure write-plan builder selects the acquired image per
+eye and blocks by name on blocked inputs, non-two or
+out-of-range indices, or both eyes selecting one image;
+Vulkan mirrors are size-asserted (image barrier 72 B,
+submit 72 B, pool/allocate/begin/fence 24/32/32/24 B) and
+all twelve command entry points resolve from the
+dynamically loaded loader before anything is created.
+Still zero layers submitted: the next leg puts the M19.15
+projection layer in `xrEndFrame` over the cleared images.
+Startup reports the outcome beside the projection line;
+with no runtime it honestly reports not attempted. 8 new
+harness checks; stub 9760 checks / 0 failures, SDK 9758 / 0.
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
