@@ -290,6 +290,10 @@ XrFrameProbe probe_xr_frame_cycle(
                     live_frame.view_configuration_type =
                         inputs.view_configuration_type;
                     live_frame.should_render = out.should_render;
+                    live_frame.swapchains = live.swapchains;
+                    live_frame.eyes = live.eyes;
+                    live_frame.images_per_eye =
+                        live.images_per_eye;
                     frame_observer(live_frame);
                 }
                 if (out.should_render) {

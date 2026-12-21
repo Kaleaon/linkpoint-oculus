@@ -239,6 +239,7 @@
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
 #include "linkpoint_oculus/xr_locate_views_probe.h"
+#include "linkpoint_oculus/xr_projection_layer_probe.h"
 #include "linkpoint_oculus/xr_swapchain_probe.h"
 #include "linkpoint_oculus/xr_vulkan_session_probe.h"
 #include "linkpoint_oculus/xr_recenter.h"
@@ -2991,6 +2992,178 @@ int main(int argc, char** argv) {
         check(!bogus.reference_space_created ||
                   bogus.reference_space_destroyed,
               "xrlocate: created space is always destroyed");
+    }
+    // --- M19.15: projection layer construction ----------------------
+    {
+        check(kXrTypeCompositionLayerProjection == 35 &&
+                  kXrTypeCompositionLayerProjectionView == 48 &&
+                  kCompositionLayerFlagsNone == 0,
+              "xrproj: sTypes and opaque flags are pinned");
+        check(sizeof(void*) != 8 ||
+                  (sizeof(Rect2DiMirror) == 16 &&
+                   sizeof(SwapchainSubImageMirror) == 32 &&
+                   sizeof(CompositionLayerProjectionViewMirror) ==
+                       96 &&
+                   sizeof(CompositionLayerProjectionMirror) ==
+                       48),
+              "xrproj: mirrors match the 1.1.65 ABI sizes");
+        ViewMirror eye;
+        eye.pose.position = {-0.032f, 1.6f, 0.0f};
+        eye.fov = {-0.9f, 0.9f, 0.8f, -0.8f};
+        ViewMirror other = eye;
+        other.pose.position.x = 0.032f;
+        int space_token = 0;
+        int left_token = 0;
+        int right_token = 0;
+        const std::vector<SwapchainEyeInputs> eyes = {
+            {2064, 2208, 1}, {2064, 2208, 1}};
+        const XrProjectionLayerInputs built =
+            build_xr_projection_layer_inputs(
+                &space_token, {eye, other},
+                {&left_token, &right_token}, eyes);
+        check(built.ready() && built.views.size() == 2,
+              "xrproj: two located views build a ready layer");
+        check(built.views[0].type ==
+                      kXrTypeCompositionLayerProjectionView &&
+                  built.views[0].pose.position.x == -0.032f &&
+                  built.views[1].pose.position.x == 0.032f &&
+                  built.views[0].fov.angle_left == -0.9f &&
+                  built.views[1].fov.angle_up == 0.8f,
+              "xrproj: pose/FOV carried per eye in order");
+        check(built.views[0].sub_image.swapchain ==
+                      &left_token &&
+                  built.views[1].sub_image.swapchain ==
+                      &right_token &&
+                  built.views[0].sub_image.image_rect
+                          .extent_width == 2064 &&
+                  built.views[0].sub_image.image_rect
+                          .extent_height == 2208 &&
+                  built.views[1].sub_image.image_rect.offset_x ==
+                      0 &&
+                  built.views[1].sub_image.image_array_index ==
+                      0,
+              "xrproj: sub-images name each eye's full extent");
+        const CompositionLayerProjectionMirror layer =
+            built.layer_for(built.views.data());
+        check(layer.type ==
+                      kXrTypeCompositionLayerProjection &&
+                  layer.space == &space_token &&
+                  layer.view_count == 2 &&
+                  layer.views == built.views.data() &&
+                  layer.layer_flags == 0 && layer.next == nullptr,
+              "xrproj: layer mirror names space/views/flags");
+        check(build_xr_projection_layer_inputs(
+                  nullptr, {eye, other},
+                  {&left_token, &right_token}, eyes)
+                      .blockers.size() == 1,
+              "xrproj: null space blocks by name");
+        check(build_xr_projection_layer_inputs(
+                  &space_token, {eye},
+                  {&left_token, &right_token}, eyes)
+                      .blockers.size() == 1,
+              "xrproj: one located view blocks by name");
+        ViewMirror bad = eye;
+        bad.pose.orientation.w = 2.0f;
+        const XrProjectionLayerInputs bad_view =
+            build_xr_projection_layer_inputs(
+                &space_token, {bad, other},
+                {&left_token, &right_token}, eyes);
+        check(!bad_view.ready() && bad_view.views.empty(),
+              "xrproj: invalid located view blocks the layer");
+        check(build_xr_projection_layer_inputs(
+                  &space_token, {eye, other},
+                  {&left_token, &left_token}, eyes)
+                      .blockers.size() == 1,
+              "xrproj: same swapchain both eyes blocks");
+        check(build_xr_projection_layer_inputs(
+                  &space_token, {eye, other},
+                  {&left_token, nullptr}, eyes)
+                      .blockers.size() == 1,
+              "xrproj: null swapchain blocks by name");
+        const std::vector<SwapchainEyeInputs> zero_eyes = {
+            {0, 2208, 1}, {2064, 0, 1}};
+        check(build_xr_projection_layer_inputs(
+                  &space_token, {eye, other},
+                  {&left_token, &right_token}, zero_eyes)
+                      .blockers.size() == 2,
+              "xrproj: zero extents block per eye");
+        check(build_xr_projection_layer_inputs(
+                  &space_token, {}, {}, {})
+                      .blockers.size() == 3,
+              "xrproj: every missing input blocks by name");
+
+        XrProjectionLayerProbe made;
+        made.attempted = made.layer_built = true;
+        made.view_count = 2;
+        made.eyes = eyes;
+        check(!made.layer_submitted &&
+                  xr_projection_layer_summary(made) ==
+                      "OpenXR projection layer built (probe): "
+                      "2 views, 2064x2208 / 2064x2208 per eye, "
+                      "not submitted (swapchain images "
+                      "unwritten — clear leg next)",
+              "xrproj: built summary never claims submission");
+        XrProjectionLayerProbe failed;
+        failed.attempted = true;
+        failed.reason = "both eyes name the same swapchain";
+        check(xr_projection_layer_summary(failed) ==
+                  "OpenXR projection layer failed: both eyes "
+                  "name the same swapchain",
+              "xrproj: failure summary carries the reason");
+        XrProjectionLayerProbe not_attempted;
+        not_attempted.blockers = {"first blocker",
+                                  "second blocker"};
+        check(xr_projection_layer_summary(not_attempted) ==
+                  "OpenXR projection layer not attempted: "
+                  "first blocker (+1 more)",
+              "xrproj: not-attempted summary counts extras");
+
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        loader.version_reported = true;
+        loader.api_major = 1;
+        loader.api_minor = 3;
+        loader.instance_extensions_reported = true;
+        const XrProjectionLayerProbe absent_live =
+            probe_xr_projection_layer(ProbeResult{}, loader);
+        check(!absent_live.attempted &&
+                  !absent_live.layer_built &&
+                  !absent_live.layer_submitted &&
+                  !absent_live.blockers.empty() &&
+                  xr_projection_layer_summary(absent_live)
+                          .find("OpenXR projection layer not "
+                                "attempted:") == 0,
+              "xrproj: absent probe never reaches the layer");
+        ProbeResult full;
+        full.kind = ProbeKind::kPresent;
+        full.selected_view_configuration =
+            kViewConfigPrimaryStereo;
+        full.selected_blend_mode = kBlendModeOpaque;
+        ProbeViewInfo view_info;
+        view_info.recommended_width = 2064;
+        view_info.recommended_height = 2208;
+        view_info.max_width = 4096;
+        view_info.max_height = 4096;
+        view_info.recommended_sample_count = 1;
+        view_info.max_sample_count = 1;
+        full.views = {view_info, view_info};
+        full.vulkan_enable_supported = true;
+        full.vulkan_requirements_reported = true;
+        full.vulkan_min_api_version = pack_xr_version(1, 0, 0);
+        full.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        full.vulkan_instance_extensions_reported = true;
+        full.vulkan_device_extensions_reported = true;
+        const XrProjectionLayerProbe bogus =
+            probe_xr_projection_layer(
+                full, loader, "/nonexistent/libvulkan.so.1");
+        std::printf("xrproj live: %s\n",
+                    xr_projection_layer_summary(bogus).c_str());
+        check(!bogus.layer_built && !bogus.attempted &&
+                  !bogus.layer_submitted &&
+                  (!bogus.blockers.empty() ||
+                   !bogus.reason.empty()),
+              "xrproj: ready probe without runtime is honest");
     }
     // --- Base bridge honesty + login request shape -------------------
     {

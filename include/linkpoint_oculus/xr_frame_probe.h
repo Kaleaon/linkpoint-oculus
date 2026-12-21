@@ -234,6 +234,12 @@ struct XrFrameLiveHandles {
     int64_t predicted_display_time = 0;
     int32_t view_configuration_type = kNoViewConfig;
     bool should_render = false;
+    // Per-eye swapchains alive around the frame (M19.15
+    // projection layer), with the extents they were created
+    // with and their enumerated image counts.
+    std::vector<void*> swapchains;  // XrSwapchain, eye order
+    std::vector<SwapchainEyeInputs> eyes;
+    std::vector<uint32_t> images_per_eye;
 };
 using XrFrameObserver =
     std::function<void(const XrFrameLiveHandles&)>;

@@ -30,6 +30,7 @@
 #include "linkpoint_oculus/vulkan_loader_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
 #include "linkpoint_oculus/xr_locate_views_probe.h"
+#include "linkpoint_oculus/xr_projection_layer_probe.h"
 #include "linkpoint_oculus/xr_swapchain_probe.h"
 #include "linkpoint_oculus/xr_vulkan_session_probe.h"
 #include "linkpoint_oculus/xr_session.h"
@@ -159,6 +160,18 @@ std::string locate_views_summary(
         lpoculus::probe_xr_locate_views(probe, loader));
 }
 
+// M19.15: projection layer built live inside the M19.14 begun
+// frame from the located views + per-eye swapchains, validated
+// and deliberately not submitted (images unwritten until the
+// clear leg). Gate blockers still block by name, so today this
+// prints why no layer was attempted.
+std::string projection_layer_summary(
+    const lpoculus::ProbeResult& probe,
+    const lpoculus::VulkanLoaderProbe& loader) {
+    return lpoculus::xr_projection_layer_summary(
+        lpoculus::probe_xr_projection_layer(probe, loader));
+}
+
 // Flushes the report queue and deletes the files of the reports
 // that were accepted (2xx). Runs on a background thread at launch
 // and after login, never on the UI thread or the crash path.
@@ -236,6 +249,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     const std::string frame_text = frame_summary(probe, loader);
     const std::string locate_text =
         locate_views_summary(probe, loader);
+    const std::string projection_text =
+        projection_layer_summary(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
@@ -246,6 +261,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     lpoculus::LpLog::i("startup", swapchain_text);
     lpoculus::LpLog::i("startup", frame_text);
     lpoculus::LpLog::i("startup", locate_text);
+    lpoculus::LpLog::i("startup", projection_text);
     // Flush at launch on a background thread: a crashed run's queue
     // goes out first, without blocking the mirror window.
     lpoculus::DiagnosticsReporter* reporter_ptr = reporter.get();
@@ -282,6 +298,8 @@ int main() {
     const std::string frame_text = frame_summary(probe, loader);
     const std::string locate_text =
         locate_views_summary(probe, loader);
+    const std::string projection_text =
+        projection_layer_summary(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
@@ -292,15 +310,18 @@ int main() {
     lpoculus::LpLog::i("startup", swapchain_text);
     lpoculus::LpLog::i("startup", frame_text);
     lpoculus::LpLog::i("startup", locate_text);
+    lpoculus::LpLog::i("startup", projection_text);
     // Console build: no HTTP client, so this keeps everything
     // queued (and prints the count) instead of pretending to send.
     flush_and_prune(report_dir, reporter.get());
-    std::printf("%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n",
+    std::printf(
+        "%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n",
                 probe_text.c_str(), base_text.c_str(),
                 loader_text.c_str(), instance_text.c_str(),
                 device_text.c_str(), logical_device_text.c_str(),
                 session_text.c_str(), swapchain_text.c_str(),
-                frame_text.c_str(), locate_text.c_str());
+                frame_text.c_str(), locate_text.c_str(),
+                projection_text.c_str());
     std::printf("diagnostics: %zu queued report(s) in %s\n",
                 reporter->pending_count(), report_dir.c_str());
     return 0;

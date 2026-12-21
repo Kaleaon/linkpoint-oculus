@@ -468,6 +468,34 @@ build's fabricated-ready-probe attempt honestly answers no
 runtime — no views are faked. UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+
+## M19.15 — projection layer construction probe (Dec 21, 2026)
+
+New `xr_projection_layer_probe` module plus a located-views
+observer hook into the M19.14 probe (runs with the validated
+views and the still-live reference space inside the begun
+frame, before `xrDestroySpace`; empty observer = M19.14
+behaviour unchanged; frame live handles now carry the per-eye
+swapchains, extents, and image counts from M19.12). Pure
+half: mirrors verified against the pinned 1.1.65 headers
+(`XrRect2Di` 16 B, `XrSwapchainSubImage` 32 B,
+`XrCompositionLayerProjectionView` 96 B / type 48,
+`XrCompositionLayerProjection` 48 B / type 35, layer flags 0
+for the opaque blend mode), and the builder (exactly two
+validated views — M19.14 validation re-run — non-null space,
+non-null distinct per-eye swapchains, positive extents
+fitting `XrRect2Di`; each sub-image is the full extent at
+offset 0,0, array index 0; the layer mirror is materialised
+only at the views array's final address). Live half builds
+and validates the layer inside the frame and deliberately
+does not submit it: the swapchain images are unwritten, so
+the frame still ends with zero layers — the Vulkan clear leg
+(image handles + device/queue plumbing) comes before any
+submission. Startup reports the outcome beside the locate
+line; with no runtime it honestly reports not attempted. 18
+new harness checks; stub 9733 checks / 0 failures, SDK 9731 /
+0. UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

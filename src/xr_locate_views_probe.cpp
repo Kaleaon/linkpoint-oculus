@@ -185,7 +185,8 @@ bool fail(XrLocateViewsProbe* out, XrResult rc,
 
 XrLocateViewsProbe probe_xr_locate_views(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path) {
+    const std::string& path,
+    const XrLocatedViewsObserver& located_observer) {
     XrLocateViewsProbe out;
     XrFrameObserver observer =
         [&](const XrFrameLiveHandles& live) {
@@ -294,6 +295,8 @@ XrLocateViewsProbe probe_xr_locate_views(
                         " more)";
             }
         }
+        if (out.views_validated && located_observer)
+            located_observer(live, space, out.views);
         const XrResult destroy_rc = xrDestroySpace(space);
         if (XR_SUCCEEDED(destroy_rc)) {
             out.reference_space_destroyed = true;
@@ -318,7 +321,9 @@ XrLocateViewsProbe probe_xr_locate_views(
 
 XrLocateViewsProbe probe_xr_locate_views(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path) {
+    const std::string& path,
+    const XrLocatedViewsObserver& located_observer) {
+    (void)located_observer;  // no SDK: never any live views
     XrLocateViewsProbe out;
     out.frame_probe = probe_xr_frame_cycle(probe, loader, path);
     out.blockers = out.frame_probe.blockers;

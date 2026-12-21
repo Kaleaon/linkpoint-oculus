@@ -290,6 +290,7 @@ XrSwapchainProbe probe_create_xr_swapchains(
             for (XrSwapchain swapchain : swapchains)
                 live_swapchains.swapchains.push_back(swapchain);
             live_swapchains.images_per_eye = out.images_per_eye;
+            live_swapchains.eyes = out.eyes;
             live_swapchains.plan = live.plan;
             live_swapchains.probe = live.probe;
             swapchain_observer(live_swapchains);

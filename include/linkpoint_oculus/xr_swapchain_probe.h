@@ -151,6 +151,9 @@ struct XrSwapchainLiveHandles {
     void* session = nullptr;   // XrSession
     std::vector<void*> swapchains;  // XrSwapchain, eye order
     std::vector<uint32_t> images_per_eye;
+    // Extents/sample counts the swapchains were created with,
+    // eye order (M19.15 projection-layer sub-images).
+    std::vector<SwapchainEyeInputs> eyes;
     const VulkanSessionPlan* plan = nullptr;
     const ProbeResult* probe = nullptr;
 };

@@ -25,6 +25,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -202,17 +203,31 @@ struct XrLocateViewsProbe {
     std::string reason;
 };
 
+// Live located views handed to an observer while the
+// reference space is still alive inside the begun frame
+// (M19.15 projection layer), after validation and before
+// xrDestroySpace. The observer must not keep the space or
+// views past returning.
+using XrLocatedViewsObserver = std::function<void(
+    const XrFrameLiveHandles&, void* space,
+    const std::vector<ViewMirror>& views)>;
+
 // Runs the whole leg: the M19.13 frame cycle with a frame
 // observer that, inside the begun frame, enumerates reference
 // spaces, creates the chosen one, locates and validates the
 // views at the predicted display time, and destroys the space
-// before returning. `path` overrides the Vulkan loader name
+// before returning. `located_observer`, when set, runs with
+// the validated views and the still-live space just before
+// destruction (M19.15 projection layer); empty = M19.14
+// behaviour unchanged. `path` overrides the Vulkan loader name
 // (harness honesty check). Without the OpenXR SDK at build
 // time, or with no runtime answering, this is named
 // not-attempted — never faked views.
 XrLocateViewsProbe probe_xr_locate_views(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path = "");
+    const std::string& path = "",
+    const XrLocatedViewsObserver& located_observer =
+        XrLocatedViewsObserver{});
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR located views (probe): LOCAL reference space created

@@ -785,6 +785,30 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand
   — see docs/M19-CI.md.
 
+
+- [x] M19.15 projection layer construction probe (Dec 21,
+  2026): inside the M19.14 begun frame (new located-views
+  observer hook; empty = M19.14 unchanged; frame live handles
+  now carry the per-eye swapchains/extents/image counts), the
+  `XrCompositionLayerProjection` is built live from the
+  validated located views — per eye the located pose/FOV plus
+  a sub-image naming that eye's swapchain at its full extent,
+  offset 0,0, array index 0, layer flags 0 (opaque, matching
+  the M19.3 blend selection). Pure builder blocks by name on
+  a null space, non-two/invalid views (M19.14 validation
+  re-run), non-two/null/duplicate swapchains, and zero or
+  `XrRect2Di`-overflowing extents. Mirrors verified against
+  the pinned 1.1.65 headers (rect 16 B, sub-image 32 B,
+  projection-view 96 B / type 48, projection layer 48 B /
+  type 35). The layer is deliberately NOT submitted: the
+  swapchain images have never been written, and undefined
+  contents do not go in front of a wearer — the Vulkan clear
+  leg (image handles + device/queue plumbing) is next, then
+  `xrEndFrame` carries the layer. Startup reports the outcome
+  beside the locate line (today not attempted: no runtime).
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand
+  — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
