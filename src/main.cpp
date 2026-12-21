@@ -45,7 +45,8 @@ std::string probe_summary(const lpoculus::ProbeResult& probe,
                                           : probe.system_name) +
                " — runtime: " + probe.runtime_name +
                " — XR state: " +
-               lpoculus::XrSession::state_name(session.state());
+               lpoculus::XrSession::state_name(session.state()) +
+               " — " + lpoculus::probe_capability_summary(probe);
     }
     return "XR: " + probe.reason + " — the viewer still opens in flat "
            "mirror mode; nothing is faked.";

@@ -90,6 +90,34 @@ executable — compiled under MSVC on that first run.
   configures and passes unchanged when no SDK is
   given and the require flag is off.
 
+- [x] **M19.3 stereo capability probe** (Dec 20,
+  2026): with the real probe path compiling, the next
+  thing a first Rift run should answer is whether the
+  runtime can host the M2 stereo session at all. A
+  present probe now enumerates the view configurations
+  (`xrEnumerateViewConfigurations`; primary-stereo is
+  selected, a mono-only runtime is reported as such),
+  that configuration's views
+  (`xrEnumerateViewConfigurationViews`: per-eye
+  recommended/max image rect and swapchain sample
+  counts), its environment blend modes
+  (`xrEnumerateEnvironmentBlendModes`; opaque
+  selected), and whether `XR_KHR_vulkan_enable` is
+  offered (`xrEnumerateInstanceExtensionProperties`).
+  The mirror status line appends the one-line summary
+  (`probe_capability_summary`). Best-effort by design:
+  a failed enumeration leaves that field empty and
+  names the failed call; the probe stays present
+  because the headset was found. Reporting only — the
+  probe enables no extension and creates no session,
+  so this does not prove a session can start; that
+  still needs the Vulkan graphics-requirements call
+  and a real runtime. The selection helpers and
+  summary are pure and harness-pinned (16 new checks)
+  in both the stub and SDK builds; locally the SDK
+  build answers honestly absent with no runtime, and
+  CI compiles the enumerations under MSVC.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

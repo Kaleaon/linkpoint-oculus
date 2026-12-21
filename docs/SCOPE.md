@@ -581,6 +581,21 @@ for it. Full queue in docs/M19-CI.md.
   9481/0, probe honestly absent with no runtime.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
+- [x] M19.3 stereo capability probe (Dec 20, 2026):
+  a present probe now also enumerates what M2 session
+  creation needs — view configurations (primary-stereo
+  selected, mono-only reported, never faked), the
+  stereo configuration's per-view recommended/max
+  image rects, its environment blend modes (opaque
+  selected), and whether `XR_KHR_vulkan_enable` is
+  offered — and the mirror status line carries the
+  summary. Reporting only: no extension enabled, no
+  session created. Pure selection/summary helpers are
+  harness-pinned in both builds; the enumerations
+  compile against the pinned SDK locally and in CI
+  and answer honestly absent with no runtime.
+  UNVERIFIED-ON-HEADSET stands until a Rift runtime
+  answers them — see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

@@ -989,6 +989,90 @@ int main(int argc, char** argv) {
               "stub probe reason matches the seam contract");
 #endif
     }
+    // --- M19.3 stereo capability probe (pure half) ------------------
+    {
+        const int32_t mono_only[] = {kViewConfigPrimaryMono};
+        const int32_t stereo[] = {kViewConfigPrimaryMono,
+                                  kViewConfigPrimaryStereo};
+        check(choose_view_configuration(stereo, 2) ==
+                  kViewConfigPrimaryStereo,
+              "capability: primary-stereo selected when offered");
+        check(choose_view_configuration(mono_only, 1) == kNoViewConfig,
+              "capability: mono-only selects nothing, never faked stereo");
+        check(choose_view_configuration(nullptr, 0) == kNoViewConfig,
+              "capability: no offer selects nothing");
+        const int32_t passthrough[] = {kBlendModeAdditive,
+                                       kBlendModeAlphaBlend};
+        const int32_t opaque[] = {kBlendModeAdditive, kBlendModeOpaque};
+        check(choose_blend_mode(opaque, 2) == kBlendModeOpaque,
+              "capability: opaque blend selected when offered");
+        check(choose_blend_mode(passthrough, 2) == kNoBlendMode,
+              "capability: passthrough-only selects no blend");
+        check(choose_blend_mode(nullptr, 0) == kNoBlendMode,
+              "capability: no blend offer selects nothing");
+
+        ProbeResult present;
+        present.kind = ProbeKind::kPresent;
+        present.view_configuration_types = {kViewConfigPrimaryStereo};
+        present.selected_view_configuration = kViewConfigPrimaryStereo;
+        ProbeViewInfo eye;
+        eye.recommended_width = 2064;
+        eye.recommended_height = 2208;
+        present.views = {eye, eye};
+        present.blend_modes = {kBlendModeOpaque};
+        present.selected_blend_mode = kBlendModeOpaque;
+        present.vulkan_enable_supported = true;
+        check(probe_supports_stereo(present),
+              "capability: present + stereo + 2 views supports stereo");
+        check(probe_capability_summary(present) ==
+                  "stereo, 2 views, recommended 2064x2208 per eye, "
+                  "opaque blend, XR_KHR_vulkan_enable available",
+              "capability: full summary line is exact");
+
+        ProbeResult one_view = present;
+        one_view.views.pop_back();
+        check(!probe_supports_stereo(one_view),
+              "capability: one reported view is not stereo");
+        check(probe_capability_summary(one_view).find(
+                  "view sizes not reported") != std::string::npos,
+              "capability: short view list says so");
+
+        ProbeResult mono = present;
+        mono.view_configuration_types = {kViewConfigPrimaryMono};
+        mono.selected_view_configuration = kNoViewConfig;
+        mono.views.clear();
+        mono.selected_blend_mode = kNoBlendMode;
+        mono.vulkan_enable_supported = false;
+        check(!probe_supports_stereo(mono),
+              "capability: mono-only runtime does not support stereo");
+        check(probe_capability_summary(mono) ==
+                  "no primary-stereo view configuration offered, "
+                  "opaque blend not reported, "
+                  "XR_KHR_vulkan_enable not reported",
+              "capability: mono summary is exact");
+
+        ProbeResult absent;
+        absent.views = {eye, eye};
+        absent.selected_view_configuration = kViewConfigPrimaryStereo;
+        check(!probe_supports_stereo(absent),
+              "capability: stale fields never upgrade an absent probe");
+        check(probe_capability_summary(absent) ==
+                  "stereo capabilities not probed (no runtime)",
+              "capability: absent summary is exact");
+
+        ProbeResult unreported;
+        unreported.kind = ProbeKind::kPresent;
+        unreported.capability_reason =
+            "xrEnumerateViewConfigurations failed";
+        check(probe_capability_summary(unreported).find(
+                  "view configurations not reported") !=
+                  std::string::npos,
+              "capability: failed enumeration is named, not hidden");
+        check(probe_capability_summary(unreported).find(
+                  "xrEnumerateViewConfigurations failed") !=
+                  std::string::npos,
+              "capability: enumeration failure reason kept");
+    }
     // --- Base bridge honesty + login request shape -------------------
     {
         BaseBridge base;

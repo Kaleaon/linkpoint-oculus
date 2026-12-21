@@ -1,14 +1,18 @@
 // xr_probe.cpp — see xr_probe.h. Two builds:
 //
 //  * LINKPOINT_OCULUS_HAVE_OPENXR: real probe against the OpenXR
-//    loader (xrCreateInstance / xrGetSystem / xrGetSystemProperties).
-//    Windows + Rift is the target. First compiled against the
-//    real SDK (1.1.65) Dec 20, 2026 (M19.2): locally on Linux and
-//    in CI on windows-latest, where it links the Khronos loader
-//    and answers honestly absent on a runner with no runtime.
+//    loader (xrCreateInstance / xrGetSystem / xrGetSystemProperties,
+//    plus the M19.3 capability enumerations). Windows + Rift is
+//    the target. First compiled against the real SDK (1.1.65)
+//    Dec 20, 2026 (M19.2): locally on Linux and in CI on
+//    windows-latest, where it links the Khronos loader and answers
+//    honestly absent on a runner with no runtime.
 //    UNVERIFIED-ON-HEADSET until it runs against a Rift runtime.
 //  * otherwise: the honest no-runtime stub, same contract as the
 //    base seam's lp_xr_probe_no_runtime.
+//
+// The selection helpers and the capability summary are pure and
+// shared by both builds, so the harness pins them with no SDK.
 #include "linkpoint_oculus/xr_probe.h"
 
 #if defined(LINKPOINT_OCULUS_HAVE_OPENXR)
@@ -18,7 +22,185 @@
 
 namespace lpoculus {
 
+int32_t choose_view_configuration(const int32_t* offered, size_t count) {
+    if (!offered) return kNoViewConfig;
+    for (size_t i = 0; i < count; ++i) {
+        if (offered[i] == kViewConfigPrimaryStereo)
+            return kViewConfigPrimaryStereo;
+    }
+    return kNoViewConfig;
+}
+
+int32_t choose_blend_mode(const int32_t* offered, size_t count) {
+    if (!offered) return kNoBlendMode;
+    for (size_t i = 0; i < count; ++i) {
+        if (offered[i] == kBlendModeOpaque) return kBlendModeOpaque;
+    }
+    return kNoBlendMode;
+}
+
+bool probe_supports_stereo(const ProbeResult& probe) {
+    return probe.kind == ProbeKind::kPresent &&
+           probe.selected_view_configuration == kViewConfigPrimaryStereo &&
+           probe.views.size() >= 2;
+}
+
+std::string probe_capability_summary(const ProbeResult& probe) {
+    if (probe.kind != ProbeKind::kPresent)
+        return "stereo capabilities not probed (no runtime)";
+    std::string out;
+    if (probe_supports_stereo(probe)) {
+        const ProbeViewInfo& eye = probe.views.front();
+        out = "stereo, " + std::to_string(probe.views.size()) +
+              " views, recommended " +
+              std::to_string(eye.recommended_width) + "x" +
+              std::to_string(eye.recommended_height) + " per eye";
+    } else if (probe.selected_view_configuration ==
+               kViewConfigPrimaryStereo) {
+        out = "primary-stereo offered but view sizes not reported";
+    } else if (!probe.view_configuration_types.empty()) {
+        out = "no primary-stereo view configuration offered";
+    } else {
+        out = "view configurations not reported";
+    }
+    out += probe.selected_blend_mode == kBlendModeOpaque
+               ? ", opaque blend"
+               : ", opaque blend not reported";
+    out += probe.vulkan_enable_supported
+               ? ", XR_KHR_vulkan_enable available"
+               : ", XR_KHR_vulkan_enable not reported";
+    if (!probe.capability_reason.empty())
+        out += " (" + probe.capability_reason + ")";
+    return out;
+}
+
 #if defined(LINKPOINT_OCULUS_HAVE_OPENXR)
+
+namespace {
+
+// Two-call enumeration helper: ask the count, size the vector,
+// fill it. Returns false (leaving `out` empty) on any failure —
+// capability reporting degrades, it never fakes a list.
+template <typename T, typename Fn>
+bool enumerate(Fn&& fn, std::vector<T>* out) {
+    uint32_t count = 0;
+    if (XR_FAILED(fn(0, &count, nullptr)) || count == 0) return false;
+    out->assign(count, T{});
+    uint32_t filled = 0;
+    if (XR_FAILED(fn(count, &filled, out->data()))) {
+        out->clear();
+        return false;
+    }
+    out->resize(filled);
+    return filled > 0;
+}
+
+// Fills the M19.3 capability fields of a present probe. Every
+// step is best-effort: a failed enumeration records why in
+// capability_reason and leaves that field empty; the probe stays
+// kPresent because the headset itself was found.
+void probe_capabilities(XrInstance instance, XrSystemId system_id,
+                        ProbeResult* out) {
+    // XR_KHR_vulkan_enable is what the M2 Filament/Vulkan session
+    // will enable; report whether the runtime offers it. The
+    // probe instance itself enables nothing.
+    std::vector<XrExtensionProperties> extensions;
+    if (enumerate<XrExtensionProperties>(
+            [](uint32_t capacity, uint32_t* count,
+               XrExtensionProperties* props) {
+                if (props) {
+                    for (uint32_t i = 0; i < capacity; ++i)
+                        props[i].type = XR_TYPE_EXTENSION_PROPERTIES;
+                }
+                return xrEnumerateInstanceExtensionProperties(
+                    nullptr, capacity, count, props);
+            },
+            &extensions)) {
+        for (const XrExtensionProperties& ext : extensions) {
+            if (std::strcmp(ext.extensionName,
+                            "XR_KHR_vulkan_enable") == 0) {
+                out->vulkan_enable_supported = true;
+                break;
+            }
+        }
+    }
+
+    std::vector<XrViewConfigurationType> configs;
+    if (!enumerate<XrViewConfigurationType>(
+            [instance, system_id](uint32_t capacity, uint32_t* count,
+                                  XrViewConfigurationType* types) {
+                return xrEnumerateViewConfigurations(instance, system_id,
+                                                     capacity, count,
+                                                     types);
+            },
+            &configs)) {
+        out->capability_reason = "xrEnumerateViewConfigurations failed";
+        return;
+    }
+    for (XrViewConfigurationType type : configs)
+        out->view_configuration_types.push_back(
+            static_cast<int32_t>(type));
+    out->selected_view_configuration = choose_view_configuration(
+        out->view_configuration_types.data(),
+        out->view_configuration_types.size());
+    if (out->selected_view_configuration == kNoViewConfig) return;
+
+    const XrViewConfigurationType selected =
+        static_cast<XrViewConfigurationType>(
+            out->selected_view_configuration);
+    std::vector<XrViewConfigurationView> views;
+    if (enumerate<XrViewConfigurationView>(
+            [instance, system_id, selected](
+                uint32_t capacity, uint32_t* count,
+                XrViewConfigurationView* view_list) {
+                if (view_list) {
+                    for (uint32_t i = 0; i < capacity; ++i)
+                        view_list[i].type =
+                            XR_TYPE_VIEW_CONFIGURATION_VIEW;
+                }
+                return xrEnumerateViewConfigurationViews(
+                    instance, system_id, selected, capacity, count,
+                    view_list);
+            },
+            &views)) {
+        for (const XrViewConfigurationView& view : views) {
+            ProbeViewInfo info;
+            info.recommended_width = view.recommendedImageRectWidth;
+            info.recommended_height = view.recommendedImageRectHeight;
+            info.max_width = view.maxImageRectWidth;
+            info.max_height = view.maxImageRectHeight;
+            info.recommended_sample_count =
+                view.recommendedSwapchainSampleCount;
+            info.max_sample_count = view.maxSwapchainSampleCount;
+            out->views.push_back(info);
+        }
+    } else {
+        out->capability_reason =
+            "xrEnumerateViewConfigurationViews failed";
+    }
+
+    std::vector<XrEnvironmentBlendMode> blends;
+    if (enumerate<XrEnvironmentBlendMode>(
+            [instance, system_id, selected](
+                uint32_t capacity, uint32_t* count,
+                XrEnvironmentBlendMode* modes) {
+                return xrEnumerateEnvironmentBlendModes(
+                    instance, system_id, selected, capacity, count,
+                    modes);
+            },
+            &blends)) {
+        for (XrEnvironmentBlendMode mode : blends)
+            out->blend_modes.push_back(static_cast<int32_t>(mode));
+        out->selected_blend_mode =
+            choose_blend_mode(out->blend_modes.data(),
+                              out->blend_modes.size());
+    } else if (out->capability_reason.empty()) {
+        out->capability_reason =
+            "xrEnumerateEnvironmentBlendModes failed";
+    }
+}
+
+}  // namespace
 
 ProbeResult probe_openxr_runtime() {
     ProbeResult out;
@@ -57,6 +239,7 @@ ProbeResult probe_openxr_runtime() {
         out.kind = ProbeKind::kPresent;
         out.has_xr_result = true;
         out.xr_result = static_cast<int32_t>(XR_SUCCESS);
+        probe_capabilities(instance, system_id, &out);
     } else {
         out.kind = ProbeKind::kAbsent;
         out.reason = "No head-mounted display system found";
