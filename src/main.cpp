@@ -67,7 +67,9 @@ std::string probe_summary(const lpoculus::ProbeResult& probe,
 }
 
 std::string base_summary(const lpoculus::BaseBridge& base) {
-    if (base.loaded()) return "linkpoint-base: linked, version " + base.base_version();
+    if (base.loaded())
+        return "linkpoint-base: linked, version " + base.base_version() +
+               " — " + base.optional_surfaces_summary();
     return "linkpoint-base: not linked (" + base.last_error() +
            ") — login is unavailable in this build.";
 }

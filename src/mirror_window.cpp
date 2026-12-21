@@ -55,6 +55,7 @@ HWND g_auto_send = nullptr;
 HWND g_tos = nullptr;
 HWND g_terms = nullptr;
 LoginController* g_login = nullptr;  // owned by run_mirror_window
+BaseBridge* g_base = nullptr;        // owned by wWinMain/main
 TosAcceptance* g_tos_acceptance = nullptr;  // owned by run_mirror_window
 DiagnosticsPrefs* g_prefs = nullptr;  // owned by wWinMain
 DiagnosticsReporter* g_reporter = nullptr;  // owned by wWinMain/main
@@ -157,8 +158,11 @@ void refresh_tos_ui() {
     const bool accepted = g_tos_acceptance->tos_accepted(grid_key);
     SendMessageW(g_tos, BM_SETCHECK, accepted ? BST_CHECKED : BST_UNCHECKED,
                  0);
-    const char* url = terms_url(grid_key);
-    if (url && *url) {
+    // Bridge-first (M19.34): the base's lp_grid_terms_url answer
+    // wins when exported; the local table is the older-DLL fallback.
+    const std::string url =
+        g_base ? terms_url_for(*g_base, grid_key) : terms_url(grid_key);
+    if (!url.empty()) {
         SetWindowTextW(g_terms,
                        widen(std::string("Terms of Service: ") + url).c_str());
     } else {
@@ -299,6 +303,10 @@ void on_login_done(LoginOutcome* outcome) {
         set_status(owned->error +
                    " — Log in again to continue.");
         LpLog::w("login", "critical message shown for grid " + g_grid_key);
+    } else if (owned->mfa_required) {
+        set_status(owned->error +
+                   " (MFA code entry arrives with the in-VR keyboard.)");
+        LpLog::w("login", "grid refused login: MFA required");
     } else if (owned->error_code == "terms") {
         // Should not happen — the button is disabled and the
         // controller refuses until the box is ticked — but the grid
@@ -450,6 +458,7 @@ int run_mirror_window(BaseBridge& base, DiagnosticsReporter* reporter,
     g_report_dir = default_report_dir();
     LoginController login(base);
     g_login = &login;
+    g_base = &base;
     // Per-grid persisted ToS acceptance + the session-only
     // critical-message record. The file lives beside the
     // diagnostics dir in the per-user app-data dir.
@@ -475,6 +484,7 @@ int run_mirror_window(BaseBridge& base, DiagnosticsReporter* reporter,
     }
     g_tos_acceptance = nullptr;
     g_login = nullptr;
+    g_base = nullptr;
     return static_cast<int>(msg.wParam);
 }
 

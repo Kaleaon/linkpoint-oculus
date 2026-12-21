@@ -40,7 +40,18 @@ struct LoginOutcome {
     BaseBridge::Status status = BaseBridge::Status::kNotLinked;
     LpLoginResult result{};
     std::string error;
+    // lp_login's error_code is already the described failure code
+    // (bad_credentials / mfa_required / critical_message / terms /
+    // ... per linkpoint_base.h) — never re-describe it as a raw
+    // grid reason through lp_login_describe_failure.
     std::string error_code;
+    // The viewer_version actually sent: normalized through the
+    // optional lp_login_effective_version surface when the DLL
+    // exports it (M19.34), the caller's verbatim string otherwise.
+    std::string effective_viewer_version;
+    // True exactly when error_code is mfa_required / mfa_failed —
+    // the UI should ask for an authenticator code and retry.
+    bool mfa_required = false;
 };
 
 class LoginController {

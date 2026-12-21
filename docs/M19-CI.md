@@ -1110,6 +1110,27 @@ No real `linkpoint_base.dll` here or on CI, so the
 surfaces remain UNVERIFIED-AGAINST-REAL-DLL;
 UNVERIFIED-ON-HEADSET stands.
 
+## M19.34 — Optional surfaces consumed (Dec 21, 2026)
+
+The M19.33 surfaces now drive the real login path.
+LoginController sends the base's effective viewer
+version (lp_login_effective_version trim/truncate/
+fallback) when exported, verbatim otherwise, and the
+outcome names what was sent plus mfa_required derived
+from lp_login's already-described error_code (never
+re-described as a raw reason). terms_url_for is
+bridge-first: lp_grid_terms_url's answer wins verbatim
+including empty, the local ToS table only answers for
+an older DLL; the mirror window uses it. Startup's
+base line appends optional_surfaces_summary. The mock
+login failure now matches the header contract
+(bad_credentials + curated message, was "auth").
+
+12 new harness checks (stub 9985 / 0, SDK 9982 / 0).
+Proven against the mock only;
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

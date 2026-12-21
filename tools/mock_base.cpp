@@ -81,12 +81,15 @@ int lp_login(const lpoculus::LpLoginRequest* req, lpoculus::LpLoginResult* out,
     }
     if (req->password && std::strcmp(req->password, "wrong-password") == 0) {
         if (error && error_size > 0) {
-            std::strncpy(error, "Invalid username or password",
+            // Per linkpoint_base.h, lp_login's error/error_code are
+            // the DESCRIBED failure (key -> bad_credentials), not
+            // the raw grid reason.
+            std::strncpy(error, "The name or password is incorrect.",
                          error_size - 1);
             error[error_size - 1] = '\0';
         }
         if (code && code_size > 0) {
-            std::strncpy(code, "auth", code_size - 1);
+            std::strncpy(code, "bad_credentials", code_size - 1);
             code[code_size - 1] = '\0';
         }
         return 1;

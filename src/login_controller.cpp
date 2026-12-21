@@ -99,14 +99,28 @@ void LoginController::run_worker() {
     req.device_id = device_id_.c_str();
     req.platform = platform_.c_str();
     req.platform_version = platform_version_.c_str();
-    req.viewer_version = viewer_version_.c_str();
+    // M19.34: send the base's effective version when the optional
+    // surface is present (trim/truncate/fallback are the base's
+    // rules, not the shell's); an older DLL gets the verbatim
+    // caller string, exactly as before.
+    std::string effective_version = viewer_version_;
+    std::string normalized;
+    if (bridge_.login_effective_version(viewer_version_.c_str(),
+                                        &normalized) ==
+        BaseBridge::Status::kOk) {
+        effective_version = normalized;
+    }
+    req.viewer_version = effective_version.c_str();
     req.tos_accepted = tos_accepted_;
     req.critical_read = critical_read_;
 
     LoginOutcome outcome;
+    outcome.effective_viewer_version = effective_version;
     const BaseBridge::Status status =
         bridge_.login(req, &outcome.result, &outcome.error, &outcome.error_code);
     outcome.status = status;
+    outcome.mfa_required = outcome.error_code == "mfa_required" ||
+                           outcome.error_code == "mfa_failed";
 
     // The password copy dies here, before any callback runs.
     std::fill(password_.begin(), password_.end(), '\0');

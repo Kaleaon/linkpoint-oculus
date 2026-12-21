@@ -22,6 +22,16 @@ const char* terms_url(const char* grid_key) {
     return "";
 }
 
+std::string terms_url_for(const BaseBridge& bridge,
+                          const char* grid_key) {
+    std::string url;
+    if (bridge.grid_terms_url(grid_key, &url) ==
+        BaseBridge::Status::kOk) {
+        return url;  // base answer wins, "" included
+    }
+    return terms_url(grid_key);  // older DLL: local table
+}
+
 TosAcceptance::TosAcceptance(std::string file_path)
     : file_path_(std::move(file_path)) {
     load();

@@ -5985,11 +5985,50 @@ int main(int argc, char** argv) {
             check(waiter.wait(5000), "failure callback fired");
             check(waiter.outcome.status == BaseBridge::Status::kFailed,
                   "failure outcome is kFailed");
-            check(waiter.outcome.error_code == "auth",
-                  "failure error_code is auth");
+            check(waiter.outcome.error_code == "bad_credentials",
+                  "failure error_code is the described bad_credentials");
+            check(!waiter.outcome.mfa_required,
+                  "failure mfa_required is false for bad credentials");
+            check(waiter.outcome.effective_viewer_version == "0.1.0",
+                  "effective viewer version sent is 0.1.0");
             check(ctl.state() == LoginController::State::kFailed,
                   "state is failed after kFailed");
             ctl.join();
+        }
+        // M19.34 consumption: effective version normalization and
+        // bridge-first terms URL.
+        {
+            LoginController ctl(mock);
+            CallbackWaiter waiter;
+            LpLoginRequest req =
+                mock_request("Test User", "not-a-real-password");
+            req.viewer_version = "  2.1.0-beta  ";
+            check(ctl.start(req, std::ref(waiter)),
+                  "effective version: padded start accepted");
+            check(waiter.wait(5000), "effective version: callback fired");
+            check(waiter.outcome.effective_viewer_version == "2.1.0-beta",
+                  "effective version: sent trimmed via base surface");
+            ctl.join();
+            CallbackWaiter waiter2;
+            req.viewer_version = "";
+            check(ctl.start(req, std::ref(waiter2)),
+                  "effective version: blank start accepted");
+            check(waiter2.wait(5000),
+                  "effective version: blank callback fired");
+            check(waiter2.outcome.effective_viewer_version == "2.0.0",
+                  "effective version: blank sends base fallback");
+            ctl.join();
+        }
+        check(terms_url_for(mock, kGridAgni) == kSlTermsUrl,
+              "terms_url_for: bridge agni url wins");
+        check(terms_url_for(mock, kGridLocal).empty(),
+              "terms_url_for: bridge empty answer is truth");
+        {
+            BaseBridge unloaded;
+            check(terms_url_for(unloaded, kGridAgni) == kSlTermsUrl,
+                  "terms_url_for: unloaded falls back to local table");
+            check(terms_url_for(unloaded, kGridLocal).empty(),
+                  "terms_url_for: unloaded local grid has none");
         }
         // Slow login: the request strings live in a scope that dies
         // before the worker finishes (start must have copied them);

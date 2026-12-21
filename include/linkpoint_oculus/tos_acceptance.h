@@ -51,6 +51,8 @@
 #include <set>
 #include <string>
 
+#include "linkpoint_oculus/base_bridge.h"
+
 namespace lpoculus {
 
 // Second Life Terms of Service URL (Grid.termsUrl for Agni/Aditi
@@ -73,6 +75,16 @@ inline constexpr const char* kNotLindenLabDisclosure =
 // returns "". Never NULL. The shell shows the link when non-empty
 // and the fallback line when empty; the checkbox gates either way.
 const char* terms_url(const char* grid_key);
+
+// Bridge-first terms URL (M19.34): when the loaded DLL exports
+// lp_grid_terms_url its answer wins verbatim — including "" (the
+// grid has no terms page; the fallback line applies). Only when
+// the surface is absent (kNotLinked) or refuses does the local
+// terms_url table above answer, so an older DLL behaves exactly
+// as before and a newer base can correct the table without a
+// shell rebuild.
+std::string terms_url_for(const BaseBridge& bridge,
+                          const char* grid_key);
 
 class TosAcceptance {
 public:

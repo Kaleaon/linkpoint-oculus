@@ -1307,6 +1307,23 @@ for it. Full queue in docs/M19-CI.md.
   surfaces. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
 
+- [x] M19.34 Optional surfaces consumed in the login
+  path (Dec 21, 2026): LoginController sends the base's
+  effective viewer version when lp_login_effective_version
+  is exported (verbatim for an older DLL) and the outcome
+  names what was sent; mfa_required derives from
+  lp_login's already-described error_code — never
+  re-described as a raw grid reason. terms_url_for is
+  bridge-first (lp_grid_terms_url wins verbatim including
+  empty; local ToS table only for an older DLL) and the
+  mirror window uses it; startup's base line names the
+  optional surfaces present/absent. Mock login failure
+  aligned to the header contract (bad_credentials).
+  12 new harness checks; stub 9985/0, SDK 9982/0. Next
+  is first hardware run / further lp_* surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
