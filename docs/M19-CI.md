@@ -137,6 +137,31 @@ executable — compiled under MSVC on that first run.
   (14 new harness checks; stub 9513/0). Still no
   session and no Vulkan instance — the first Rift run
   now also prints the accepted Vulkan API range.
+- [x] **M19.5 Vulkan required-extension lists** (Dec 20,
+  2026): with `XR_KHR_vulkan_enable` enabled on the probe
+  instance, the probe now also resolves
+  `xrGetVulkanInstanceExtensionsKHR` and
+  `xrGetVulkanDeviceExtensionsKHR` via
+  `xrGetInstanceProcAddr` (signatures verified against the
+  pinned 1.1.65 `openxr_platform.h` and registry; the PFN
+  typedefs are gated behind `XR_USE_GRAPHICS_API_VULKAN`, so
+  the function-pointer type is spelled locally like M19.4's
+  requirements struct) and fetches each space-separated list
+  with the two-call pattern into a bounded (64 KiB) buffer,
+  retrying on `XR_ERROR_SIZE_INSUFFICIENT` growth. Each list
+  is independent: a failed call names itself and leaves that
+  list *unreported*, never faked as "none required" — the
+  reported flags distinguish the two. Pure helpers parse the
+  lists (whitespace-tolerant, duplicates collapse), answer
+  exact-name membership, and say which extensions M2 must
+  enable on its `VkInstance`/`VkDevice`. The session gate
+  now also requires both lists reported: creating Vulkan
+  objects without the extensions the runtime names is the
+  failure the lists exist to prevent, so "not asked" blocks
+  while "answered: none" passes. The mirror summary appends
+  the counts (names too when short). Still no Vulkan
+  instance and no session — the first Rift run now prints
+  the full set of facts M2 session creation will consume.
 
 ## What CI does not prove
 

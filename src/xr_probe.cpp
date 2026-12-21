@@ -2,7 +2,7 @@
 //
 //  * LINKPOINT_OCULUS_HAVE_OPENXR: real probe against the OpenXR
 //    loader (xrCreateInstance / xrGetSystem / xrGetSystemProperties,
-//    plus the M19.3 capability enumerations). Windows + Rift is
+//    plus the M19.3-M19.5 capability enumerations). Windows + Rift is
 //    the target. First compiled against the real SDK (1.1.65)
 //    Dec 20, 2026 (M19.2): locally on Linux and in CI on
 //    windows-latest, where it links the Khronos loader and answers
@@ -64,11 +64,60 @@ bool probe_vulkan_api_supported(const ProbeResult& probe,
     return wanted >= low && wanted <= high;
 }
 
+std::vector<std::string> parse_vulkan_extension_list(
+    const std::string& list) {
+    std::vector<std::string> names;
+    size_t i = 0;
+    while (i < list.size()) {
+        while (i < list.size() &&
+               (list[i] == ' ' || list[i] == '\t' || list[i] == '\n' ||
+                list[i] == '\r'))
+            ++i;
+        size_t start = i;
+        while (i < list.size() && list[i] != ' ' && list[i] != '\t' &&
+               list[i] != '\n' && list[i] != '\r')
+            ++i;
+        if (i > start) {
+            std::string name = list.substr(start, i - start);
+            if (!vulkan_extension_list_contains(names, name.c_str()))
+                names.push_back(name);
+        }
+    }
+    return names;
+}
+
+bool vulkan_extension_list_contains(
+    const std::vector<std::string>& extensions, const char* name) {
+    if (!name || !*name) return false;
+    for (const std::string& ext : extensions) {
+        if (ext == name) return true;
+    }
+    return false;
+}
+
+bool probe_vulkan_instance_extension_required(const ProbeResult& probe,
+                                              const char* name) {
+    return probe.kind == ProbeKind::kPresent &&
+           probe.vulkan_instance_extensions_reported &&
+           vulkan_extension_list_contains(
+               probe.vulkan_instance_extensions, name);
+}
+
+bool probe_vulkan_device_extension_required(const ProbeResult& probe,
+                                            const char* name) {
+    return probe.kind == ProbeKind::kPresent &&
+           probe.vulkan_device_extensions_reported &&
+           vulkan_extension_list_contains(
+               probe.vulkan_device_extensions, name);
+}
+
 bool probe_ready_for_vulkan_session(const ProbeResult& probe) {
     return probe_supports_stereo(probe) &&
            probe.selected_blend_mode == kBlendModeOpaque &&
            probe.vulkan_enable_supported &&
-           probe.vulkan_requirements_reported;
+           probe.vulkan_requirements_reported &&
+           probe.vulkan_instance_extensions_reported &&
+           probe.vulkan_device_extensions_reported;
 }
 
 std::string probe_capability_summary(const ProbeResult& probe) {
@@ -101,6 +150,33 @@ std::string probe_capability_summary(const ProbeResult& probe) {
                format_xr_version(probe.vulkan_max_api_version);
     } else if (probe.vulkan_enable_supported) {
         out += ", Vulkan requirements not reported";
+    }
+    if (probe.vulkan_instance_extensions_reported ||
+        probe.vulkan_device_extensions_reported) {
+        out += ", Vulkan extensions: ";
+        out += probe.vulkan_instance_extensions_reported
+                   ? std::to_string(
+                         probe.vulkan_instance_extensions.size()) +
+                         " instance"
+                   : "instance not reported";
+        out += " / ";
+        out += probe.vulkan_device_extensions_reported
+                   ? std::to_string(
+                         probe.vulkan_device_extensions.size()) +
+                         " device"
+                   : "device not reported";
+        // Names only when short enough for a status line; the
+        // full lists live in the probe result for M2 either way.
+        std::string names;
+        for (const std::string& ext :
+             probe.vulkan_instance_extensions)
+            names += (names.empty() ? "" : " ") + ext;
+        for (const std::string& ext : probe.vulkan_device_extensions)
+            names += (names.empty() ? "" : " ") + ext;
+        if (!names.empty() && names.size() <= 96)
+            out += " (" + names + ")";
+    } else if (probe.vulkan_enable_supported) {
+        out += ", Vulkan extensions not reported";
     }
     if (!probe.capability_reason.empty())
         out += " (" + probe.capability_reason + ")";
@@ -200,14 +276,113 @@ void probe_vulkan_requirements(XrInstance instance,
     out->vulkan_max_api_version = req.max_api_version_supported;
 }
 
-// Fills the M19.3/M19.4 capability fields of a present probe.
+// xrGetVulkanInstanceExtensionsKHR /
+// xrGetVulkanDeviceExtensionsKHR share one signature (verified
+// against the pinned 1.1.65 openxr_platform.h + registry):
+// (XrInstance, XrSystemId, uint32_t bufferCapacityInput,
+// uint32_t* bufferCountOutput, char* buffer), returning a
+// space-separated, NUL-terminated name list. The PFN typedefs
+// live in openxr_platform.h behind XR_USE_GRAPHICS_API_VULKAN
+// (Vulkan headers this shell does not carry yet), so the
+// function-pointer type is spelled locally, like the
+// requirements struct above.
+using PfnGetVulkanExtensions =
+    XrResult(XRAPI_PTR*)(XrInstance, XrSystemId, uint32_t,
+                         uint32_t*, char*);
+
+// One required-extension list, two-call pattern: ask the size,
+// fill a bounded buffer (a runtime claiming more than 64 KiB of
+// extension names is not believed), retry while the runtime
+// reports XR_ERROR_SIZE_INSUFFICIENT with a growing size.
+// Best-effort like every capability step: failure names itself
+// and leaves the list unreported — never an empty list faked
+// as "none required".
+void probe_vulkan_extensions(XrInstance instance,
+                             XrSystemId system_id,
+                             const char* function_name,
+                             bool* reported,
+                             std::vector<std::string>* names,
+                             ProbeResult* out) {
+    constexpr uint32_t kMaxExtensionListBytes = 64 * 1024;
+    PfnGetVulkanExtensions fn = nullptr;
+    if (XR_FAILED(xrGetInstanceProcAddr(
+            instance, function_name,
+            reinterpret_cast<PFN_xrVoidFunction*>(&fn))) ||
+        !fn) {
+        if (out->capability_reason.empty())
+            out->capability_reason =
+                std::string("xrGetInstanceProcAddr(") + function_name +
+                ") failed";
+        return;
+    }
+    uint32_t capacity = 0;
+    if (XR_FAILED(fn(instance, system_id, 0, &capacity, nullptr))) {
+        if (out->capability_reason.empty())
+            out->capability_reason =
+                std::string(function_name) + " failed";
+        return;
+    }
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (capacity > kMaxExtensionListBytes) {
+            if (out->capability_reason.empty())
+                out->capability_reason =
+                    std::string(function_name) +
+                    " reported an implausibly large list";
+            return;
+        }
+        if (capacity == 0) {  // answered: nothing required
+            *reported = true;
+            names->clear();
+            return;
+        }
+        std::vector<char> buffer(capacity, '\0');
+        uint32_t filled = 0;
+        XrResult rc =
+            fn(instance, system_id, capacity, &filled, buffer.data());
+        if (rc == XR_ERROR_SIZE_INSUFFICIENT && filled > capacity) {
+            capacity = filled;  // list grew between calls; retry
+            continue;
+        }
+        if (XR_FAILED(rc)) {
+            if (out->capability_reason.empty())
+                out->capability_reason =
+                    std::string(function_name) + " failed";
+            return;
+        }
+        // Bounded read: bytes up to the first NUL within what the
+        // runtime says it wrote, never past the buffer.
+        size_t written = filled <= capacity ? filled : capacity;
+        size_t length = 0;
+        while (length < written && buffer[length] != '\0') ++length;
+        *names = parse_vulkan_extension_list(
+            std::string(buffer.data(), length));
+        *reported = true;
+        return;
+    }
+    if (out->capability_reason.empty())
+        out->capability_reason =
+            std::string(function_name) + " list kept growing";
+}
+
+// Fills the M19.3-M19.5 capability fields of a present probe.
 // Every step is best-effort: a failed enumeration records why
 // in capability_reason and leaves that field empty; the probe
 // stays kPresent because the headset itself was found.
 void probe_capabilities(XrInstance instance, XrSystemId system_id,
                         bool vulkan_enabled, ProbeResult* out) {
-    if (vulkan_enabled)
+    if (vulkan_enabled) {
         probe_vulkan_requirements(instance, system_id, out);
+        // Each list independently: one failing call must not
+        // hide the other list the runtime did answer.
+        probe_vulkan_extensions(
+            instance, system_id, "xrGetVulkanInstanceExtensionsKHR",
+            &out->vulkan_instance_extensions_reported,
+            &out->vulkan_instance_extensions, out);
+        probe_vulkan_extensions(
+            instance, system_id, "xrGetVulkanDeviceExtensionsKHR",
+            &out->vulkan_device_extensions_reported,
+            &out->vulkan_device_extensions, out);
+    }
 
     std::vector<XrViewConfigurationType> configs;
     if (!enumerate<XrViewConfigurationType>(

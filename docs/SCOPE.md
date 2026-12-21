@@ -608,6 +608,18 @@ for it. Full queue in docs/M19-CI.md.
   requirements) must be runtime-answered. Still no
   session created. UNVERIFIED-ON-HEADSET stands —
   see docs/M19-CI.md.
+- [x] M19.5 Vulkan required-extension lists (Dec 20,
+  2026): the probe also fetches the runtime's required
+  Vulkan instance/device extension lists
+  (`xrGetVulkanInstanceExtensionsKHR` /
+  `xrGetVulkanDeviceExtensionsKHR`, two-call, bounded,
+  each list independently reported-or-named-failed).
+  `probe_ready_for_vulkan_session` now requires both
+  lists reported as well — M2 must enable exactly what
+  the runtime names on its VkInstance/VkDevice, so
+  "not asked" blocks the gate and "answered: none"
+  passes it. Still no Vulkan instance, no session.
+  UNVERIFIED-ON-HEADSET stands — see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

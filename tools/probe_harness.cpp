@@ -1027,7 +1027,8 @@ int main(int argc, char** argv) {
         check(probe_capability_summary(present) ==
                   "stereo, 2 views, recommended 2064x2208 per eye, "
                   "opaque blend, XR_KHR_vulkan_enable available, "
-                  "Vulkan requirements not reported",
+                  "Vulkan requirements not reported, "
+                  "Vulkan extensions not reported",
               "capability: full summary line is exact");
 
         ProbeResult one_view = present;
@@ -1104,6 +1105,10 @@ int main(int argc, char** argv) {
         ready.vulkan_requirements_reported = true;
         ready.vulkan_min_api_version = pack_xr_version(1, 0, 0);
         ready.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        check(!probe_ready_for_vulkan_session(ready),
+              "vulkan: unreported extension lists block the gate");
+        ready.vulkan_instance_extensions_reported = true;
+        ready.vulkan_device_extensions_reported = true;
         check(probe_ready_for_vulkan_session(ready),
               "vulkan: every leg answered opens the session gate");
         check(probe_vulkan_api_supported(ready, 1, 0),
@@ -1117,7 +1122,8 @@ int main(int argc, char** argv) {
         check(probe_capability_summary(ready) ==
                   "stereo, 2 views, recommended 2064x2208 per eye, "
                   "opaque blend, XR_KHR_vulkan_enable available, "
-                  "Vulkan API 1.0.0-1.3.0",
+                  "Vulkan API 1.0.0-1.3.0, "
+                  "Vulkan extensions: 0 instance / 0 device",
               "vulkan: summary carries the reported range exactly");
 
         ProbeResult no_blend = ready;
@@ -1130,6 +1136,107 @@ int main(int argc, char** argv) {
               "vulkan: stale fields never open the gate when absent");
         check(!probe_vulkan_api_supported(absent, 1, 0),
               "vulkan: absent probe supports no version");
+    }
+    // --- M19.5 Vulkan required-extension lists (pure half) ----------
+    {
+        check(parse_vulkan_extension_list("").empty(),
+              "vkext: empty list parses to no names");
+        check(parse_vulkan_extension_list("   \t ").empty(),
+              "vkext: whitespace-only list parses to no names");
+        check(parse_vulkan_extension_list("VK_KHR_external_memory") ==
+                  std::vector<std::string>{"VK_KHR_external_memory"},
+              "vkext: single name parses exactly");
+        check(parse_vulkan_extension_list(
+                  "  VK_KHR_external_memory   "
+                  "VK_KHR_external_semaphore\tVK_EXT_debug_utils ") ==
+                  std::vector<std::string>{"VK_KHR_external_memory",
+                                           "VK_KHR_external_semaphore",
+                                           "VK_EXT_debug_utils"},
+              "vkext: extra/leading/trailing whitespace tolerated");
+        check(parse_vulkan_extension_list(
+                  "VK_KHR_swapchain VK_KHR_swapchain "
+                  "VK_KHR_external_memory VK_KHR_swapchain") ==
+                  std::vector<std::string>{"VK_KHR_swapchain",
+                                           "VK_KHR_external_memory"},
+              "vkext: duplicates collapse to first occurrence");
+
+        const std::vector<std::string> names = {
+            "VK_KHR_external_memory_capabilities",
+            "VK_KHR_external_semaphore_capabilities"};
+        check(vulkan_extension_list_contains(
+                  names, "VK_KHR_external_memory_capabilities"),
+              "vkext: exact name is contained");
+        check(!vulkan_extension_list_contains(
+                  names, "VK_KHR_external_memory"),
+              "vkext: prefix of a name is not contained");
+        check(!vulkan_extension_list_contains(names, ""),
+              "vkext: empty name is never contained");
+        check(!vulkan_extension_list_contains(names, nullptr),
+              "vkext: null name is never contained");
+
+        ProbeResult probe;
+        probe.kind = ProbeKind::kPresent;
+        probe.vulkan_instance_extensions = names;
+        check(!probe_vulkan_instance_extension_required(
+                  probe, "VK_KHR_external_memory_capabilities"),
+              "vkext: unreported list requires nothing nameable");
+        probe.vulkan_instance_extensions_reported = true;
+        check(probe_vulkan_instance_extension_required(
+                  probe, "VK_KHR_external_memory_capabilities"),
+              "vkext: reported instance extension is required");
+        check(!probe_vulkan_device_extension_required(
+                  probe, "VK_KHR_external_memory_capabilities"),
+              "vkext: instance list does not answer for device list");
+        probe.vulkan_device_extensions_reported = true;
+        probe.vulkan_device_extensions = {"VK_KHR_external_memory"};
+        check(probe_vulkan_device_extension_required(
+                  probe, "VK_KHR_external_memory"),
+              "vkext: reported device extension is required");
+        ProbeResult absent = probe;
+        absent.kind = ProbeKind::kAbsent;
+        check(!probe_vulkan_instance_extension_required(
+                  absent, "VK_KHR_external_memory_capabilities"),
+              "vkext: stale fields never require when absent");
+
+        // Summary: counts always, names only when short.
+        probe.view_configuration_types = {kViewConfigPrimaryStereo};
+        probe.selected_view_configuration = kViewConfigPrimaryStereo;
+        ProbeViewInfo eye;
+        eye.recommended_width = 2064;
+        eye.recommended_height = 2208;
+        probe.views = {eye, eye};
+        probe.blend_modes = {kBlendModeOpaque};
+        probe.selected_blend_mode = kBlendModeOpaque;
+        probe.vulkan_enable_supported = true;
+        probe.vulkan_requirements_reported = true;
+        probe.vulkan_min_api_version = pack_xr_version(1, 0, 0);
+        probe.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        check(probe_ready_for_vulkan_session(probe),
+              "vkext: reported lists complete the session gate");
+        check(probe_capability_summary(probe).find(
+                  "Vulkan extensions: 2 instance / 1 device") !=
+                  std::string::npos,
+              "vkext: summary carries both counts");
+        check(probe_capability_summary(probe).find(
+                  "VK_KHR_external_memory)") == std::string::npos &&
+                  probe_capability_summary(probe).find(
+                      "VK_KHR_external_memory_capabilities") ==
+                      std::string::npos,
+              "vkext: long name list stays out of the summary");
+        probe.vulkan_instance_extensions = {"VK_KHR_get_physical_device_properties2"};
+        probe.vulkan_device_extensions = {"VK_KHR_external_memory"};
+        check(probe_capability_summary(probe).find(
+                  "Vulkan extensions: 1 instance / 1 device "
+                  "(VK_KHR_get_physical_device_properties2 "
+                  "VK_KHR_external_memory)") != std::string::npos,
+              "vkext: short name list rides in the summary");
+        probe.vulkan_device_extensions_reported = false;
+        check(!probe_ready_for_vulkan_session(probe),
+              "vkext: one unreported list blocks the gate");
+        check(probe_capability_summary(probe).find(
+                  "1 instance / device not reported") !=
+                  std::string::npos,
+              "vkext: one-sided report says which side is missing");
     }
     // --- Base bridge honesty + login request shape -------------------
     {

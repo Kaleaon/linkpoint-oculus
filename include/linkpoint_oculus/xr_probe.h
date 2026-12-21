@@ -15,7 +15,13 @@
 // enables it (the spec requires the graphics-requirements call
 // before any Vulkan session, and the call needs the extension
 // enabled) and reports the runtime's Vulkan API version range
-// via xrGetVulkanGraphicsRequirementsKHR. Still no session, no
+// via xrGetVulkanGraphicsRequirementsKHR.
+//
+// M19.5: with the extension enabled, the probe also asks which
+// Vulkan instance/device extensions the runtime requires
+// (xrGetVulkanInstanceExtensionsKHR /
+// xrGetVulkanDeviceExtensionsKHR — the lists M2 must enable on
+// the VkInstance/VkDevice it creates). Still no session, no
 // Vulkan instance — nothing here proves a session can start
 // until a real runtime answers (UNVERIFIED-ON-HEADSET).
 #pragma once
@@ -80,6 +86,15 @@ struct ProbeResult {
     bool vulkan_requirements_reported = false;
     uint64_t vulkan_min_api_version = 0;
     uint64_t vulkan_max_api_version = 0;
+    // M19.5 required Vulkan extensions, parsed from the runtime's
+    // space-separated lists. The *_reported flags distinguish
+    // "runtime answered: none required" (reported, empty list)
+    // from "not asked / call failed" (not reported) — M2 must
+    // not treat the second as the first.
+    bool vulkan_instance_extensions_reported = false;
+    std::vector<std::string> vulkan_instance_extensions;
+    bool vulkan_device_extensions_reported = false;
+    std::vector<std::string> vulkan_device_extensions;
     // Why capability enumeration stopped short, when it did; empty
     // when every enumeration answered (or none was attempted).
     std::string capability_reason;
@@ -118,23 +133,51 @@ std::string format_xr_version(uint64_t packed);
 bool probe_vulkan_api_supported(const ProbeResult& probe,
                                 uint32_t major, uint32_t minor);
 
+// Parses a runtime extension list ("VK_KHR_a VK_EXT_b", the
+// space-separated form xrGetVulkan*ExtensionsKHR returns) into
+// names. Any run of whitespace separates; empty input yields an
+// empty list; duplicates collapse to their first occurrence so
+// counts and membership stay honest if a runtime repeats itself.
+std::vector<std::string> parse_vulkan_extension_list(
+    const std::string& list);
+// Exact-name membership; a null/empty name is never contained
+// (no substring matching — VK_KHR_external_memory must not
+// match VK_KHR_external_memory_capabilities).
+bool vulkan_extension_list_contains(
+    const std::vector<std::string>& extensions, const char* name);
+// True only when the runtime reported that list AND named the
+// extension in it — i.e. M2 must enable it on the VkInstance /
+// VkDevice it creates. Unreported lists require nothing we can
+// name; the session gate below is what blocks that case.
+bool probe_vulkan_instance_extension_required(const ProbeResult& probe,
+                                              const char* name);
+bool probe_vulkan_device_extension_required(const ProbeResult& probe,
+                                            const char* name);
+
 // The M2 session gate: present + primary-stereo with two views +
 // opaque blend + XR_KHR_vulkan_enable + reported Vulkan
-// requirements. Every leg must have been answered by the
-// runtime; any missing leg means "do not create the session".
+// requirements + both required-extension lists reported
+// (M19.5: creating a VkInstance/VkDevice without enabling the
+// extensions the runtime names is exactly the failure the
+// lists exist to prevent, so "not asked" blocks like any other
+// missing leg; "answered: none" does not). Every leg must have
+// been answered by the runtime; any missing leg means "do not
+// create the session".
 bool probe_ready_for_vulkan_session(const ProbeResult& probe);
 
 // One human line for the mirror status area, e.g. "stereo, 2
 // views, recommended 2064x2208 per eye, opaque blend,
-// XR_KHR_vulkan_enable available, Vulkan API 1.0.0-1.3.0".
-// Says plainly when stereo, the Vulkan extension, or its
-// requirements were not reported.
+// XR_KHR_vulkan_enable available, Vulkan API 1.0.0-1.3.0,
+// Vulkan extensions: 2 instance / 3 device" (names appended
+// when the joined list is short). Says plainly when stereo,
+// the Vulkan extension, its requirements, or its extension
+// lists were not reported.
 std::string probe_capability_summary(const ProbeResult& probe);
 
 // Probes for an OpenXR runtime and a head-mounted display system.
 // With LINKPOINT_OCULUS_HAVE_OPENXR (a real OpenXR SDK at build
 // time) this creates an instance, asks for the HMD system, reads
-// its name, and enumerates the M19.3/M19.4 capabilities above.
+// its name, and enumerates the M19.3-M19.5 capabilities above.
 // Without the SDK it returns the honest shipped-stub answer:
 // kAbsent, "No XR runtime found on this device", no code —
 // exactly lp_xr_probe_no_runtime's behaviour.
