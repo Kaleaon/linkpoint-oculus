@@ -232,6 +232,7 @@
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
+#include "linkpoint_oculus/vulkan_loader_probe.h"
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_recenter.h"
@@ -1504,6 +1505,124 @@ int main(int argc, char** argv) {
                   future_plan.api_major == 0 &&
                   future_plan.graphics_queue_family == 2,
               "vkplan: future-only runtime blocks on version alone");
+    }
+    // --- M19.7 Vulkan loader probe ----------------------------------
+    {
+        // A plan asking for API 1.3 and two instance extensions,
+        // as the fixture every loader case evaluates.
+        VulkanSessionPlan plan;
+        plan.api_major = 1;
+        plan.api_minor = 3;
+        plan.instance_extensions = {
+            "VK_KHR_get_physical_device_properties2",
+            "VK_KHR_external_memory_capabilities"};
+
+        // Absent loader names only itself, stale fields ignored.
+        VulkanLoaderProbe absent;
+        absent.loader_name = "vulkan-1.dll";
+        absent.reason = "LoadLibrary(vulkan-1.dll) failed";
+        absent.api_major = 9;  // stale: must not be evaluated
+        absent.instance_extensions = plan.instance_extensions;
+        const std::vector<std::string> absent_blockers =
+            evaluate_plan_against_loader(plan, absent);
+        check(absent_blockers.size() == 1 &&
+                  absent_blockers[0].find("no Vulkan loader") == 0,
+              "vkloader: absent loader blocks by itself alone");
+        check(vulkan_loader_summary(absent) ==
+                  "Vulkan loader absent: LoadLibrary(vulkan-1.dll) "
+                  "failed",
+              "vkloader: absent summary names the reason");
+        check(missing_instance_extensions(absent,
+                                          plan.instance_extensions)
+                      .size() == 2,
+              "vkloader: unreported list counts every name missing");
+
+        // Present loader, everything offered: clear.
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        loader.version_reported = true;
+        loader.api_major = 1;
+        loader.api_minor = 3;
+        loader.api_patch = 275;
+        loader.instance_extensions_reported = true;
+        loader.instance_extensions = {
+            "VK_KHR_surface",
+            "VK_KHR_external_memory_capabilities",
+            "VK_KHR_get_physical_device_properties2"};
+        check(evaluate_plan_against_loader(plan, loader).empty(),
+              "vkloader: offered extensions + version clear the plan");
+        check(vulkan_loader_summary(loader) ==
+                  "Vulkan loader 1.3.275, 3 instance extensions",
+              "vkloader: present summary line is exact");
+
+        // Missing extension named; present one not re-named.
+        loader.instance_extensions = {"VK_KHR_surface",
+                                      "VK_KHR_get_physical_device_"
+                                      "properties2"};
+        const std::vector<std::string> missing_blockers =
+            evaluate_plan_against_loader(plan, loader);
+        check(missing_blockers.size() == 1 &&
+                  missing_blockers[0].find(
+                      "VK_KHR_external_memory_capabilities") !=
+                      std::string::npos,
+              "vkloader: missing instance extension named alone");
+        check(missing_instance_extensions(loader,
+                                          plan.instance_extensions) ==
+                  std::vector<std::string>{
+                      "VK_KHR_external_memory_capabilities"},
+              "vkloader: missing list keeps required order");
+
+        // Loader API below the plan blocks by both numbers, and
+        // surfaces together with a missing extension.
+        loader.api_minor = 1;
+        const std::vector<std::string> both =
+            evaluate_plan_against_loader(plan, loader);
+        check(both.size() == 2 &&
+                  both[0].find("loader API 1.1") != std::string::npos &&
+                  both[0].find("requested 1.3") != std::string::npos,
+              "vkloader: old loader + missing ext block together");
+        loader.api_minor = 3;
+        loader.instance_extensions = {
+            "VK_KHR_get_physical_device_properties2",
+            "VK_KHR_external_memory_capabilities"};
+
+        // Unreported extension list blocks as unreported, not as
+        // a pile of per-extension guesses.
+        loader.instance_extensions_reported = false;
+        loader.reason = "enumeration failed";
+        const std::vector<std::string> unreported =
+            evaluate_plan_against_loader(plan, loader);
+        check(unreported.size() == 1 &&
+                  unreported[0].find("unreported") != std::string::npos,
+              "vkloader: unreported list blocks once, named");
+        check(vulkan_loader_summary(loader).find(
+                  "instance extensions unreported") !=
+                  std::string::npos,
+              "vkloader: summary says unreported, not zero");
+
+        // Pre-1.1 loader: assumed 1.0 is labelled assumed.
+        loader.instance_extensions_reported = true;
+        loader.version_reported = false;
+        loader.api_minor = 0;
+        loader.api_patch = 0;
+        check(vulkan_loader_summary(loader).find(
+                  "1.0.0 (pre-1.1, assumed)") != std::string::npos,
+              "vkloader: assumed 1.0 labelled assumed");
+
+        // Live probe honesty: whatever this machine answers, it
+        // answers consistently — present means reported fields,
+        // absent means a named reason. A bogus path is absent.
+        const VulkanLoaderProbe live = probe_vulkan_loader();
+        check(live.loader_present
+                  ? (live.api_major >= 1 &&
+                     live.instance_extensions_reported)
+                  : !live.reason.empty(),
+              "vkloader: live probe is consistent either way");
+        const VulkanLoaderProbe bogus =
+            probe_vulkan_loader("/nonexistent/libvulkan.so.1");
+        check(!bogus.loader_present && !bogus.reason.empty(),
+              "vkloader: bogus loader path absent with reason");
     }
     // --- Base bridge honesty + login request shape -------------------
     {

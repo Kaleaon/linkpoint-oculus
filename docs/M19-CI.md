@@ -188,6 +188,29 @@ executable — compiled under MSVC on that first run.
   only feeds real values in. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand.
 
+- [x] **M19.7 Vulkan loader probe** (Dec 20, 2026): the
+  plan's instance-extension list is now checked against the
+  machine's real Vulkan loader before M2 ever calls
+  `vkCreateInstance`. `vulkan_loader_probe.h/.cpp`
+  dynamically loads `vulkan-1.dll` / `libvulkan.so.1` (no
+  Vulkan headers, no link-time dependency, the base_bridge
+  pattern; `VkExtensionProperties` spelled locally with a
+  size assert), enumerates the loader's instance API
+  version (a pre-1.1 loader without
+  `vkEnumerateInstanceVersion` reads 1.0.0 labelled
+  assumed, never as reported) and its instance extensions
+  (bounded two-call), and `evaluate_plan_against_loader`
+  names every gap: absent loader alone, loader API below
+  the plan's requested version by both numbers, each
+  missing instance extension by name, unreported list as
+  unreported rather than per-extension guesses. Startup
+  logs/prints the one-line summary beside the XR and base
+  lines. Reporting only — no `VkInstance` created; device
+  extensions wait for a physical device. 13 new harness
+  checks; the live probe on the dev VM answers loader
+  1.3.275 with 4 instance extensions. UNVERIFIED-ON-HEADSET
+  / UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

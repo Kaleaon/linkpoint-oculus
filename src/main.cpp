@@ -25,6 +25,7 @@
 #include "linkpoint_oculus/diagnostics.h"
 #include "linkpoint_oculus/diagnostics_prefs.h"
 #include "linkpoint_oculus/xr_probe.h"
+#include "linkpoint_oculus/vulkan_loader_probe.h"
 #include "linkpoint_oculus/xr_session.h"
 
 #if defined(_WIN32)
@@ -121,8 +122,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     session.probe_runtime(probe);
     const std::string probe_text = probe_summary(probe, session);
     const std::string base_text = base_summary(base);
+    const std::string loader_text = lpoculus::vulkan_loader_summary(
+        lpoculus::probe_vulkan_loader());
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
+    lpoculus::LpLog::i("startup", loader_text);
     // Flush at launch on a background thread: a crashed run's queue
     // goes out first, without blocking the mirror window.
     lpoculus::DiagnosticsReporter* reporter_ptr = reporter.get();
@@ -145,12 +149,16 @@ int main() {
     session.probe_runtime(probe);
     const std::string probe_text = probe_summary(probe, session);
     const std::string base_text = base_summary(base);
+    const std::string loader_text = lpoculus::vulkan_loader_summary(
+        lpoculus::probe_vulkan_loader());
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
+    lpoculus::LpLog::i("startup", loader_text);
     // Console build: no HTTP client, so this keeps everything
     // queued (and prints the count) instead of pretending to send.
     flush_and_prune(report_dir, reporter.get());
-    std::printf("%s\n%s\n", probe_text.c_str(), base_text.c_str());
+    std::printf("%s\n%s\n%s\n", probe_text.c_str(), base_text.c_str(),
+                loader_text.c_str());
     std::printf("diagnostics: %zu queued report(s) in %s\n",
                 reporter->pending_count(), report_dir.c_str());
     return 0;

@@ -633,6 +633,18 @@ for it. Full queue in docs/M19-CI.md.
   session yet. UNVERIFIED-ON-HEADSET stands — see
   docs/M19-CI.md.
 
+- [x] M19.7 Vulkan loader probe (Dec 20, 2026): the
+  system Vulkan loader (`vulkan-1.dll` / `libvulkan.so.1`,
+  dynamically loaded, no Vulkan headers) is enumerated for
+  its instance API version and instance extensions, and
+  the M19.6 plan is evaluated against it — absent loader,
+  too-old loader API, and each missing instance extension
+  named before `vkCreateInstance` can fail opaquely on a
+  headset PC. Startup reports the loader line beside the
+  XR/base lines. No instance created yet; device
+  extensions need a physical device. UNVERIFIED-ON-HEADSET
+  stands — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
