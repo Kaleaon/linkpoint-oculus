@@ -115,7 +115,17 @@
 // discipline. M19.40: the scene also carries the
 // static world-fixed ground grid
 // (filament_ground_grid_plan.h) from creation; the
-// probe only records that it was created.
+// probe only records that it was created. M19.41:
+// the located observer also builds each hand's
+// controller grip proxy from the ORIGINAL ray plan
+// (filament_controller_plan.h — visible exactly
+// when the ray is, centre behind the aim origin);
+// the acquired observer feeds it to the scene beside
+// the rays. Grips are built before the rays toggle
+// hides the scene copy, so toggling rays off hides
+// the lasers, not the hands. Shown/hidden counts
+// cover only present-verified rendered frames, same
+// discipline.
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -234,6 +244,18 @@ struct FilamentFrameProbe {
     // per-frame decision to count). False = no scene
     // ever created it; the summary says not created.
     bool ground_grid_created = false;
+    // M19.41: controller grips created with the
+    // scene; per-hand shown vs hidden on frames
+    // Filament rendered (presents verified), with
+    // the last hidden hand's blocker named. Zero
+    // everywhere = no rendered frame ever carried a
+    // grip decision; the summary says not shown.
+    bool controller_grips_created = false;
+    uint32_t controller_grip_left_shown_frames = 0;
+    uint32_t controller_grip_right_shown_frames = 0;
+    uint32_t controller_grip_left_hidden_frames = 0;
+    uint32_t controller_grip_right_hidden_frames = 0;
+    std::string controller_grip_last_blocker;
     std::vector<std::string> decision_blockers;
     XrSwapchainClearProbe clear_probe;
     std::vector<std::string> blockers;
@@ -266,8 +288,9 @@ FilamentFrameProbe probe_filament_frame(
 // the joined Touch outcome (M19.30), the locomotion
 // application (M19.31), the aim-ray outcome
 // (M19.35), the panel outcome (M19.36), the
-// teleport-marker outcome (M19.39), and the
-// ground-grid outcome (M19.40).
+// teleport-marker outcome (M19.39), the
+// ground-grid outcome (M19.40), and the
+// controller-grip outcome (M19.41).
 std::string filament_frame_summary(
     const FilamentFrameProbe& probe);
 

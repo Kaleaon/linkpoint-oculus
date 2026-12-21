@@ -88,9 +88,41 @@ void XrFilamentScene::rollback_create(
             engine->destroy(marker_vertices_);
             marker_vertices_ = nullptr;
         }
-        // Ground grid next (created before the
-        // marker, in scene from creation; its instance
-        // borrows the cube material).
+        // Controller grips next (created after the
+        // grid, before the marker; out of scene until
+        // shown — removal only when in scene; their
+        // instances borrow the cube material).
+        for (int hand = 1; hand >= 0; --hand) {
+            if (scene_ != nullptr &&
+                grip_in_scene_[hand]) {
+                scene_->remove(grip_entities_[hand]);
+                grip_in_scene_[hand] = false;
+            }
+            if (grip_entities_[hand]) {
+                engine->getRenderableManager().destroy(
+                    grip_entities_[hand]);
+                engine->getTransformManager().destroy(
+                    grip_entities_[hand]);
+                utils::EntityManager::get().destroy(
+                    grip_entities_[hand]);
+                grip_entities_[hand] = utils::Entity{};
+            }
+            if (grip_instances_[hand] != nullptr) {
+                engine->destroy(grip_instances_[hand]);
+                grip_instances_[hand] = nullptr;
+            }
+        }
+        if (grip_indices_ != nullptr) {
+            engine->destroy(grip_indices_);
+            grip_indices_ = nullptr;
+        }
+        if (grip_vertices_ != nullptr) {
+            engine->destroy(grip_vertices_);
+            grip_vertices_ = nullptr;
+        }
+        // Ground grid next (created before the grips
+        // and marker, in scene from creation; its
+        // instance borrows the cube material).
         if (scene_ != nullptr && grid_entity_) {
             scene_->remove(grid_entity_);
         }
@@ -315,6 +347,13 @@ FilamentSceneDecision XrFilamentScene::create(
     if (!grid_plan.ready()) {
         return failed(lifecycle_,
                       grid_plan.blockers[0].c_str());
+    }
+    const FilamentControllerPlan grip_plan =
+        build_filament_controller_plan(
+            kCubeMaterialPackage_size);
+    if (!grip_plan.ready()) {
+        return failed(lifecycle_,
+                      grip_plan.blockers[0].c_str());
     }
     const FilamentTeleportMarkerPlan marker_plan =
         build_filament_teleport_marker_plan(
@@ -745,8 +784,8 @@ FilamentSceneDecision XrFilamentScene::create(
     // entity + identity transform (quads already sit
     // at world height), renderable, in scene. Static
     // — no per-frame update touches it. Created
-    // before the marker so the marker stays
-    // last-created / first-torn-down.
+    // before the grips and marker so the marker
+    // stays last-created / first-torn-down.
     grid_vertices_ =
         filament::VertexBuffer::Builder()
             .vertexCount(static_cast<uint32_t>(
@@ -814,6 +853,98 @@ FilamentSceneDecision XrFilamentScene::create(
         .receiveShadows(false)
         .build(*filament_engine, grid_entity_);
     scene_->addEntity(grid_entity_);
+
+    // M19.41 controller grips, in plan order: shared
+    // unit-box buffers, an instance of the cube's
+    // material per hand (darker shade of the ray
+    // colour), entity + identity transform,
+    // renderable. The entities stay OUT of the scene
+    // until update_controller_grips first shows that
+    // hand — no aim, no grip. Created after the grid
+    // and before the marker so the marker stays
+    // last-created / first-torn-down.
+    grip_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(static_cast<uint32_t>(
+                kFilamentControllerVertexCount))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION,
+                       0,
+                       filament::VertexBuffer::
+                           AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::
+                           AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    grip_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            grip_plan.vertices.data(),
+            sizeof(grip_plan.vertices)));
+    grip_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(static_cast<uint32_t>(
+                kFilamentControllerIndexCount))
+            .bufferType(
+                filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    grip_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            grip_plan.indices.data(),
+            sizeof(grip_plan.indices)));
+    for (int hand = 0; hand < 2; ++hand) {
+        grip_instances_[hand] =
+            cube_material_->createInstance();
+        grip_instances_[hand]->setParameter(
+            "uColor",
+            filament::math::float4(
+                static_cast<float>(
+                    grip_plan.u_colors[hand][0]),
+                static_cast<float>(
+                    grip_plan.u_colors[hand][1]),
+                static_cast<float>(
+                    grip_plan.u_colors[hand][2]),
+                static_cast<float>(
+                    grip_plan.u_colors[hand][3])));
+        grip_entities_[hand] =
+            utils::EntityManager::get().create();
+        filament_engine->getTransformManager().create(
+            grip_entities_[hand],
+            filament::TransformManager::Instance{},
+            filament::math::mat4());
+        filament::RenderableManager::Builder(1)
+            .boundingBox(
+                {{static_cast<float>(
+                      grip_plan.bounding_center[0]),
+                  static_cast<float>(
+                      grip_plan.bounding_center[1]),
+                  static_cast<float>(
+                      grip_plan.bounding_center[2])},
+                 {static_cast<float>(
+                      grip_plan
+                          .bounding_half_extent[0]),
+                  static_cast<float>(
+                      grip_plan
+                          .bounding_half_extent[1]),
+                  static_cast<float>(
+                      grip_plan
+                          .bounding_half_extent[2])}})
+            .material(0, grip_instances_[hand])
+            .geometry(0,
+                      filament::RenderableManager::
+                          PrimitiveType::TRIANGLES,
+                      grip_vertices_, grip_indices_)
+            .castShadows(false)
+            .receiveShadows(false)
+            .build(*filament_engine,
+                   grip_entities_[hand]);
+        grip_in_scene_[hand] = false;
+    }
 
     // M19.39 teleport landing marker, in plan order:
     // ring buffers, an instance of the cube's material
@@ -920,6 +1051,52 @@ FilamentSceneDecision XrFilamentScene::update_aim_rays(
         } else if (ray_in_scene_[hand]) {
             scene_->remove(ray_entities_[hand]);
             ray_in_scene_[hand] = false;
+        }
+    }
+    FilamentSceneDecision decision;
+    decision.state = lifecycle_.state();
+    decision.generation = lifecycle_.generation();
+    decision.frames_completed =
+        lifecycle_.frames_completed();
+    return decision;
+}
+
+FilamentSceneDecision
+XrFilamentScene::update_controller_grips(
+    XrFilamentEngine& engine,
+    const FilamentControllerFramePlan& grips) {
+    if (!live() || scene_ == nullptr ||
+        engine.engine() == nullptr ||
+        !controller_grips_created()) {
+        return failed(lifecycle_,
+                      "controller grips cannot update: "
+                      "scene is not live with grips "
+                      "created");
+    }
+    if (lifecycle_.state() ==
+        FilamentSceneState::kRenderingEye) {
+        return failed(lifecycle_,
+                      "controller grips cannot update "
+                      "mid-eye; feed them before the "
+                      "eyes render");
+    }
+    auto& transforms =
+        engine.engine()->getTransformManager();
+    for (int hand = 0; hand < 2; ++hand) {
+        const FilamentControllerHandPlan& grip =
+            grips.hands[hand];
+        if (grip.visible) {
+            transforms.setTransform(
+                transforms.getInstance(
+                    grip_entities_[hand]),
+                to_mat4(grip.world_matrix));
+            if (!grip_in_scene_[hand]) {
+                scene_->addEntity(grip_entities_[hand]);
+                grip_in_scene_[hand] = true;
+            }
+        } else if (grip_in_scene_[hand]) {
+            scene_->remove(grip_entities_[hand]);
+            grip_in_scene_[hand] = false;
         }
     }
     FilamentSceneDecision decision;
@@ -1129,8 +1306,9 @@ FilamentSceneDecision XrFilamentScene::destroy(
     filament::Engine* filament_engine = engine.engine();
     if (filament_engine != nullptr) {
         // Teleport marker first (created last; removal
-        // only when in scene), then ground grid, then
-        // panel text, then buttons, then panel —
+        // only when in scene), then controller grips,
+        // then ground grid, then panel text, then
+        // buttons, then panel —
         // instances borrow the cube material, so they
         // die before it.
         if (scene_ != nullptr && marker_in_scene_) {
@@ -1152,6 +1330,32 @@ FilamentSceneDecision XrFilamentScene::destroy(
         marker_indices_ = nullptr;
         filament_engine->destroy(marker_vertices_);
         marker_vertices_ = nullptr;
+        // Controller grips next (their plan teardown
+        // order, right hand then left, buffers last);
+        // removal only when in scene.
+        for (int hand = 1; hand >= 0; --hand) {
+            if (scene_ != nullptr &&
+                grip_in_scene_[hand]) {
+                scene_->remove(grip_entities_[hand]);
+                grip_in_scene_[hand] = false;
+            }
+            if (grip_entities_[hand]) {
+                filament_engine->getRenderableManager()
+                    .destroy(grip_entities_[hand]);
+                filament_engine->getTransformManager()
+                    .destroy(grip_entities_[hand]);
+                utils::EntityManager::get().destroy(
+                    grip_entities_[hand]);
+                grip_entities_[hand] = utils::Entity{};
+            }
+            filament_engine->destroy(
+                grip_instances_[hand]);
+            grip_instances_[hand] = nullptr;
+        }
+        filament_engine->destroy(grip_indices_);
+        grip_indices_ = nullptr;
+        filament_engine->destroy(grip_vertices_);
+        grip_vertices_ = nullptr;
         if (scene_ != nullptr && grid_entity_) {
             scene_->remove(grid_entity_);
         }

@@ -57,9 +57,16 @@
 // (filament_ground_grid_plan.h — shared cube
 // material, white instance, vertex-coloured lines,
 // in the scene from creation, static); it is created
-// before the marker so the marker stays last-created
-// / first-torn-down, and the grid dies right after
-// it.
+// before the grips/marker so the marker stays
+// last-created / first-torn-down, and the grid dies
+// after both. M19.41: create also creates the
+// controller
+// grip proxies (filament_controller_plan.h — shared
+// cube material, own darker instance per hand,
+// created out of the scene after the grid and before
+// the marker, torn down right after the marker and
+// before the grid); update_controller_grips feeds
+// each frame's grip plan in beside the aim rays.
 // Scene
 // creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
@@ -85,6 +92,7 @@
 #include <filament/View.h>
 #include <utils/Entity.h>
 
+#include "linkpoint_oculus/filament_controller_plan.h"
 #include "linkpoint_oculus/filament_cube_plan.h"
 #include "linkpoint_oculus/filament_engine.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
@@ -115,11 +123,12 @@ public:
     // SceneConfig the plan was built with, the M19.35
     // aim rays (out of scene until shown), the
     // M19.36 panel (in scene, idle colour), the
-    // M19.40 ground grid (in scene, static), and the
-    // M19.39 teleport marker (out of scene until an
-    // armed preview resolves); a cube/ray/panel/grid/
-    // marker-plan refusal fails creation by name (no
-    // half scene).
+    // M19.40 ground grid (in scene, static), the
+    // M19.41 controller grips (out of scene until
+    // shown), and the M19.39 teleport marker (out of
+    // scene until an armed preview resolves); a
+    // cube/ray/panel/grid/grip/marker-plan refusal
+    // fails creation by name (no half scene).
     FilamentSceneDecision create(XrFilamentEngine& engine,
                                  const FilamentScenePlan& plan,
                                  const SceneConfig& scene_config);
@@ -134,6 +143,18 @@ public:
     FilamentSceneDecision update_aim_rays(
         XrFilamentEngine& engine,
         const FilamentRayFramePlan& rays);
+
+    // M19.41: apply this frame's controller-grip
+    // plan before the eyes render (between frames,
+    // never mid-eye): a shown hand's entity joins
+    // the scene (first shown frame) with its
+    // transform set from the plan matrix; a hidden
+    // hand's entity leaves the scene, so no stale
+    // grip survives a lost aim. Refuses by name when
+    // the scene is not live with grips created.
+    FilamentSceneDecision update_controller_grips(
+        XrFilamentEngine& engine,
+        const FilamentControllerFramePlan& grips);
 
     // M19.36/37: apply the panel outcome before the
     // eyes render (between frames, never mid-eye):
@@ -212,6 +233,14 @@ public:
     bool ground_grid_created() const {
         return grid_entity_.getId() != 0;
     }
+    bool controller_grips_created() const {
+        return grip_entities_[0].getId() != 0 &&
+               grip_entities_[1].getId() != 0;
+    }
+    bool controller_grip_in_scene(int hand) const {
+        return hand >= 0 && hand < 2 &&
+               grip_in_scene_[hand];
+    }
     bool cube_in_scene() const { return cube_in_scene_; }
     bool cube_spin_enabled() const {
         return cube_spin_enabled_;
@@ -264,12 +293,23 @@ private:
     utils::Entity text_entity_{};
     // M19.40 ground grid: shared cube material, own
     // instance/entity/buffers, in scene from creation
-    // (created before the marker, dies right after
-    // it).
+    // (created before the grips/marker, dies after
+    // both).
     filament::MaterialInstance* grid_instance_ = nullptr;
     filament::VertexBuffer* grid_vertices_ = nullptr;
     filament::IndexBuffer* grid_indices_ = nullptr;
     utils::Entity grid_entity_{};
+    // M19.41 controller grips: shared cube material,
+    // own instance/entity per hand, own unit-box
+    // buffers, out of scene until shown (created
+    // after the grid, before the marker; dies right
+    // after the marker, before the grid).
+    std::array<filament::MaterialInstance*, 2>
+        grip_instances_{{nullptr, nullptr}};
+    filament::VertexBuffer* grip_vertices_ = nullptr;
+    filament::IndexBuffer* grip_indices_ = nullptr;
+    std::array<utils::Entity, 2> grip_entities_{};
+    std::array<bool, 2> grip_in_scene_{{false, false}};
     // M19.39 teleport marker: shared cube material,
     // own instance/entity/buffers, out of scene until
     // shown (created last, dies first).

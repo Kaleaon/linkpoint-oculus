@@ -238,6 +238,7 @@
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
+#include "linkpoint_oculus/filament_controller_plan.h"
 #include "linkpoint_oculus/filament_cube_plan.h"
 #include "linkpoint_oculus/filament_depth_plan.h"
 #include "linkpoint_oculus/filament_engine_plan.h"
@@ -4965,7 +4966,8 @@ int main(int argc, char** argv) {
                   "setup ran, locomotion not applied, "
                   "aim rays not shown, panel not hovered, "
                   "teleport marker not shown, ground "
-                  "grid not created; "
+                  "grid not created, controller grips "
+                  "not shown; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
         // M19.30: every summary shape names the joined
@@ -5009,7 +5011,8 @@ int main(int argc, char** argv) {
                   "locomotion not applied, aim rays "
                   "not shown, panel not hovered, "
                   "teleport marker not shown, ground "
-                  "grid not created",
+                  "grid not created, controller grips "
+                  "not shown",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
         // XR-space offset (see filament_frame_plan.h for
@@ -6968,6 +6971,313 @@ int main(int argc, char** argv) {
                                     "created") !=
                           std::string::npos,
                   "ground grid: summary segment");
+        }
+
+        // --- M19.41: controller grip proxies ---------
+        // Grip box per hand from the finished ray plan,
+        // centre behind the aim origin, darker ray
+        // colours, hidden copies the ray blocker
+        // (filament_controller_plan.h).
+        {
+            const FilamentControllerPlan grip_plan =
+                build_filament_controller_plan(4096);
+            double grip_volume = 0.0;
+            bool grip_indices_ok = true;
+            bool grip_white = true;
+            for (size_t t = 0;
+                 t < kFilamentControllerIndexCount;
+                 t += 3) {
+                const float* a =
+                    grip_plan
+                        .vertices[grip_plan.indices[t]]
+                        .position;
+                const float* b =
+                    grip_plan
+                        .vertices[grip_plan.indices[t + 1]]
+                        .position;
+                const float* c =
+                    grip_plan
+                        .vertices[grip_plan.indices[t + 2]]
+                        .position;
+                grip_volume +=
+                    (a[0] * (b[1] * c[2] - b[2] * c[1]) -
+                     a[1] * (b[0] * c[2] - b[2] * c[0]) +
+                     a[2] * (b[0] * c[1] - b[1] * c[0])) /
+                    6.0;
+            }
+            for (uint32_t index : grip_plan.indices)
+                grip_indices_ok =
+                    grip_indices_ok &&
+                    index < kFilamentControllerVertexCount;
+            for (const FilamentCubeVertex& vertex :
+                 grip_plan.vertices)
+                grip_white =
+                    grip_white &&
+                    vertex.color[0] == 1.0f &&
+                    vertex.color[3] == 1.0f &&
+                    std::fabs(vertex.position[0]) == 0.5f &&
+                    std::fabs(vertex.position[2]) == 0.5f;
+            check(grip_plan.ready() && grip_indices_ok &&
+                      grip_white &&
+                      near(grip_volume, 1.0) &&
+                      near3(grip_plan.bounding_center, 0.0,
+                            0.0, 0.0) &&
+                      near3(grip_plan.bounding_half_extent,
+                            0.5, 0.5, 0.5) &&
+                      near(grip_plan.u_colors[kLeftHand][1],
+                           kFilamentControllerLeftColor[1]) &&
+                      grip_plan.u_colors[kLeftHand][1] <
+                          kFilamentRayLeftColor[1] &&
+                      grip_plan.u_colors[kRightHand][0] <
+                          kFilamentRayRightColor[0] &&
+                      !near(grip_plan.u_colors[kLeftHand][2],
+                            grip_plan
+                                .u_colors[kRightHand][2]),
+                  "grips: unit-box plan ready, outward "
+                  "winding, darker hand colours");
+            check(!build_filament_controller_plan(0)
+                       .ready() &&
+                      filament_controller_plan_summary(
+                          build_filament_controller_plan(0))
+                              .find("material package is "
+                                    "empty") !=
+                          std::string::npos &&
+                      filament_controller_plan_summary(
+                          grip_plan)
+                              .find("plan ready") !=
+                          std::string::npos,
+                  "grips: empty material package blocks "
+                  "by name");
+            // Creation/teardown orders pinned (scene
+            // creates grips after the grid, before the
+            // marker; teardown marker, grips, grid).
+            check(grip_plan.creation_order.size() == 8 &&
+                      grip_plan.teardown_order.size() ==
+                          10 &&
+                      grip_plan.creation_order.front() ==
+                          FilamentControllerCreateStep::
+                              kCreateVertexBuffer &&
+                      grip_plan.creation_order.back() ==
+                          FilamentControllerCreateStep::
+                              kCreateRightRenderable &&
+                      grip_plan.teardown_order.front() ==
+                          FilamentControllerTeardownStep::
+                              kRemoveRightFromScene &&
+                      grip_plan.teardown_order.back() ==
+                          FilamentControllerTeardownStep::
+                              kDestroyVertexBuffer,
+                  "grips: creation/teardown order");
+            // Both hands visible: left aims -z from
+            // (0.3,1.4,-0.2), right aims +x from
+            // (-0.3,1.4,-0.2); ray matrices from the
+            // ray plan at identity offset.
+            const FilamentLocomotionState grip_identity;
+            FilamentRayFramePlan grip_rays;
+            const double left_origin[3] = {0.3, 1.4,
+                                           -0.2};
+            const double left_dir[3] = {0.0, 0.0, -1.0};
+            const double right_origin[3] = {-0.3, 1.4,
+                                            -0.2};
+            const double right_dir[3] = {1.0, 0.0, 0.0};
+            std::string grip_error;
+            for (int hand = 0; hand < 2; ++hand) {
+                FilamentRayHandPlan& ray =
+                    grip_rays.hands[hand];
+                const double* origin =
+                    hand == kLeftHand ? left_origin
+                                      : right_origin;
+                const double* dir =
+                    hand == kLeftHand ? left_dir
+                                      : right_dir;
+                for (int axis = 0; axis < 3; ++axis) {
+                    ray.origin[axis] = origin[axis];
+                    ray.direction[axis] = dir[axis];
+                }
+                ray.visible = filament_ray_world_matrix(
+                    origin, dir, grip_identity,
+                    ray.world_matrix, &grip_error);
+            }
+            const FilamentControllerFramePlan grips =
+                build_filament_controller_frame_plan(
+                    grip_rays);
+            const FilamentControllerHandPlan& lg =
+                grips.hands[kLeftHand];
+            const FilamentControllerHandPlan& rg =
+                grips.hands[kRightHand];
+            auto column_length = [](const double m[16],
+                                    int column) {
+                const double* c = &m[column * 4];
+                return std::sqrt(c[0] * c[0] +
+                                 c[1] * c[1] +
+                                 c[2] * c[2]);
+            };
+            check(grips.shown_count() == 2 &&
+                      lg.visible && rg.visible &&
+                      filament_controller_frame_summary(
+                          grips) ==
+                          "controller grips shown "
+                          "left+right",
+                  "grips: both hands shown from ray plan");
+            // Centre 0.04 behind origin, tip 0.04
+            // ahead, back 0.12 behind, along direction.
+            check(near3(lg.centre, 0.3, 1.4, -0.16) &&
+                      near3(lg.tip, 0.3, 1.4, -0.24) &&
+                      near3(lg.back, 0.3, 1.4, -0.08) &&
+                      near3(rg.centre, -0.34, 1.4, -0.2) &&
+                      near3(rg.tip, -0.26, 1.4, -0.2) &&
+                      near3(rg.back, -0.42, 1.4, -0.2),
+                  "grips: centre/tip/back along direction");
+            // Matrix columns scaled by grip dims,
+            // translation = centre, backward column
+            // along -direction (ray basis reused).
+            check(near(column_length(lg.world_matrix, 0),
+                       kFilamentControllerGripWidthM) &&
+                      near(column_length(lg.world_matrix,
+                                         1),
+                           kFilamentControllerGripHeightM) &&
+                      near(column_length(lg.world_matrix,
+                                         2),
+                           kFilamentControllerGripLengthM) &&
+                      near3(&lg.world_matrix[12], 0.3, 1.4,
+                            -0.16) &&
+                      near3(&lg.world_matrix[8], 0.0, 0.0,
+                            kFilamentControllerGripLengthM) &&
+                      near(column_length(rg.world_matrix,
+                                         2),
+                           kFilamentControllerGripLengthM) &&
+                      near3(&rg.world_matrix[12], -0.34,
+                            1.4, -0.2),
+                  "grips: matrix columns = dims, centre "
+                  "translation");
+            // Hidden hand copies the ray blocker.
+            FilamentRayFramePlan one_ray = grip_rays;
+            one_ray.hands[kRightHand].visible = false;
+            one_ray.hands[kRightHand].blocker =
+                "right controller pose is not valid "
+                "(aim absent)";
+            const FilamentControllerFramePlan one_grip =
+                build_filament_controller_frame_plan(
+                    one_ray);
+            check(one_grip.shown_count() == 1 &&
+                      one_grip.hands[kLeftHand].visible &&
+                      !one_grip.hands[kRightHand].visible &&
+                      one_grip.hands[kRightHand].blocker ==
+                          one_ray.hands[kRightHand]
+                              .blocker &&
+                      filament_controller_frame_summary(
+                          one_grip)
+                              .find("controller grip shown "
+                                    "left, right hidden:") ==
+                          0,
+                  "grips: hidden hand copies ray blocker");
+            // Rays toggle independence: the scene copy
+            // hidden by the toggle would hide grips,
+            // but grips built from the original ray
+            // plan stay shown (frame leg's contract).
+            FilamentRayFramePlan toggled_rays = grip_rays;
+            for (int hand = 0; hand < 2; ++hand) {
+                toggled_rays.hands[hand].visible = false;
+                toggled_rays.hands[hand].blocker =
+                    "aim rays toggled off on the panel";
+            }
+            check(build_filament_controller_frame_plan(
+                          grip_rays)
+                          .shown_count() == 2 &&
+                      build_filament_controller_frame_plan(
+                          toggled_rays)
+                              .shown_count() == 0,
+                  "grips: independent of rays toggle");
+            // Refusals by name: non-finite origin,
+            // non-unit direction, null pointers; out
+            // untouched. In-band direction renormalised.
+            double grip_sentinel[16];
+            for (double& v : grip_sentinel) v = 42.0;
+            const double nan_origin[3] = {
+                std::numeric_limits<double>::quiet_NaN(),
+                0.0, 0.0};
+            const double long_dir[3] = {0.0, 0.0, -2.0};
+            check(!filament_controller_grip_world_matrix(
+                      nan_origin, left_dir,
+                      grip_rays.hands[kLeftHand]
+                          .world_matrix,
+                      grip_sentinel, &grip_error) &&
+                      grip_error.find("not finite") !=
+                          std::string::npos &&
+                      grip_sentinel[0] == 42.0 &&
+                      !filament_controller_grip_world_matrix(
+                          left_origin, long_dir,
+                          grip_rays.hands[kLeftHand]
+                              .world_matrix,
+                          grip_sentinel, &grip_error) &&
+                      grip_error.find("not unit") !=
+                          std::string::npos &&
+                      !filament_controller_grip_world_matrix(
+                          nullptr, left_dir,
+                          grip_rays.hands[kLeftHand]
+                              .world_matrix,
+                          grip_sentinel, &grip_error) &&
+                      grip_error.find("null") !=
+                          std::string::npos &&
+                      !filament_controller_grip_world_matrix(
+                          left_origin, left_dir, nullptr,
+                          grip_sentinel, &grip_error) &&
+                      !filament_controller_grip_world_matrix(
+                          left_origin, left_dir,
+                          grip_rays.hands[kLeftHand]
+                              .world_matrix,
+                          nullptr, &grip_error),
+                  "grips: non-finite/non-unit/null "
+                  "refused by name");
+            FilamentRayFramePlan bad_ray = grip_rays;
+            bad_ray.hands[kLeftHand].direction[2] = -2.0;
+            const FilamentControllerFramePlan bad_grip =
+                build_filament_controller_frame_plan(
+                    bad_ray);
+            const double drift_dir[3] = {0.0, 0.0, -1.05};
+            double drift_matrix[16];
+            check(!bad_grip.hands[kLeftHand].visible &&
+                      bad_grip.hands[kLeftHand]
+                              .blocker.find("not unit") !=
+                          std::string::npos &&
+                      filament_controller_grip_world_matrix(
+                          left_origin, drift_dir,
+                          grip_rays.hands[kLeftHand]
+                              .world_matrix,
+                          drift_matrix, &grip_error) &&
+                      near3(&drift_matrix[12], 0.3, 1.4,
+                            -0.16),
+                  "grips: frame refusal named, in-band "
+                  "renormalised");
+            // Summary segment: rendered-frame counts
+            // and the last blocker; unrendered says
+            // not shown.
+            FilamentFrameProbe grip_probe = joined_probe;
+            grip_probe.controller_grips_created = true;
+            grip_probe.controller_grip_left_shown_frames =
+                30;
+            grip_probe.controller_grip_right_shown_frames =
+                12;
+            grip_probe
+                .controller_grip_right_hidden_frames = 18;
+            grip_probe.controller_grip_last_blocker =
+                "right controller pose is not valid "
+                "(aim absent)";
+            check(filament_frame_summary(grip_probe)
+                          .find("controller grips shown "
+                                "left 30 frame(s), right "
+                                "12 frame(s), hidden "
+                                "left 0 frame(s), right "
+                                "18 frame(s) (last: "
+                                "right controller pose "
+                                "is not valid (aim "
+                                "absent))") !=
+                      std::string::npos &&
+                  filament_frame_summary(joined_probe)
+                          .find("controller grips not "
+                                "shown") !=
+                      std::string::npos,
+                  "grips: summary segment counts + "
+                  "blocker");
         }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;

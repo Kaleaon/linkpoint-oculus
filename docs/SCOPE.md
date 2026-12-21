@@ -1484,6 +1484,40 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.41 Controller grip proxies (Dec 21,
+  2026): a visible grip box per hand
+  (0.05 x 0.05 x 0.16 m, unit-box geometry, white
+  vertex colours, darker shades of the ray colours
+  — left dark cyan, right dark amber — shared cube
+  material, own buffers/instance/entity per hand,
+  created out of scene) so the aim rays do not
+  emanate from nowhere on the first hardware run.
+  The frame plan builds from the finished ray plan
+  (post-offset origin/direction, ray basis columns
+  reused): a grip is visible exactly when its ray
+  is, hidden copies the ray blocker, centre =
+  origin - direction * 0.04 m so the tip lands
+  0.04 m ahead of the origin and the back 0.12 m
+  behind it. The frame leg builds grips from the
+  original ray plan, not the rays-toggle-hidden
+  scene copy — toggling rays off hides the lasers,
+  not the hands. Created after the ground grid and
+  before the teleport marker (marker stays
+  last-created / first-torn-down), torn down /
+  rolled back right after the marker, before the
+  grid. Pure plan refuses by name (empty material,
+  non-finite origin/direction, non-unit direction
+  outside the [0.9, 1.1] band, ray basis not
+  matching the direction, null pointers).
+  Shown/hidden counted only on present-verified
+  rendered frames; summary names the grips in
+  every shape. 11 new harness checks; stub
+  10069/0, SDK 10066/0. No runtime here, so grip
+  rendering/legibility not exercised. Next is
+  first hardware run. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

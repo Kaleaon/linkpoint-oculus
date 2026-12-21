@@ -27,9 +27,13 @@
 // built there too, against the pre-frame locomotion
 // snapshot, and fed to the scene the same way.
 // M19.40: the ground grid is static scene content;
-// the probe only records its creation.
+// the probe only records its creation. M19.41: the
+// controller grip proxies are built there too, from
+// the original ray plan (not the rays-toggle-hidden
+// scene copy), and fed to the scene beside the rays.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
+#include "linkpoint_oculus/filament_controller_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
 #include "linkpoint_oculus/filament_teleport_marker_plan.h"
@@ -306,6 +310,49 @@ static std::string ground_grid_segment(
                : ", ground grid not created";
 }
 
+// M19.41: the controller-grip segment, appended
+// after the ground-grid segment in every summary
+// shape. Counts cover rendered frames only; when no
+// rendered frame carried a grip decision it says
+// not shown plainly, naming the last hidden blocker
+// when a converted frame recorded one.
+static std::string controller_grip_segment(
+    const FilamentFrameProbe& probe) {
+    const uint32_t shown =
+        probe.controller_grip_left_shown_frames +
+        probe.controller_grip_right_shown_frames;
+    const uint32_t hidden =
+        probe.controller_grip_left_hidden_frames +
+        probe.controller_grip_right_hidden_frames;
+    if (shown == 0 && hidden == 0) {
+        std::string out = ", controller grips not shown";
+        if (!probe.controller_grip_last_blocker.empty())
+            out += " (last: " +
+                   probe.controller_grip_last_blocker +
+                   ")";
+        return out;
+    }
+    std::string out =
+        ", controller grips shown left " +
+        std::to_string(
+            probe.controller_grip_left_shown_frames) +
+        " frame(s), right " +
+        std::to_string(
+            probe.controller_grip_right_shown_frames) +
+        " frame(s), hidden left " +
+        std::to_string(
+            probe.controller_grip_left_hidden_frames) +
+        " frame(s), right " +
+        std::to_string(
+            probe.controller_grip_right_hidden_frames) +
+        " frame(s)";
+    if (hidden > 0 &&
+        !probe.controller_grip_last_blocker.empty())
+        out += " (last: " +
+               probe.controller_grip_last_blocker + ")";
+    return out;
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -335,6 +382,7 @@ static std::string touch_segment(
         out += panel_segment(probe);
         out += teleport_marker_segment(probe);
         out += ground_grid_segment(probe);
+        out += controller_grip_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -351,6 +399,7 @@ static std::string touch_segment(
         out += panel_segment(probe);
         out += teleport_marker_segment(probe);
         out += ground_grid_segment(probe);
+        out += controller_grip_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -367,6 +416,7 @@ static std::string touch_segment(
     out += panel_segment(probe);
     out += teleport_marker_segment(probe);
     out += ground_grid_segment(probe);
+    out += controller_grip_segment(probe);
     return out;
 }
 
@@ -459,6 +509,14 @@ FilamentFrameProbe probe_filament_frame(
     };
     FilamentRayFramePlan ray_frame =
         hidden_rays("aim not read yet");
+    // M19.41: this frame's controller-grip plan,
+    // built in the located observer from the
+    // ORIGINAL ray_frame (before the rays toggle
+    // hides the scene copy in the acquired observer)
+    // and fed to the scene beside the rays. Starts
+    // hidden with the rays: no aim truth, no grip.
+    FilamentControllerFramePlan grip_frame =
+        build_filament_controller_frame_plan(ray_frame);
     // M19.36: panel interaction state across frames
     // (two UiPointers, panel added once) and this
     // frame's outcome, held until a present-verified
@@ -712,6 +770,23 @@ FilamentFrameProbe probe_filament_frame(
                 "teleport marker not read (Touch frame "
                 "did not convert)");
         }
+        // M19.41: grips from the original ray plan
+        // either way — converted or hidden rays, the
+        // grip follows the ray truth. The rays toggle
+        // in the acquired observer hides only the
+        // scene copy of the rays, never the grips.
+        // The last hidden blocker is recorded even if
+        // Filament never renders the frame; the
+        // shown/hidden counts wait for a rendered
+        // frame (acquired observer).
+        grip_frame =
+            build_filament_controller_frame_plan(
+                ray_frame);
+        for (int hand = 0; hand < 2; ++hand) {
+            if (!grip_frame.hands[hand].visible)
+                out.controller_grip_last_blocker =
+                    grip_frame.hands[hand].blocker;
+        }
         layer_built = false;
         eyes_rendered = 0;
         presents_recorded = 0;
@@ -762,6 +837,8 @@ FilamentFrameProbe probe_filament_frame(
                     scene->teleport_marker_created();
                 out.ground_grid_created =
                     scene->ground_grid_created();
+                out.controller_grips_created =
+                    scene->controller_grips_created();
             } else {
                 out.engine_broken = true;
                 note_reason(
@@ -837,6 +914,23 @@ FilamentFrameProbe probe_filament_frame(
             note_reason("Filament aim-ray update refused: " +
                         join_first(rays_updated.blockers) +
                         "; clear fallback");
+            return;
+        }
+        // M19.41: controller grips beside the rays,
+        // before the eyes render; same refusal shape.
+        // grip_frame came from the original ray plan,
+        // so the rays toggle above does not hide the
+        // hands.
+        const FilamentSceneDecision grips_updated =
+            scene->update_controller_grips(*engine,
+                                           grip_frame);
+        if (!grips_updated.ok()) {
+            out.engine_broken = true;
+            note_reason(
+                "Filament controller-grip update "
+                "refused: " +
+                join_first(grips_updated.blockers) +
+                "; clear fallback");
             return;
         }
         // M19.36: panel colour state beside the rays,
@@ -1009,6 +1103,18 @@ FilamentFrameProbe probe_filament_frame(
             ++out.aim_ray_right_shown_frames;
         else
             ++out.aim_ray_right_hidden_frames;
+        // M19.41: grip shown/hidden counted only now,
+        // on the same present-verified frame (from
+        // grip_frame, so a rays-toggle-off frame still
+        // counts the hands it showed).
+        if (grip_frame.hands[kLeftHand].visible)
+            ++out.controller_grip_left_shown_frames;
+        else
+            ++out.controller_grip_left_hidden_frames;
+        if (grip_frame.hands[kRightHand].visible)
+            ++out.controller_grip_right_shown_frames;
+        else
+            ++out.controller_grip_right_hidden_frames;
         // M19.36: panel hover/press/click counted only
         // now, on the same present-verified frame.
         if (panel_outcome.hover[kLeftHand])

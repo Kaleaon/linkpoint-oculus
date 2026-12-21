@@ -1247,6 +1247,35 @@ unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.41 controller grip proxies
+
+A visible grip box per hand (0.05 x 0.05 x 0.16 m,
+darker shades of the ray colours, shared cube
+material, own buffers/instance/entity, out of
+scene until shown) joins the scene so the aim rays
+do not emanate from nowhere on the first hardware
+run. The frame plan builds from the finished ray
+plan (post-offset origin/direction, ray basis
+reused, centre 0.04 m behind the origin, tip
+0.04 m ahead); a grip is visible exactly when its
+ray is and hidden copies the ray blocker. Grips
+build from the original ray plan, so the rays
+toggle hides the lasers, not the hands. Created
+after the ground grid, before the teleport marker
+(marker stays last-created / first-torn-down),
+torn down right after the marker, before the
+grid. Shown/hidden counted only on
+present-verified rendered frames; summary names
+the grips in every shape. CI's filament-windows
+job is the compile/link proof; no runtime draws
+the grips, so legibility at headset distance is
+unexercised.
+
+11 new harness checks (stub 10069 / 0, SDK
+10066 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
