@@ -2,11 +2,22 @@
 #include "linkpoint_oculus/filament_frame_plan.h"
 
 #include <cmath>
+#include <cstdio>
 
 namespace lpoculus {
 namespace {
 
 constexpr double kHalfPi = 1.5707963267948966;
+
+// Fixed 2-decimal formatting for summary offsets;
+// -0.00 normalises to 0.00.
+std::string format_fixed2(double value) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%.2f", value);
+    std::string out = buffer;
+    if (out == "-0.00") out = "0.00";
+    return out;
+}
 
 bool valid_fov(const FovMirror& fov) {
     const float angles[4] = {fov.angle_left, fov.angle_right,
@@ -96,6 +107,195 @@ FilamentCameraPosePlan build_filament_camera_pose_plan(
     return plan;
 }
 
+// --- M19.31: locomotion offset state ------------------
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+// Yaw into [0, 360); -0.0 normalises to 0.0 so the
+// identity check stays exact.
+double normalise_yaw_degrees(double yaw_degrees) {
+    double yaw = std::fmod(yaw_degrees, 360.0);
+    if (yaw < 0.0) yaw += 360.0;
+    if (yaw == 0.0) yaw = 0.0;
+    return yaw;
+}
+
+// Rotates `v` by the offset yaw: yaw positive = turned
+// right = rotation about +y by -yaw (right-handed
+// R_y(theta): x' = cos x + sin z, z' = -sin x + cos z;
+// theta = -yaw). Gaze (0,0,-1) at yaw +45 becomes
+// (+sin45, 0, -cos45) — turned right, harness-pinned.
+void rotate_by_yaw(double yaw_degrees, const double v[3],
+                   double out[3]) {
+    const double yaw_rad = yaw_degrees * kPi / 180.0;
+    const double c = std::cos(yaw_rad);
+    const double s = std::sin(yaw_rad);
+    out[0] = c * v[0] - s * v[2];
+    out[1] = v[1];
+    out[2] = s * v[0] + c * v[2];
+}
+
+}  // namespace
+
+bool valid_filament_locomotion_config(
+    const FilamentLocomotionConfig& cfg) {
+    return std::isfinite(cfg.walk_speed_mps) &&
+           cfg.walk_speed_mps > 0.0 &&
+           cfg.walk_speed_mps <= 20.0 &&
+           std::isfinite(cfg.max_dt_s) && cfg.max_dt_s > 0.0 &&
+           cfg.max_dt_s <= 1.0 &&
+           std::isfinite(cfg.default_dt_s) &&
+           cfg.default_dt_s > 0.0 &&
+           cfg.default_dt_s <= cfg.max_dt_s;
+}
+
+FilamentLocomotionApplyResult
+FilamentLocomotionState::apply_intent(
+    const LocomotionIntent& intent, double dt_seconds) {
+    FilamentLocomotionApplyResult result;
+    auto refuse = [&](const std::string& error) {
+        result.error = error;
+        last_error_ = error;
+        return result;
+    };
+    if (!valid_filament_locomotion_config(config_))
+        return refuse("invalid locomotion config");
+    if (!std::isfinite(intent.move_forward) ||
+        !std::isfinite(intent.move_strafe) ||
+        !std::isfinite(intent.snap_turn_degrees))
+        return refuse("non-finite locomotion intent");
+    if (intent.move_forward < -1.0 ||
+        intent.move_forward > 1.0 ||
+        intent.move_strafe < -1.0 || intent.move_strafe > 1.0)
+        return refuse(
+            "locomotion move axes outside [-1, 1]");
+    if (intent.snap_turn_steps < -1 ||
+        intent.snap_turn_steps > 1)
+        return refuse("snap turn steps outside {-1, 0, +1}");
+    if (intent.snap_turn_degrees < -180.0 ||
+        intent.snap_turn_degrees > 180.0)
+        return refuse("snap turn degrees outside [-180, 180]");
+    // dt is defaulted/clamped by name, never trusted raw
+    // and never a reason to refuse the frame's intent.
+    double dt = dt_seconds;
+    if (!std::isfinite(dt) || dt <= 0.0) {
+        dt = config_.default_dt_s;
+        result.dt_defaulted = true;
+    } else if (dt > config_.max_dt_s) {
+        dt = config_.max_dt_s;
+        result.dt_clamped = true;
+    }
+    result.dt_used_s = dt;
+    // Smooth move rotated by the current yaw (before the
+    // snap, the rig's order): forward at identity yaw is
+    // -z, strafe right is +x.
+    const double forward[3] = {0.0, 0.0, -1.0};
+    const double right[3] = {1.0, 0.0, 0.0};
+    double forward_dir[3], right_dir[3];
+    rotate_by_yaw(yaw_degrees_, forward, forward_dir);
+    rotate_by_yaw(yaw_degrees_, right, right_dir);
+    const double step = config_.walk_speed_mps * dt;
+    for (int axis = 0; axis < 3; ++axis)
+        position_[axis] +=
+            (forward_dir[axis] * intent.move_forward +
+             right_dir[axis] * intent.move_strafe) *
+            step;
+    position_[1] = 0.0;  // ground plane; head pose has height
+    yaw_degrees_ = normalise_yaw_degrees(
+        yaw_degrees_ + intent.snap_turn_degrees);
+    if (intent.teleport_fired) {
+        // No aim target is wired in this leg: strip and
+        // count it by name. The move/snap above still
+        // applied — a fired teleport never refuses the
+        // whole intent (unlike AvatarRig, which owns a
+        // target-taking contract).
+        result.teleport_not_applied = true;
+        ++teleport_not_applied_frames_;
+    }
+    ++frames_applied_;
+    result.applied = true;
+    last_error_.clear();
+    return result;
+}
+
+FilamentLocomotionApplyResult
+FilamentLocomotionState::apply_intent_at(
+    const LocomotionIntent& intent,
+    int64_t predicted_display_time_ns) {
+    double dt = 0.0;  // <= 0 defaults by name downstream
+    if (have_display_time_ &&
+        predicted_display_time_ns > last_display_time_ns_)
+        dt = static_cast<double>(predicted_display_time_ns -
+                                 last_display_time_ns_) /
+             1.0e9;
+    FilamentLocomotionApplyResult result =
+        apply_intent(intent, dt);
+    // Advance only on an applied frame with an advancing
+    // time; a backwards/duplicate time never regresses
+    // the stored stamp (the next honest delta is then
+    // measured from the last real one, and clamps).
+    if (result.applied &&
+        (!have_display_time_ ||
+         predicted_display_time_ns > last_display_time_ns_)) {
+        have_display_time_ = true;
+        last_display_time_ns_ = predicted_display_time_ns;
+    }
+    return result;
+}
+
+bool FilamentLocomotionState::compose_camera(
+    const FilamentCameraPosePlan& located,
+    FilamentCameraPosePlan* out, std::string* error) const {
+    if (!out) {
+        if (error) *error = "locomotion compose: null out";
+        return false;
+    }
+    if (!located.ready()) {
+        if (error)
+            *error =
+                "locomotion compose: located camera plan "
+                "is blocked (" +
+                located.blockers[0] + ")";
+        return false;
+    }
+    FilamentCameraPosePlan composed = located;
+    double rotated[3];
+    rotate_by_yaw(yaw_degrees_, located.position, rotated);
+    for (int axis = 0; axis < 3; ++axis)
+        composed.position[axis] =
+            rotated[axis] + position_[axis];
+    rotate_by_yaw(yaw_degrees_, located.right,
+                  composed.right);
+    rotate_by_yaw(yaw_degrees_, located.up, composed.up);
+    rotate_by_yaw(yaw_degrees_, located.forward,
+                  composed.forward);
+    for (int axis = 0; axis < 3; ++axis) {
+        composed.model_matrix[axis] = composed.right[axis];
+        composed.model_matrix[4 + axis] = composed.up[axis];
+        composed.model_matrix[8 + axis] =
+            -composed.forward[axis];
+        composed.model_matrix[12 + axis] =
+            composed.position[axis];
+    }
+    composed.model_matrix[3] = 0.0;
+    composed.model_matrix[7] = 0.0;
+    composed.model_matrix[11] = 0.0;
+    composed.model_matrix[15] = 1.0;
+    *out = composed;
+    return true;
+}
+
+void FilamentLocomotionState::reset() {
+    position_[0] = position_[1] = position_[2] = 0.0;
+    yaw_degrees_ = 0.0;
+    frames_applied_ = 0;
+    teleport_not_applied_frames_ = 0;
+    have_display_time_ = false;
+    last_display_time_ns_ = 0;
+    last_error_.clear();
+}
+
 FilamentFramePlan build_filament_frame_plan(
     bool filament_linked, FilamentEngineState engine_state,
     FilamentSceneState scene_state, bool engine_broken,
@@ -103,8 +303,13 @@ FilamentFramePlan build_filament_frame_plan(
     const std::vector<ViewMirror>& views,
     const std::vector<uint32_t>& acquired_indices,
     const std::vector<uint32_t>& images_per_eye,
-    bool should_render) {
+    bool should_render,
+    const FilamentLocomotionState& locomotion) {
     FilamentFramePlan plan;
+    for (int axis = 0; axis < 3; ++axis)
+        plan.locomotion_position[axis] =
+            locomotion.position()[axis];
+    plan.locomotion_yaw_degrees = locomotion.yaw_degrees();
     plan.steps = {
         FilamentFrameStep::kSetShellAcquiredLeft,
         FilamentFrameStep::kRenderLeftEye,
@@ -189,6 +394,22 @@ FilamentFramePlan build_filament_frame_plan(
             for (const std::string& blocker :
                  eye_plan.camera.blockers)
                 plan.blockers.push_back(name + blocker);
+            // M19.31: offset * located pose per eye. An
+            // identity offset composes bit-for-bit; a
+            // blocked located pose keeps its blockers and
+            // is never composed over.
+            if (eye_plan.camera.ready()) {
+                FilamentCameraPosePlan composed;
+                std::string compose_error;
+                if (locomotion.compose_camera(
+                        eye_plan.camera, &composed,
+                        &compose_error)) {
+                    eye_plan.camera = composed;
+                } else {
+                    plan.blockers.push_back(name +
+                                            compose_error);
+                }
+            }
             if (!valid_fov(views[eye].fov)) {
                 plan.blockers.push_back(
                     name +
@@ -330,6 +551,19 @@ std::string filament_frame_plan_summary(
         out +=
             ", render left-then-right, flush + present "
             "verify";
+        if (plan.locomotion_position[0] != 0.0 ||
+            plan.locomotion_position[2] != 0.0 ||
+            plan.locomotion_yaw_degrees != 0.0)
+            out += ", locomotion offset (" +
+                   format_fixed2(
+                       plan.locomotion_position[0]) +
+                   ", " +
+                   format_fixed2(
+                       plan.locomotion_position[2]) +
+                   ") m yaw " +
+                   format_fixed2(
+                       plan.locomotion_yaw_degrees) +
+                   " deg";
         return out;
     }
     std::string out = "Filament frame plan blocked: ";

@@ -1230,6 +1230,39 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
 
+- [x] M19.31 Touch locomotion applied to the Filament
+  camera (Dec 21, 2026): each converted frame's
+  LocomotionIntent now moves the camera in the joined
+  leg. Pure FilamentLocomotionState (filament_frame_plan)
+  accumulates an OpenXR-reference-space offset —
+  ground-plane position + snap-turn yaw (positive =
+  right) — and the frame plan composes offset *
+  located pose per eye, so stereo separation and head
+  tracking ride on top; zero intent composes exactly
+  identity. It deliberately does not reuse AvatarRig:
+  the rig's SL seam calls +y "right" while the cube
+  SL->XR conversion and the Touch conversion read SL
+  +y as left, so rig + conversion would invert strafe
+  and snap visually — sign conventions are harness-
+  pinned instead (forward -z, strafe right +x, snap
+  +45 gaze right). dt comes from predicted display
+  times between converted frames; first frame /
+  non-advancing / non-finite dt defaults by name
+  (1/90 s), absurd dt clamps to 0.25 s, non-finite
+  intent refuses by name untouched. A fired teleport
+  is stripped and counted (no aim target wired yet),
+  never refusing move/snap. Summary names applied
+  frames, final offset/yaw, and teleport-not-applied
+  count in every shape; not-attempted shapes name
+  locomotion not applied. The cube stays put — the
+  camera moves around it; local view only, no grid
+  traffic. 14 new harness checks; stub 9942/0, SDK
+  9939/0. No runtime here, so stick-to-camera motion
+  not exercised. Next is teleport aim target / first
+  hardware run.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

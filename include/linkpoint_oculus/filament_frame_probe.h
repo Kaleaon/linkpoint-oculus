@@ -68,11 +68,19 @@
 // teardown hook (its spaces/actions must die before
 // the session ends, and tearing it down before the
 // Filament leak-by-name early returns means no path
-// skips it). Locomotion intent is counted, not yet
-// applied to camera or cube — that is the next leg.
-// So sustained --vr now syncs Touch in the session
-// the wearer sees; the standalone Touch probe leg
-// remains for probe startup.
+// skips it). So sustained --vr now syncs Touch in the
+// session the wearer sees; the standalone Touch probe
+// leg remains for probe startup.
+// M19.31: each converted frame's locomotion intent is
+// applied once to a FilamentLocomotionState (smooth
+// move + snap-turn yaw, dt from predicted display
+// times, teleport fired stripped/counted — no aim
+// target wired yet) in the located observer, and the
+// acquired observer's frame plan composes the offset
+// into both eyes' cameras (offset * located pose).
+// The cube stays at its spike placement: the camera
+// moves around it. Local view only — no grid traffic,
+// no agent update (that waits on the core surface).
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -138,6 +146,16 @@ struct FilamentFrameProbe {
     // count mirrors touch's for the summary.
     XrTouchActionsProbe touch;
     uint32_t touch_locomotion_frames = 0;
+    // M19.31: locomotion applied to the camera in this
+    // leg — converted frames whose intent applied (or
+    // refused, named in the summary when nonzero),
+    // fired teleports stripped for want of an aim
+    // target, and the final offset/yaw snapshot.
+    uint32_t locomotion_frames_applied = 0;
+    uint32_t locomotion_frames_refused = 0;
+    uint32_t locomotion_teleport_not_applied_frames = 0;
+    double locomotion_offset[3] = {0.0, 0.0, 0.0};
+    double locomotion_yaw_degrees = 0.0;
     std::vector<std::string> decision_blockers;
     XrSwapchainClearProbe clear_probe;
     std::vector<std::string> blockers;
@@ -157,12 +175,16 @@ FilamentFrameProbe probe_filament_frame(
 // over 30 of 30 frames, head-pose cameras, presents
 // verified, Engine/scene destroyed, Touch synced 30
 // frame(s), converted 30, locomotion intent 0
-// frame(s), Touch torn down", "Filament frame fallback
-// (probe): clear content submitted over 30 frames,
-// Touch not attempted: <why>; <why Filament did not
-// write>", or "Filament frame not attempted: <first
-// blocker>, Touch not attempted". Every shape names
-// the joined Touch outcome (M19.30).
+// frame(s), Touch torn down, locomotion applied 30
+// frame(s), offset (0.00, 0.00) m yaw 0.00 deg,
+// teleport not yet applied 0 frame(s)", "Filament
+// frame fallback (probe): clear content submitted over
+// 30 frames, Touch not attempted: <why>, locomotion
+// not applied; <why Filament did not write>", or
+// "Filament frame not attempted: <first blocker>,
+// Touch not attempted, locomotion not applied". Every
+// shape names the joined Touch outcome (M19.30) and
+// the locomotion application (M19.31).
 std::string filament_frame_summary(
     const FilamentFrameProbe& probe);
 

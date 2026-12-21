@@ -375,8 +375,8 @@ struct XrTouchActionsProbe {
     // M19.30: converted frames whose finished locomotion
     // intent was non-zero (move, snap turn, or teleport
     // fired; teleport merely armed does not count). The
-    // intent is recorded, not yet applied to camera or
-    // content — that is the next leg.
+    // standalone leg only records it; the Filament frame
+    // leg applies it to the camera (M19.31).
     uint32_t frames_with_locomotion_intent = 0;
     uint64_t input_frames_finished = 0;
     bool any_hand_active = false;

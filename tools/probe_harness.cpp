@@ -4958,7 +4958,8 @@ int main(int argc, char** argv) {
                   "Filament frame fallback (probe): clear "
                   "content submitted over 30 of 30 "
                   "frames, Touch not attempted: no Touch "
-                  "setup ran; Filament is not linked",
+                  "setup ran, locomotion not applied; "
+                  "Filament is not linked",
               "filamentframe: fallback summary is exact");
         // M19.30: every summary shape names the joined
         // Touch outcome.
@@ -4997,8 +4998,267 @@ int main(int argc, char** argv) {
         blocked_probe.blockers = {"no runtime"};
         check(filament_frame_summary(blocked_probe) ==
                   "Filament frame not attempted: no "
-                  "runtime, Touch not attempted",
+                  "runtime, Touch not attempted, "
+                  "locomotion not applied",
               "filamentframe: blocked summary names Touch");
+        // --- M19.31: locomotion intent moves the camera ----
+        // XR-space offset (see filament_frame_plan.h for
+        // why not AvatarRig): forward -z, strafe right
+        // +x, snap +45 turns the gaze right.
+        {
+            FilamentLocomotionState loco;
+            check(loco.identity() && loco.frames_applied() == 0 &&
+                      valid_filament_locomotion_config(
+                          FilamentLocomotionConfig()),
+                  "locomotion: fresh state is identity");
+            // Zero intent: offset stays exactly identity
+            // and composition is bit-for-bit the located
+            // camera plan.
+            FilamentCameraPosePlan composed;
+            check(loco.apply_intent(LocomotionIntent{}, 0.1)
+                          .applied &&
+                      loco.identity() &&
+                      loco.compose_camera(id, &composed) &&
+                      composed.position[0] == id.position[0] &&
+                      composed.position[1] == id.position[1] &&
+                      composed.position[2] == id.position[2] &&
+                      composed.forward[2] == id.forward[2] &&
+                      composed.model_matrix[12] ==
+                          id.model_matrix[12] &&
+                      composed.model_matrix[14] ==
+                          id.model_matrix[14],
+                  "locomotion: zero intent, identity compose "
+                  "exact");
+            // Forward stick at identity yaw: -z at walk
+            // speed (3 m/s * 0.1 s); strafe right: +x.
+            // Accumulation across frames sums.
+            LocomotionIntent forward;
+            forward.move_forward = 1.0;
+            LocomotionIntent strafe;
+            strafe.move_strafe = 1.0;
+            check(loco.apply_intent(forward, 0.1).applied &&
+                      near3(loco.position(), 0.0, 0.0, -0.3) &&
+                      loco.apply_intent(strafe, 0.1).applied &&
+                      near3(loco.position(), 0.3, 0.0, -0.3) &&
+                      loco.apply_intent(forward, 0.1).applied &&
+                      near3(loco.position(), 0.3, 0.0, -0.6) &&
+                      loco.frames_applied() == 4,
+                  "locomotion: forward -z, strafe right +x, "
+                  "accumulates");
+            // Snap +45 turns the gaze right; a forward
+            // move after it travels the turned direction.
+            FilamentLocomotionState snapped;
+            LocomotionIntent snap;
+            snap.snap_turn_steps = 1;
+            snap.snap_turn_degrees = 45.0;
+            const double s45d = 0.7071067811865476;
+            check(snapped.apply_intent(snap, 0.1).applied &&
+                      near(snapped.yaw_degrees(), 45.0) &&
+                      snapped.compose_camera(id, &composed) &&
+                      near(composed.forward[0], s45d) &&
+                      near(composed.forward[2], -s45d) &&
+                      snapped.apply_intent(forward, 0.1)
+                          .applied &&
+                      near3(snapped.position(), 0.3 * s45d, 0.0,
+                            -0.3 * s45d),
+                  "locomotion: snap +45 gaze right, move "
+                  "follows yaw");
+            // Yaw wraps: 8 snaps of 45 return to identity
+            // yaw; a -1 snap from 0 wraps to 315.
+            FilamentLocomotionState wrapped;
+            bool wraps = true;
+            for (int i = 0; i < 8; ++i)
+                wraps = wrapped.apply_intent(snap, 0.1)
+                            .applied &&
+                        wraps;
+            LocomotionIntent snap_back;
+            snap_back.snap_turn_steps = -1;
+            snap_back.snap_turn_degrees = -45.0;
+            check(wraps && wrapped.yaw_degrees() == 0.0 &&
+                      wrapped.apply_intent(snap_back, 0.1)
+                          .applied &&
+                      near(wrapped.yaw_degrees(), 315.0),
+                  "locomotion: yaw wraps to [0, 360)");
+            // dt clamp/default by name, never a jump: a
+            // 10 s dt moves max_dt worth; zero / NaN dt
+            // moves the named default (1/90 s).
+            FilamentLocomotionState timed;
+            const FilamentLocomotionApplyResult clamped =
+                timed.apply_intent(forward, 10.0);
+            const double after_clamp = timed.position()[2];
+            const FilamentLocomotionApplyResult defaulted =
+                timed.apply_intent(forward, 0.0);
+            const FilamentLocomotionApplyResult nan_dt =
+                timed.apply_intent(
+                    forward,
+                    std::numeric_limits<double>::quiet_NaN());
+            check(clamped.applied && clamped.dt_clamped &&
+                      near(clamped.dt_used_s, 0.25) &&
+                      near(after_clamp, -0.75) &&
+                      defaulted.applied &&
+                      defaulted.dt_defaulted &&
+                      near(defaulted.dt_used_s, 1.0 / 90.0) &&
+                      nan_dt.applied && nan_dt.dt_defaulted &&
+                      near(timed.position()[2],
+                           -0.75 - 2.0 * 3.0 / 90.0),
+                  "locomotion: dt clamped/defaulted by name");
+            // Predicted-display-time dt: first frame
+            // defaults, +1/90 s delta is honest, a
+            // backwards time defaults and never jumps.
+            FilamentLocomotionState stamped;
+            const int64_t t0 = 1000000000;
+            const FilamentLocomotionApplyResult first =
+                stamped.apply_intent_at(forward, t0);
+            const FilamentLocomotionApplyResult second =
+                stamped.apply_intent_at(forward,
+                                        t0 + 11111111);
+            const FilamentLocomotionApplyResult backwards =
+                stamped.apply_intent_at(forward, t0);
+            check(first.applied && first.dt_defaulted &&
+                      second.applied && !second.dt_defaulted &&
+                      !second.dt_clamped &&
+                      near(second.dt_used_s, 0.011111111) &&
+                      backwards.applied &&
+                      backwards.dt_defaulted &&
+                      near(stamped.position()[2],
+                           -3.0 * (2.0 / 90.0 + 0.011111111)),
+                  "locomotion: display-time dt, first/"
+                  "backwards default");
+            // Refusals name themselves, state untouched:
+            // non-finite intent, move past [-1, 1], snap
+            // step 2, invalid config.
+            FilamentLocomotionState refused;
+            LocomotionIntent bad;
+            bad.move_forward =
+                std::numeric_limits<double>::quiet_NaN();
+            const FilamentLocomotionApplyResult nan_intent =
+                refused.apply_intent(bad, 0.1);
+            bad = LocomotionIntent{};
+            bad.move_strafe = 1.5;
+            const FilamentLocomotionApplyResult over =
+                refused.apply_intent(bad, 0.1);
+            bad = LocomotionIntent{};
+            bad.snap_turn_steps = 2;
+            bad.snap_turn_degrees = 90.0;
+            const FilamentLocomotionApplyResult step2 =
+                refused.apply_intent(bad, 0.1);
+            FilamentLocomotionConfig bad_cfg;
+            bad_cfg.walk_speed_mps = 0.0;
+            FilamentLocomotionState bad_state(bad_cfg);
+            check(!nan_intent.applied &&
+                      nan_intent.error.find("non-finite") !=
+                          std::string::npos &&
+                      !over.applied &&
+                      over.error.find("[-1, 1]") !=
+                          std::string::npos &&
+                      !step2.applied &&
+                      !bad_state.apply_intent(forward, 0.1)
+                           .applied &&
+                      refused.identity() &&
+                      refused.frames_applied() == 0,
+                  "locomotion: bad intent/config refused by "
+                  "name, untouched");
+            // Teleport fired: stripped + counted, move
+            // and snap still apply (no aim target wired).
+            FilamentLocomotionState teleported;
+            LocomotionIntent fire = forward;
+            fire.snap_turn_steps = 1;
+            fire.snap_turn_degrees = 45.0;
+            fire.teleport_armed = true;
+            fire.teleport_fired = true;
+            const FilamentLocomotionApplyResult fired =
+                teleported.apply_intent(fire, 0.1);
+            check(fired.applied && fired.teleport_not_applied &&
+                      teleported.teleport_not_applied_frames() ==
+                          1 &&
+                      near3(teleported.position(), 0.0, 0.0,
+                            -0.3) &&
+                      near(teleported.yaw_degrees(), 45.0),
+                  "locomotion: teleport stripped/counted, "
+                  "move+snap apply");
+            // Stereo: both eyes compose with the same
+            // offset, so their relative offset is the
+            // located one rotated by the yaw (exact at
+            // yaw 0); head tracking rides on top (located
+            // yaw-left gaze -x, offset snap +45, composed
+            // gaze at -x rotated right by 45).
+            FilamentLocomotionState moved;
+            moved.apply_intent(forward, 0.1);
+            FilamentCameraPosePlan left_eye, right_eye;
+            const FilamentCameraPosePlan located_right =
+                build_filament_camera_pose_plan(
+                    views[1].pose);
+            check(moved.compose_camera(id, &left_eye) &&
+                      moved.compose_camera(located_right,
+                                           &right_eye) &&
+                      near(right_eye.position[0] -
+                               left_eye.position[0],
+                           static_cast<double>(0.16f) -
+                               static_cast<double>(0.1f)) &&
+                      near(left_eye.position[2],
+                           static_cast<double>(-0.2f) - 0.3),
+                  "locomotion: stereo relative offset kept");
+            FilamentCameraPosePlan head_turned;
+            check(snapped.compose_camera(yawed,
+                                         &head_turned) &&
+                      near(head_turned.forward[0], -s45d) &&
+                      near(head_turned.forward[2], -s45d),
+                  "locomotion: head tracking composes under "
+                  "offset yaw");
+            // Blocked located pose / null out refuse.
+            const FilamentCameraPosePlan blocked_pose =
+                build_filament_camera_pose_plan(zero);
+            std::string compose_error;
+            check(!moved.compose_camera(blocked_pose,
+                                        &composed,
+                                        &compose_error) &&
+                      !compose_error.empty() &&
+                      !moved.compose_camera(id, nullptr),
+                  "locomotion: blocked pose compose refused");
+            // Plan integration: the frame plan's cameras
+            // carry the offset; identity default leaves
+            // them the located poses (checked above).
+            const FilamentFramePlan moved_plan =
+                build_filament_frame_plan(
+                    true,
+                    FilamentEngineState::kSwapchainsLive,
+                    FilamentSceneState::kSceneLive, false,
+                    scene_plan, views, {1, 0}, {3, 3}, true,
+                    loco);
+            check(moved_plan.ready() &&
+                      near(moved_plan.locomotion_position[0],
+                           0.3) &&
+                      near(moved_plan.eyes[0]
+                               .camera.position[0],
+                           static_cast<double>(0.1f) + 0.3) &&
+                      near(moved_plan.eyes[1]
+                               .camera.position[2],
+                           static_cast<double>(-0.2f) - 0.6) &&
+                      filament_frame_plan_summary(moved_plan)
+                              .find("locomotion offset (0.30, "
+                                    "-0.60) m yaw 0.00 deg") !=
+                          std::string::npos,
+                  "locomotion: frame plan cameras carry "
+                  "offset");
+            // Summary: attached shape names applied
+            // frames, final offset/yaw, teleport count.
+            FilamentFrameProbe loco_probe = joined_probe;
+            loco_probe.locomotion_frames_applied = 30;
+            loco_probe.locomotion_teleport_not_applied_frames =
+                2;
+            loco_probe.locomotion_offset[0] = 0.3;
+            loco_probe.locomotion_offset[2] = -0.6;
+            loco_probe.locomotion_yaw_degrees = 45.0;
+            check(filament_frame_summary(loco_probe)
+                          .find("locomotion applied 30 "
+                                "frame(s), offset (0.30, "
+                                "-0.60) m yaw 45.00 deg, "
+                                "teleport not yet applied 2 "
+                                "frame(s)") !=
+                      std::string::npos,
+                  "locomotion: summary names applied/offset/"
+                  "teleport");
+        }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;
         const FilamentFrameProbe live =
@@ -5019,8 +5279,12 @@ int main(int argc, char** argv) {
                   live.touch_locomotion_frames == 0 &&
                   (!live.touch.blockers.empty() ||
                    !live.touch.reason.empty()) &&
+                  live.locomotion_frames_applied == 0 &&
                   filament_frame_summary(live).find(
                       "Touch not attempted") !=
+                      std::string::npos &&
+                  filament_frame_summary(live).find(
+                      "locomotion not applied") !=
                       std::string::npos,
               "filamentframe: joined Touch not attempted "
               "is named, nothing faked");

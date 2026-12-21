@@ -13,8 +13,12 @@
 // attach/tear down an XrTouchSession in this session
 // and the located observer syncs it per begun frame,
 // so sustained --vr reads Touch where it renders.
+// M19.31: the located observer applies each converted
+// frame's locomotion intent to the camera offset
+// state; the acquired observer's plan composes it.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
+#include <cstdio>
 #include <memory>
 #include <utility>
 
@@ -122,12 +126,56 @@ bool wait_semaphores(void* vk_device,
 
 }  // namespace
 
+// Fixed 2-decimal formatting for summary offsets;
+// -0.00 normalises to 0.00.
+static std::string format_fixed2(double value) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%.2f", value);
+    std::string out = buffer;
+    if (out == "-0.00") out = "0.00";
+    return out;
+}
+
+// M19.31: the locomotion-application segment, appended
+// after the Touch segment in every summary shape. When
+// Touch attached, it names applied frames, the final
+// offset/yaw, and fired teleports not yet applied (no
+// aim target wired). When nothing applied it says so
+// plainly — never an implied camera move.
+static std::string locomotion_segment(
+    const FilamentFrameProbe& probe) {
+    if (!probe.touch.attached &&
+        probe.locomotion_frames_applied == 0 &&
+        probe.locomotion_frames_refused == 0)
+        return ", locomotion not applied";
+    std::string out =
+        ", locomotion applied " +
+        std::to_string(probe.locomotion_frames_applied) +
+        " frame(s), offset (" +
+        format_fixed2(probe.locomotion_offset[0]) + ", " +
+        format_fixed2(probe.locomotion_offset[2]) +
+        ") m yaw " +
+        format_fixed2(probe.locomotion_yaw_degrees) +
+        " deg, teleport not yet applied " +
+        std::to_string(
+            probe.locomotion_teleport_not_applied_frames) +
+        " frame(s)";
+    if (probe.locomotion_frames_refused > 0)
+        out += ", locomotion refused " +
+               std::to_string(
+                   probe.locomotion_frames_refused) +
+               " frame(s)";
+    return out;
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
 // in this session, failed, or was never attempted.
 // `name_reason` is false only on the not-attempted
 // shape, whose blocker is already the line's subject.
+// M19.31: the locomotion segment rides along in every
+// shape.
 static std::string touch_segment(
     const FilamentFrameProbe& probe,
     bool name_reason = true) {
@@ -143,6 +191,7 @@ static std::string touch_segment(
             " frame(s)";
         out += touch.torn_down ? ", Touch torn down"
                                : ", Touch not torn down";
+        out += locomotion_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -154,6 +203,7 @@ static std::string touch_segment(
         if (touch.xr_result_reported)
             out += " (result " +
                    std::to_string(touch.xr_result) + ")";
+        out += locomotion_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -165,6 +215,7 @@ static std::string touch_segment(
         else
             out += ": no Touch setup ran";
     }
+    out += locomotion_segment(probe);
     return out;
 }
 
@@ -239,6 +290,9 @@ FilamentFrameProbe probe_filament_frame(
     out.frames_target = max_frames;
     // M19.30: Touch joined into this leg's session.
     XrTouchSession touch;
+    // M19.31: camera locomotion offset accumulated from
+    // converted frames' intent (filament_frame_plan.h).
+    FilamentLocomotionState locomotion;
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
     out.filament_linked = true;
     auto engine = std::make_unique<XrFilamentEngine>();
@@ -368,9 +422,32 @@ FilamentFrameProbe probe_filament_frame(
         out.attempted = true;
         // M19.30: sync/read Touch inside the begun
         // frame (predicted display time is on `live`).
-        // Locomotion intent is recorded in the Touch
-        // state, not yet applied to camera/cube.
-        touch.sync_frame(live);
+        // M19.31: a converted frame's intent applies
+        // exactly once to the camera offset, timed by
+        // the predicted display time; a frame that did
+        // not convert never recounts a stale intent.
+        // The acquired observer's plan composes the
+        // offset into both eyes this same frame.
+        if (touch.sync_frame(live)) {
+            const FilamentLocomotionApplyResult applied =
+                locomotion.apply_intent_at(
+                    touch.input().locomotion(),
+                    live.predicted_display_time);
+            if (applied.applied) {
+                ++out.locomotion_frames_applied;
+                if (applied.teleport_not_applied)
+                    ++out.locomotion_teleport_not_applied_frames;
+            } else {
+                ++out.locomotion_frames_refused;
+                note_reason("locomotion intent refused: " +
+                            applied.error);
+            }
+            for (int axis = 0; axis < 3; ++axis)
+                out.locomotion_offset[axis] =
+                    locomotion.position()[axis];
+            out.locomotion_yaw_degrees =
+                locomotion.yaw_degrees();
+        }
         layer_built = false;
         eyes_rendered = 0;
         presents_recorded = 0;
@@ -459,7 +536,7 @@ FilamentFrameProbe probe_filament_frame(
                 out.filament_linked, engine_state, scene_state,
                 out.engine_broken, scene_plan, frame_views,
                 acquired_indices, live.images_per_eye,
-                live.should_render);
+                live.should_render, locomotion);
         if (!plan.ready()) {
             note_reason(join_first(plan.blockers));
             return;  // clear fallback writes the frame

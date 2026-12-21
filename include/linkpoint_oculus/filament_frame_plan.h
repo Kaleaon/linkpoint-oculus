@@ -27,6 +27,29 @@
 // the located pose verbatim. That rotation belongs to
 // the cube/content leg and is not guessed here.
 //
+// M19.31: Touch locomotion intent now moves the camera.
+// The offset state (FilamentLocomotionState below) lives
+// in OpenXR reference space — ground-plane position
+// (y = 0 always; the located head pose carries eye
+// height) plus a yaw about +y, positive = turned right
+// — and composes per eye as offset * located pose, so
+// both eyes keep their relative stereo offset and head
+// tracking still rides on top. It deliberately does NOT
+// reuse the M3 AvatarRig: the rig's SL seam calls +y
+// "right" (xr_math.h / xr_rig.h), but the cube leg's
+// SL->XR conversion (filament_cube_plan.h, (x,y,z) ->
+// (-y,z,-x)) maps SL +y to XR -x (left), and the Touch
+// conversion (xr_touch_actions_probe.h) likewise reads
+// SL +y as left. Feeding intent through the rig and
+// that conversion would invert strafe and snap turn
+// visually. Until the seam handedness is reconciled
+// (a core/agent-update leg, not this one), the camera
+// offset is XR-space and sign-pinned by the harness:
+// forward stick moves -z at identity yaw, strafe right
+// moves +x, snap +45 turns the gaze right. No grid
+// traffic: this moves the local view only, exactly as
+// the rig's header already states for its pose.
+//
 // This module is pure and always compiled; the live leg
 // (filament_frame_probe.h) drives it inside the begun
 // frame. UNVERIFIED-ON-HEADSET /
@@ -38,6 +61,7 @@
 #include <vector>
 
 #include "linkpoint_oculus/filament_scene_plan.h"
+#include "linkpoint_oculus/xr_input.h"
 
 namespace lpoculus {
 
@@ -70,6 +94,118 @@ struct FilamentCameraPosePlan {
 // the camera.
 FilamentCameraPosePlan build_filament_camera_pose_plan(
     const PoseMirror& pose);
+
+// --- M19.31: locomotion offset state ------------------
+// Tuning mirrors the rig's where the meaning is shared:
+// walk speed at full stick, and a max dt so a stalled
+// frame can never jump the camera. default_dt_s is the
+// named stand-in when no honest dt exists (first
+// converted frame, non-positive or non-finite dt,
+// predicted display time not advancing).
+struct FilamentLocomotionConfig {
+    double walk_speed_mps = 3.0;
+    double max_dt_s = 0.25;
+    double default_dt_s = 1.0 / 90.0;
+};
+
+// walk speed in (0, 20], max dt in (0, 1], default dt
+// in (0, max_dt_s].
+bool valid_filament_locomotion_config(
+    const FilamentLocomotionConfig& cfg);
+
+// What one apply call did, named rather than implied.
+// `applied` false = refused, state untouched, `error`
+// names why. dt_defaulted / dt_clamped name the dt
+// actually used. teleport_not_applied: the intent fired
+// a teleport but no aim target is wired in this leg, so
+// it was stripped and counted — never a refusal of the
+// whole intent; move and snap still applied.
+struct FilamentLocomotionApplyResult {
+    bool applied = false;
+    bool dt_defaulted = false;
+    bool dt_clamped = false;
+    bool teleport_not_applied = false;
+    double dt_used_s = 0.0;
+    std::string error;
+};
+
+// Accumulated camera offset in OpenXR reference space
+// (see the header note for why not AvatarRig). One
+// finished LocomotionIntent per converted frame:
+//   * smooth move — left stick forward/strafe rotated
+//     by the current yaw, * walk speed * dt (dt
+//     defaulted/clamped by name, never trusted raw);
+//   * snap turn — yaw += intent degrees, normalised to
+//     [0, 360), positive = turned right;
+//   * teleport fired — stripped + counted (no aim
+//     target wired yet), move/snap still apply.
+// Zero intent leaves the offset exactly identity, and
+// composing an identity offset returns the located
+// camera plan bit-for-bit.
+class FilamentLocomotionState {
+public:
+    explicit FilamentLocomotionState(
+        const FilamentLocomotionConfig& config =
+            FilamentLocomotionConfig())
+        : config_(config) {}
+
+    // Applies one intent with an explicit dt. A
+    // non-finite / non-positive dt defaults by name; a
+    // dt past max_dt_s clamps by name. Refuses (state
+    // untouched) an invalid config, a non-finite
+    // intent, move axes outside [-1, 1], a snap step
+    // outside {-1, 0, +1}, or |snap degrees| > 180.
+    FilamentLocomotionApplyResult apply_intent(
+        const LocomotionIntent& intent, double dt_seconds);
+
+    // Applies one intent timed by the frame's predicted
+    // display time (XrTime nanoseconds): dt is the
+    // delta from the previous converted frame. The
+    // first frame, a non-advancing time, or a backwards
+    // time defaults dt by name (and never moves the
+    // stored time backwards); an absurd delta clamps
+    // in apply_intent. The stored time advances only
+    // when the intent applied.
+    FilamentLocomotionApplyResult apply_intent_at(
+        const LocomotionIntent& intent,
+        int64_t predicted_display_time_ns);
+
+    // offset * located: position' = R_yaw * position +
+    // offset, axes rotated by R_yaw (yaw positive right
+    // = rotation about +y by -yaw). Refuses a located
+    // plan that is not ready or a null out, leaving
+    // *out untouched; `error` (when given) names why.
+    bool compose_camera(const FilamentCameraPosePlan& located,
+                        FilamentCameraPosePlan* out,
+                        std::string* error = nullptr) const;
+
+    void reset();
+
+    const double* position() const { return position_; }
+    double yaw_degrees() const { return yaw_degrees_; }
+    bool identity() const {
+        return position_[0] == 0.0 && position_[1] == 0.0 &&
+               position_[2] == 0.0 && yaw_degrees_ == 0.0;
+    }
+    uint64_t frames_applied() const { return frames_applied_; }
+    uint64_t teleport_not_applied_frames() const {
+        return teleport_not_applied_frames_;
+    }
+    const FilamentLocomotionConfig& config() const {
+        return config_;
+    }
+    const std::string& last_error() const { return last_error_; }
+
+private:
+    FilamentLocomotionConfig config_;
+    double position_[3] = {0.0, 0.0, 0.0};  // y stays 0
+    double yaw_degrees_ = 0.0;  // [0, 360), + = right
+    uint64_t frames_applied_ = 0;
+    uint64_t teleport_not_applied_frames_ = 0;
+    bool have_display_time_ = false;
+    int64_t last_display_time_ns_ = 0;
+    std::string last_error_;
+};
 
 // One eye's render inputs for this frame: the scene
 // plan's viewport/clear, the frustum rebuilt from THIS
@@ -122,6 +258,10 @@ struct FilamentFramePlan {
     std::vector<FilamentEyeFramePlan> eyes;
     std::vector<FilamentFrameStep> steps;
     bool fallback_to_clear = true;
+    // M19.31: the locomotion offset composed into both
+    // eyes' cameras (identity when no intent applied).
+    double locomotion_position[3] = {0.0, 0.0, 0.0};
+    double locomotion_yaw_degrees = 0.0;
     std::vector<std::string> blockers;
 
     bool ready() const { return blockers.empty(); }
@@ -136,7 +276,9 @@ struct FilamentFramePlan {
 // located views, exactly two acquired indices inside
 // their eyes' image counts, shouldRender, and per-eye
 // valid pose + FOV. Each unmet condition blocks by
-// name; fields are filled where they can be.
+// name; fields are filled where they can be. M19.31:
+// `locomotion` (identity by default) composes into
+// each eye's camera as offset * located pose.
 FilamentFramePlan build_filament_frame_plan(
     bool filament_linked, FilamentEngineState engine_state,
     FilamentSceneState scene_state, bool engine_broken,
@@ -144,7 +286,9 @@ FilamentFramePlan build_filament_frame_plan(
     const std::vector<ViewMirror>& views,
     const std::vector<uint32_t>& acquired_indices,
     const std::vector<uint32_t>& images_per_eye,
-    bool should_render);
+    bool should_render,
+    const FilamentLocomotionState& locomotion =
+        FilamentLocomotionState());
 
 // What the submitted layer's images actually hold.
 enum class FilamentFrameContent {

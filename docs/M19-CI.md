@@ -997,6 +997,59 @@ attach/sync/reads in the joined session remain
 unexercised. UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.31 — Touch locomotion applied to the Filament camera (Dec 21, 2026)
+
+Converted Touch intent moves the camera in the joined
+leg, instead of only being counted:
+
+- Pure `FilamentLocomotionState` in
+  `filament_frame_plan`: an OpenXR-reference-space
+  offset (ground-plane position, y = 0 — the located
+  head pose carries eye height — plus snap-turn yaw
+  about +y, positive = turned right, normalised to
+  [0, 360)). The frame plan composes offset * located
+  pose per eye, so both eyes keep their relative
+  stereo offset and head tracking rides on top; zero
+  intent / identity offset composes bit-for-bit.
+- AvatarRig is deliberately not reused: its SL seam
+  calls +y "right" (`xr_math.h` / `xr_rig.h`), but the
+  cube leg's SL->XR conversion ((x,y,z) -> (-y,z,-x))
+  and the Touch conversion both read SL +y as left,
+  so rig + conversion would invert strafe and snap
+  turn visually. The offset state is XR-space with
+  harness-pinned signs (forward stick -z at identity
+  yaw, strafe right +x, snap +45 turns the gaze
+  right, move after snap follows the new yaw).
+  Reconciling the seam handedness belongs to the
+  core/agent-update leg; this moves the local view
+  only, no grid traffic.
+- Wiring: the located-views observer applies each
+  converted frame's intent exactly once
+  (`sync_frame` true only on conversion), timed by
+  predicted display times between converted frames —
+  first frame / non-advancing / backwards time
+  defaults dt by name (1/90 s), absurd dt clamps to
+  the 0.25 s max, non-finite intent / out-of-range
+  axes / bad snap step refuse by name with the state
+  untouched. The acquired observer passes the state
+  into `build_filament_frame_plan`, whose eye cameras
+  carry the offset that same frame.
+- Teleport: no aim target is wired yet, so a fired
+  teleport is stripped and counted by name
+  (`teleport not yet applied N frame(s)` in the
+  summary) and never refuses the whole intent — move
+  and snap still apply. Every summary shape names
+  applied frames / final offset + yaw / teleport
+  count, or `locomotion not applied` when nothing
+  ran. The spike cube stays at its placement; the
+  camera moves around it.
+
+14 new harness checks (stub 9942 / 0, SDK 9939 / 0).
+No runtime on this VM or the CI runners, so
+stick-to-camera motion remains unexercised.
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
