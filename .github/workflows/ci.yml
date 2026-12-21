@@ -1,0 +1,63 @@
+# CI for linkpoint-oculus (M19.1, Dec 20, 2026).
+#
+# Until now nothing had ever compiled the Win32 half of this shell:
+# development happens on a Linux VM with no MSVC, no Windows SDK,
+# no OpenXR runtime and no headset, so src/mirror_window.cpp,
+# src/http_winhttp.cpp and the wWinMain entry were written against
+# the docs and labelled UNVERIFIED-ON-WINDOWS. This workflow is the
+# first Windows build: windows-latest (MSVC) builds the real viewer
+# executable and runs the probe harness against the mock base, and
+# ubuntu-latest builds the console entry and runs the same harness,
+# so a change that breaks either platform fails here instead of on
+# Joe's PC.
+#
+# What CI does NOT prove: no OpenXR SDK is installed on the runner,
+# so the probe builds its honest no-runtime stub, and there is no
+# Rift and no real linkpoint_base.dll — UNVERIFIED-ON-HEADSET and
+# UNVERIFIED-AGAINST-REAL-DLL stand until a hardware run. The
+# uploaded Windows executable is that same stub-probe build: it
+# opens the mirror window and says no runtime / not linked rather
+# than faking either.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Probe harness (ctest, mock base)
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Upload Windows viewer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linkpoint-oculus-windows-${{ github.sha }}
+          path: build/Release/linkpoint-oculus.exe
+          if-no-files-found: error
+          retention-days: 14

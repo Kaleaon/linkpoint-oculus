@@ -544,6 +544,32 @@ docs/M18-APP.md.
   never a warning — harness 9483 checks, 0 failures
   (7 new) — see docs/M18-PLAY-TIME-LINE.md.
 
+## In scope for M19 (the first Windows build runs in CI)
+
+M18 is complete. The first Windows build never needed a
+Rift, only MSVC — GitHub Actions has that, so M19 stops
+treating it as hardware-gated and prepares everything
+for it. Full queue in docs/M19-CI.md.
+
+- [x] M19.1 CI: Windows + Linux build and harness
+  (Dec 20, 2026): `.github/workflows/ci.yml` builds the
+  real viewer on `windows-latest` (MSVC) and the console
+  entry on `ubuntu-latest`, runs the probe harness
+  through ctest on both, and uploads the Windows
+  executable as an artifact. Audit fixes in the same
+  commit: the mock base builds on every platform and
+  ctest passes its path on Windows too (four harness
+  blocks read `argv[1]` unguarded and now skip honestly
+  without it), `WINDOWS_EXPORT_ALL_SYMBOLS` on the mock
+  so its `lp_*` symbols resolve from a Windows DLL, and
+  `UNICODE`/`_UNICODE` on the viewer target so the MSVC
+  linker picks the `wWinMain` entry. No OpenXR SDK, no
+  Rift and no real DLL on the runner —
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand; a green Windows job retires
+  UNVERIFIED-ON-WINDOWS for compilation and the harness
+  only.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

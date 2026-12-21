@@ -8071,7 +8071,10 @@ int main(int argc, char** argv) {
         check(status.login_line(0.5) == "login: reconnect stopped",
               "status-resumer: stopped line");
     }
-    {
+    if (argc < 2) {
+        std::printf("no mock base path given — status-login tests "
+                    "skipped\n");
+    } else {
         // A failed login (mock base, wrong password) reads as
         // "login: failed" and lights the warning.
         BaseBridge bridge;
@@ -8874,7 +8877,10 @@ int main(int argc, char** argv) {
                       flow.events()[1].kind == LogoutEventKind::kCancelled,
                   "logout: cancel events in order");
         }
-        {
+        if (argc < 2) {
+            std::printf("no mock base path given — logout teardown "
+                        "tests skipped\n");
+        } else {
             // Confirm through the panel runs the full teardown
             // in order, with every hook called exactly once.
             std::vector<std::string> order;
@@ -22248,7 +22254,10 @@ int main(int argc, char** argv) {
 
         // A full logout confirm with every hook wired:
         // five steps, the flush last, every hook once.
-        {
+        if (argc < 2) {
+            std::printf("no mock base path given — diagflush "
+                        "teardown tests skipped\n");
+        } else {
             std::vector<std::string> order;
             int flush_calls = 0;
             LogoutTeardownHooks hooks;
@@ -22402,7 +22411,10 @@ int main(int argc, char** argv) {
         // stop requests the flush once, after the panel
         // closed, the play-time session stopped, and the
         // resumer stopped — and emits the flush event.
-        {
+        if (argc < 2) {
+            std::printf("no mock base path given — diagflush app "
+                        "tests skipped\n");
+        } else {
             BaseBridge bridge;
             check(bridge.load(argv[1]),
                   "diagflush: app mock loaded");

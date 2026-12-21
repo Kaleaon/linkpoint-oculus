@@ -1,6 +1,8 @@
 // mock_base.cpp — a fake linkpoint-base library for the harness.
 //
-// Built as libmock_base.so (Linux harness only, never shipped) and
+// Built as libmock_base.so / mock_base.dll (harness only, never
+// shipped; CMake sets WINDOWS_EXPORT_ALL_SYMBOLS so the plain
+// extern "C" lp_* symbols are exported from the Windows DLL) and
 // loaded through BaseBridge::load, so the login controller can be
 // exercised end-to-end without a real DLL, a grid, or a network.
 // Behaviour is driven entirely by the request, so the harness can

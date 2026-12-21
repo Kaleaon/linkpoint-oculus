@@ -120,6 +120,11 @@ if(WIN32)
         src/mirror_window.cpp
         src/http_winhttp.cpp)
     target_link_libraries(linkpoint-oculus PRIVATE lpoculus_core winhttp)
+    # main.cpp's entry is wWinMain and every Win32 call in the shell
+    # is the explicit W form; without UNICODE/_UNICODE the MSVC
+    # linker picks WinMainCRTStartup and the link fails looking for
+    # a WinMain that does not exist.
+    target_compile_definitions(linkpoint-oculus PRIVATE UNICODE _UNICODE)
     if(LINKPOINT_BASE_DIR)
         add_custom_command(TARGET linkpoint-oculus POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -393,16 +398,21 @@ add_executable(probe_harness
 target_link_libraries(probe_harness PRIVATE lpoculus_core)
 
 enable_testing()
-if(NOT WIN32)
-    # Fake linkpoint-base for the harness: answers lp_login from the
-    # request alone (success after a 50 ms delay so the harness can
-    # observe kRunning / auth failure / 300 ms slow login).
-    # Never shipped; the real DLL comes from linkpoint-base mingwX64.
-    add_library(mock_base SHARED tools/mock_base.cpp)
-    target_include_directories(mock_base PRIVATE include)
-    set_target_properties(mock_base PROPERTIES OUTPUT_NAME "mock_base")
-    add_test(NAME probe_harness
-             COMMAND probe_harness $<TARGET_FILE:mock_base>)
-else()
-    add_test(NAME probe_harness COMMAND probe_harness)
-endif()
+# Fake linkpoint-base for the harness: answers lp_login from the
+# request alone (success after a 50 ms delay so the harness can
+# observe kRunning / auth failure / 300 ms slow login).
+# Never shipped; the real DLL comes from linkpoint-base mingwX64.
+# Built on every platform: the harness's mock-backed blocks read
+# the library path from argv[1], so ctest must pass it on Windows
+# too (it previously passed nothing there, which would have handed
+# the harness a null argv[1]).
+add_library(mock_base SHARED tools/mock_base.cpp)
+target_include_directories(mock_base PRIVATE include)
+set_target_properties(mock_base PROPERTIES
+    OUTPUT_NAME "mock_base"
+    # The mock's lp_* entry points are plain extern "C" with no
+    # __declspec(dllexport); without this a Windows DLL exports
+    # nothing and BaseBridge::load cannot resolve them.
+    WINDOWS_EXPORT_ALL_SYMBOLS ON)
+add_test(NAME probe_harness
+         COMMAND probe_harness $<TARGET_FILE:mock_base>)
