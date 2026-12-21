@@ -25,7 +25,7 @@ needed:
 - Last row: Close — hides the panel.
 
 The panel height follows the live row count (0.1 m per
-row); `refresh()` recomputes it, the app calls it once per
+row); `refresh()` recomputes it, the frame loop calls it once per
 frame, and the constructor calls it once. Row labels and
 clicks always read the live log.
 

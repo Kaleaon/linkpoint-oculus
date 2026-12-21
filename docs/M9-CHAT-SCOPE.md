@@ -22,7 +22,7 @@ taking the headset off. Logic half only.
   12.3 m" with " [target]" on the selected target, and
   the last row is always Close. The panel height follows
   the live row count (0.1 m per row) — `refresh()`
-  recomputes it, the app calls `refresh()` once per frame
+  recomputes it, the frame loop calls `refresh()` once per frame
   (the roster moves every frame), the constructor calls
   it once, and a scope change refreshes the geometry
   itself, so the height never lags a click that adds or

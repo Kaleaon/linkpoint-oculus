@@ -37,7 +37,7 @@ M4 `SocialRoster`, wired to the M3 `AvatarRig`:
   limit — the nearest avatars win. An empty roster still shows the
   Close row, so the panel is never a blank rectangle.
 - **Geometry follows the rows.** `refresh()` recomputes the panel
-  height (0.1 m per row); the app calls it once per frame (the
+  height (0.1 m per row); the frame loop calls it once per frame (the
   roster moves every frame) and the constructor calls it once.
   `row_at()` uses the same `+1e-9` epsilon as the settings,
   logout, and teleport panels, so a click exactly on an exact

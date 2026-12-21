@@ -22,7 +22,7 @@ the panel is Windows-gated.
   rows are unchanged (Home, landmarks, Close). `row_count()`,
   `row_kind()`, `row_label()`, and `row_at()` all read the
   live wiring, and `refresh()` recomputes the height — the
-  app calls it after wiring or unwiring a history, the same
+  the frame loop calls it after wiring or unwiring a history, the same
   as after adding or removing landmarks. Two new row kinds
   (`kBack`, `kForward`) and labels ("Back", "Forward").
 - A Home or landmark teleport records its departure — the

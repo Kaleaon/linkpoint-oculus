@@ -13,7 +13,7 @@
 //     most max_rows of them, then the Search row, then the
 //     Type row, then the Close row. The panel height follows
 //     the live row count (0.1 m per row) — refresh()
-//     recomputes it, the app calls it once per frame (chat
+//     recomputes it, the frame loop calls it once per frame (chat
 //     arrives every frame), and the constructor calls it
 //     once, so the geometry never silently disagrees with
 //     the rows the panel shows. Row labels and clicks always
@@ -231,7 +231,7 @@ public:
     std::string row_label(int row) const;
 
     // Recompute the panel height from the live row count
-    // (row_count() * 0.1 m). The app calls this once per
+    // (row_count() * 0.1 m). The frame loop calls this once per
     // frame (chat arrives every frame); the constructor
     // calls it once. Row labels and clicks read the live
     // log regardless, so only the geometry can go stale —

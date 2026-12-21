@@ -182,9 +182,9 @@ public:
     std::string row_label(int row) const;
 
     // Recompute the panel height from the live row count
-    // (row_count() * 0.1 m). The app calls this once per
-    // frame only when the subject may have changed; the
-    // constructor calls it once and open() calls it too.
+    // (row_count() * 0.1 m). The constructor calls it once
+    // and open() calls it too — open() is exactly when the
+    // subject changes.
     // Row labels and clicks read the live roster regardless,
     // so only the geometry can go stale — and only until
     // the next refresh().

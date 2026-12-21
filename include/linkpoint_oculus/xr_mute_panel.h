@@ -18,7 +18,7 @@
 //     panel shows Close only, like the friends panel with an
 //     empty roster — it is never a blank rectangle. The
 //     panel height follows the live row count (0.1 m per
-//     row) — refresh() recomputes it; the app calls refresh()
+//     row) — refresh() recomputes it; the frame loop calls refresh()
 //     once per frame (the mute set moves whenever any panel
 //     mutes or unmutes), and the constructor calls it once,
 //     so the geometry never silently disagrees with the rows
@@ -170,7 +170,7 @@ public:
     std::string row_label(int row) const;
 
     // Recompute the panel height from the live row count
-    // (row_count() * 0.1 m). The app calls this once per
+    // (row_count() * 0.1 m). The frame loop calls this once per
     // frame (the mute set moves whenever any panel mutes or
     // unmutes); the constructor calls it once. Row labels
     // and clicks read the live roster regardless, so only

@@ -13,7 +13,7 @@
 //     a platform 100 m up but 5 m away horizontally is still the
 //     nearest row), and the last row is Close.
 //     The panel height follows the live row count (0.1 m per
-//     row) — refresh() recomputes it; the app calls refresh()
+//     row) — refresh() recomputes it; the frame loop calls refresh()
 //     once per frame (the roster moves every frame), and the
 //     constructor calls it once, so the geometry never
 //     silently disagrees with the rows the panel shows. Row
@@ -160,7 +160,7 @@ public:
     std::string row_label(int row) const;
 
     // Recompute the panel height from the live row count
-    // (row_count() * 0.1 m). The app calls this once per
+    // (row_count() * 0.1 m). The frame loop calls this once per
     // frame (the roster moves every frame); the constructor
     // calls it once. Row labels and clicks read the live
     // roster regardless, so only the geometry can go stale

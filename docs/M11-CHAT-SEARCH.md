@@ -35,7 +35,7 @@ Top to bottom, read live every time they are needed:
 The panel height follows the live row count (0.1 m per
 row); with an empty log it is now 0.3 m (Search + Type +
 Close), where it was 0.2 m. `refresh()` recomputes it, the
-app calls it once per frame, and the constructor calls it
+the frame loop calls it once per frame, and the constructor calls it
 once.
 
 ## Labels

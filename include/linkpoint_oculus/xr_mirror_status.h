@@ -7,7 +7,7 @@
 // caller hands it non-owning pointers to the subsystems that
 // already exist (any of them may be null: a subsystem that is
 // not wired yet reads as "no data" instead of crashing the
-// block, so the block keeps its five-line shape while the shell
+// block, so the block keeps its six-line shape while the shell
 // grows), and block() assembles the lines:
 //
 //   login: <session line>          — the SessionResumer's line

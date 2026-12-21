@@ -375,13 +375,10 @@
 //     time, so they take no now_s and never move the app's
 //     clock floor. nametag_tag_state_for() is the read the
 //     Filament leg calls once per avatar per frame, on the
-//     M10.7 contract. The panel's own wiring to the
-//     store's options is the leg's follow-up: the panel
-//     takes a NameTagOptions* and the store exposes its
-//     options read-only, so the leg cannot point the panel
-//     at the store's live options without breaking
-//     write-through — until that lands, the panel's clicks
-//     and the app's calls must not be wired at once.
+//     M10.7 contract. The panel takes the M11.2 store
+//     since M16.2 (see docs/M16-NAMETAG-PANEL.md), so its
+//     clicks persist through the store like the app's
+//     calls, and both may be wired at once.
 //   * use_canned_phrase() / set_canned_phrase_target() —
 //     the app owns the M10.3 canned phrases (M15.3):
 //     use a phrase row as an app call — the phrase drops

@@ -21,7 +21,7 @@
 //     friends panel), "Name — 12.3 m" with " [target]" on the
 //     selected target, and the last row is always Close. The
 //     panel height follows the live row count (0.1 m per row)
-//     — refresh() recomputes it; the app calls refresh() once
+//     — refresh() recomputes it; the frame loop calls refresh() once
 //     per frame (the roster moves every frame), and the
 //     constructor calls it once, so the geometry never silently
 //     disagrees with the rows the panel shows. Row labels and
@@ -199,7 +199,7 @@ public:
     std::string row_label(int row) const;
 
     // Recompute the panel height from the live row count
-    // (row_count() * 0.1 m). The app calls this once per
+    // (row_count() * 0.1 m). The frame loop calls this once per
     // frame (the roster moves every frame); the constructor
     // calls it once, and a scope change refreshes the
     // geometry itself (apply_scope / set_whisper_target),

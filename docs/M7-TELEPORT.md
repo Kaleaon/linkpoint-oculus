@@ -72,7 +72,7 @@ landmark added or removed after the panel opened
 simply appears or stops being a row. Only the panel
 geometry can go stale — the height is
 `row_count() * 0.1 m`, and `refresh()` recomputes it;
-the app calls `refresh()` after adding or removing
+the frame loop calls `refresh()` after adding or removing
 landmarks (the constructor calls it once), before
 showing the panel. `set_home()` refuses a null or
 non-finite position and leaves the stored home alone.

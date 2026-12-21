@@ -181,9 +181,9 @@ public:
     // Recompute the panel height from the live row count, and
     // advance off the Terms step when the ToS was accepted
     // elsewhere (the mirror checkbox) while the flow sat on
-    // it. Emits no events. The app calls this after a grid
-    // change or an external acceptance, before showing the
-    // panel; the constructor calls it once.
+    // it. Emits no events. The flow calls this itself when it
+    // starts or the grid changes (start / set_grid_key); the
+    // constructor calls it once.
     void refresh();
 
     // Switch the grid the walkthrough is for. Refuses a blank

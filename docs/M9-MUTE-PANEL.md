@@ -33,7 +33,7 @@ they have muted and unmute them from inside the headset.
   the origin at 1.6 m up, facing +X — the same reach and
   height as the settings, teleport, and friends panels.
   Height is row_count() * 0.1 m, recomputed by refresh();
-  the app calls refresh() once per frame (the mute set
+  the frame loop calls refresh() once per frame (the mute set
   moves whenever any panel mutes or unmutes).
 - **Mirror window:** `summary_line()` reads
   "Muted: Ada, Bo (2)", "Muted: none" with an empty set,

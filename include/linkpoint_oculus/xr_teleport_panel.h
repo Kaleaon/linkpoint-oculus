@@ -16,7 +16,7 @@
 //     Back and Forward — the M8.4 history's back() /
 //     forward() — and the landmarks shift to rows 3..N+2.
 //     The panel height follows the live row count (0.1 m
-//     per row) — refresh() recomputes it; the app calls
+//     per row) — refresh() recomputes it; the frame loop calls
 //     refresh() after adding or removing landmarks, and
 //     after wiring or unwiring a history, and the
 //     constructor calls it once, so the geometry never
@@ -162,7 +162,7 @@ public:
 
     // Wire or unwire the history after construction: a null
     // or invalid history unwires. The row count changes, so
-    // the app calls refresh() after this, before showing the
+    // the frame loop calls refresh() after this, before showing the
     // panel — the same as after adding or removing landmarks.
     void set_history(TeleportHistory* history);
 
@@ -195,7 +195,7 @@ public:
     std::string row_label(int row) const;
 
     // Recompute the panel height from the live row count
-    // (row_count() * 0.1 m). The app calls this after adding
+    // (row_count() * 0.1 m). The frame loop calls this after adding
     // or removing landmarks, and after wiring or unwiring a
     // history, before showing the panel; the constructor
     // calls it once. Row labels and clicks read the live
