@@ -392,6 +392,10 @@ XrVulkanSessionProbe probe_create_xr_vulkan_session(
             XrSessionLiveHandles live;
             live.instance = instance;
             live.session = session;
+            live.vk_device = handles.device;
+            live.vk_queue = handles.queue;
+            live.graphics_queue_family =
+                handles.graphics_queue_family;
             live.plan = &plan;
             live.probe = &probe;
             session_observer(live);

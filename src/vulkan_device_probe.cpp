@@ -936,6 +936,7 @@ VulkanDeviceCreateProbe probe_create_vulkan_device_observed(
         handles.vk_instance = instance_guard.instance;
         handles.physical_device = physical_device;
         handles.device = device_guard.device;
+        handles.queue = queue;
         handles.devices = &enumerated.devices;
         handles.physical_device_handles = &enumerated.handles;
         handles.selected_index = selection.selected_index;

@@ -150,6 +150,12 @@ struct XrVulkanSessionProbe {
 struct XrSessionLiveHandles {
     void* instance = nullptr;  // XrInstance (xrPollEvent, M19.13)
     void* session = nullptr;   // XrSession
+    // Vulkan handles alive around the session (M19.16 clear
+    // leg): the device the session was created on, queue 0 of
+    // its graphics family, and that family (command pool).
+    void* vk_device = nullptr;  // VkDevice
+    void* vk_queue = nullptr;   // VkQueue
+    int32_t graphics_queue_family = kNoQueueFamily;
     const VulkanSessionPlan* plan = nullptr;
     const ProbeResult* probe = nullptr;
 };

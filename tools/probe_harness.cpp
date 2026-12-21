@@ -240,6 +240,7 @@
 #include "linkpoint_oculus/xr_frame_probe.h"
 #include "linkpoint_oculus/xr_locate_views_probe.h"
 #include "linkpoint_oculus/xr_projection_layer_probe.h"
+#include "linkpoint_oculus/xr_swapchain_clear_probe.h"
 #include "linkpoint_oculus/xr_swapchain_probe.h"
 #include "linkpoint_oculus/xr_vulkan_session_probe.h"
 #include "linkpoint_oculus/xr_recenter.h"
@@ -2481,7 +2482,11 @@ int main(int argc, char** argv) {
         check(create_info.next == nullptr &&
                   create_info.create_flags == 0 &&
                   create_info.usage_flags ==
-                      kSwapchainUsageColorAttachmentBit &&
+                      kSwapchainUsageFlags &&
+                  kSwapchainUsageFlags ==
+                      (kSwapchainUsageColorAttachmentBit |
+                       kSwapchainUsageTransferDstBit) &&
+                  kSwapchainUsageTransferDstBit == 0x10 &&
                   create_info.format == kNoFormat &&
                   create_info.face_count == 1 &&
                   create_info.array_size == 1 &&
@@ -3164,6 +3169,179 @@ int main(int argc, char** argv) {
                   (!bogus.blockers.empty() ||
                    !bogus.reason.empty()),
               "xrproj: ready probe without runtime is honest");
+    }
+    // --- M19.16: swapchain clear plumbing --------------------------
+    {
+        check(kSwapchainUsageTransferDstBit == 0x10 &&
+                  kSwapchainUsageFlags ==
+                      (kSwapchainUsageColorAttachmentBit |
+                       kSwapchainUsageTransferDstBit),
+              "xrclear: transfer-dst usage is pinned");
+        check(kSwapchainClearColor[3] == 1.0f &&
+                  kSwapchainClearColor[0] > 0.0f &&
+                  kSwapchainClearColor[0] < 1.0f,
+              "xrclear: clear colour is opaque and visible");
+        int device_token = 0, queue_token = 0;
+        int img_a = 0, img_b = 0, img_c = 0, img_d = 0;
+        const std::vector<std::vector<void*>> images = {
+            {&img_a, &img_b}, {&img_c, &img_d}};
+        const std::vector<SwapchainEyeInputs> eyes = {
+            {2064, 2208, 1}, {2064, 2208, 1}};
+        const XrSwapchainClearInputs built =
+            build_xr_swapchain_clear_inputs(
+                &device_token, &queue_token, 0,
+                kSwapchainUsageFlags, 43, images, eyes,
+                kSwapchainClearColor);
+        check(built.ready() && built.images.size() == 2 &&
+                  built.images[0][1] == &img_b &&
+                  built.graphics_queue_family == 0 &&
+                  built.clear_color[3] == 1.0f,
+              "xrclear: live handles build ready clear inputs");
+        check(build_xr_swapchain_clear_inputs(
+                  nullptr, &queue_token, 0,
+                  kSwapchainUsageFlags, 43, images, eyes,
+                  kSwapchainClearColor)
+                      .blockers.size() == 1,
+              "xrclear: null VkDevice blocks by name");
+        check(build_xr_swapchain_clear_inputs(
+                  &device_token, nullptr, 0,
+                  kSwapchainUsageFlags, 43, images, eyes,
+                  kSwapchainClearColor)
+                      .blockers.size() == 1,
+              "xrclear: null VkQueue blocks by name");
+        check(build_xr_swapchain_clear_inputs(
+                  &device_token, &queue_token, kNoQueueFamily,
+                  kSwapchainUsageFlags, 43, images, eyes,
+                  kSwapchainClearColor)
+                      .blockers.size() == 1,
+              "xrclear: no queue family blocks by name");
+        check(build_xr_swapchain_clear_inputs(
+                  &device_token, &queue_token, 0,
+                  kSwapchainUsageColorAttachmentBit, 43, images,
+                  eyes, kSwapchainClearColor)
+                      .blockers.size() == 1,
+              "xrclear: missing transfer-dst usage blocks");
+        check(build_xr_swapchain_clear_inputs(
+                  &device_token, &queue_token, 0,
+                  kSwapchainUsageTransferDstBit, 43, images,
+                  eyes, kSwapchainClearColor)
+                      .blockers.size() == 1,
+              "xrclear: missing colour usage blocks");
+        check(build_xr_swapchain_clear_inputs(
+                  &device_token, &queue_token, 0,
+                  kSwapchainUsageFlags, kNoFormat, images, eyes,
+                  kSwapchainClearColor)
+                      .blockers.size() == 1,
+              "xrclear: no format blocks by name");
+        const std::vector<std::vector<void*>> dup_images = {
+            {&img_a, &img_b}, {&img_a, &img_d}};
+        check(!build_xr_swapchain_clear_inputs(
+                   &device_token, &queue_token, 0,
+                   kSwapchainUsageFlags, 43, dup_images, eyes,
+                   kSwapchainClearColor)
+                   .ready(),
+              "xrclear: repeated image handle blocks");
+        const std::vector<std::vector<void*>> null_images = {
+            {&img_a, nullptr}, {&img_c, &img_d}};
+        check(build_xr_swapchain_clear_inputs(
+                  &device_token, &queue_token, 0,
+                  kSwapchainUsageFlags, 43, null_images, eyes,
+                  kSwapchainClearColor)
+                      .blockers.size() == 1,
+              "xrclear: null image handle blocks by name");
+        const std::vector<std::vector<void*>> empty_eye = {
+            {}, {&img_c, &img_d}};
+        check(build_xr_swapchain_clear_inputs(
+                  &device_token, &queue_token, 0,
+                  kSwapchainUsageFlags, 43, empty_eye, eyes,
+                  kSwapchainClearColor)
+                      .blockers.size() == 1,
+              "xrclear: eye without images blocks by name");
+        const float bad_color[4] = {0.0f, 2.0f, 0.0f, 1.0f};
+        check(build_xr_swapchain_clear_inputs(
+                  &device_token, &queue_token, 0,
+                  kSwapchainUsageFlags, 43, images, eyes,
+                  bad_color)
+                      .blockers.size() == 1,
+              "xrclear: out-of-range clear colour blocks");
+        check(build_xr_swapchain_clear_inputs(
+                  nullptr, nullptr, kNoQueueFamily, 0, kNoFormat,
+                  {}, {}, kSwapchainClearColor)
+                      .blockers.size() == 8,
+              "xrclear: every missing input blocks by name");
+
+        XrSwapchainClearProbe made;
+        made.attempted = made.inputs_ready = true;
+        made.graphics_queue_family = 0;
+        made.images_per_eye = {3, 3};
+        check(made.images_cleared == 0 &&
+                  xr_swapchain_clear_summary(made) ==
+                      "OpenXR swapchain clear inputs ready "
+                      "(probe): VkDevice + queue family 0, "
+                      "images 3/3, transfer-dst usage, not "
+                      "cleared (acquire-order leg next)",
+              "xrclear: ready summary never claims a clear");
+        XrSwapchainClearProbe failed;
+        failed.attempted = true;
+        failed.reason = "no VkQueue for the swapchain clear";
+        check(xr_swapchain_clear_summary(failed) ==
+                  "OpenXR swapchain clear failed: no VkQueue "
+                  "for the swapchain clear",
+              "xrclear: failure summary carries the reason");
+        XrSwapchainClearProbe not_attempted;
+        not_attempted.blockers = {"first blocker",
+                                  "second blocker"};
+        check(xr_swapchain_clear_summary(not_attempted) ==
+                  "OpenXR swapchain clear not attempted: "
+                  "first blocker (+1 more)",
+              "xrclear: not-attempted summary counts extras");
+
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        loader.version_reported = true;
+        loader.api_major = 1;
+        loader.api_minor = 3;
+        loader.instance_extensions_reported = true;
+        const XrSwapchainClearProbe absent_live =
+            probe_xr_swapchain_clear(ProbeResult{}, loader);
+        check(!absent_live.attempted &&
+                  !absent_live.inputs_ready &&
+                  absent_live.images_cleared == 0 &&
+                  !absent_live.blockers.empty() &&
+                  xr_swapchain_clear_summary(absent_live)
+                          .find("OpenXR swapchain clear not "
+                                "attempted:") == 0,
+              "xrclear: absent probe never reaches the clear");
+        ProbeResult full;
+        full.kind = ProbeKind::kPresent;
+        full.selected_view_configuration =
+            kViewConfigPrimaryStereo;
+        full.selected_blend_mode = kBlendModeOpaque;
+        ProbeViewInfo view_info;
+        view_info.recommended_width = 2064;
+        view_info.recommended_height = 2208;
+        view_info.max_width = 4096;
+        view_info.max_height = 4096;
+        view_info.recommended_sample_count = 1;
+        view_info.max_sample_count = 1;
+        full.views = {view_info, view_info};
+        full.vulkan_enable_supported = true;
+        full.vulkan_requirements_reported = true;
+        full.vulkan_min_api_version = pack_xr_version(1, 0, 0);
+        full.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        full.vulkan_instance_extensions_reported = true;
+        full.vulkan_device_extensions_reported = true;
+        const XrSwapchainClearProbe bogus =
+            probe_xr_swapchain_clear(
+                full, loader, "/nonexistent/libvulkan.so.1");
+        std::printf("xrclear live: %s\n",
+                    xr_swapchain_clear_summary(bogus).c_str());
+        check(!bogus.inputs_ready && !bogus.attempted &&
+                  bogus.images_cleared == 0 &&
+                  (!bogus.blockers.empty() ||
+                   !bogus.reason.empty()),
+              "xrclear: ready probe without runtime is honest");
     }
     // --- Base bridge honesty + login request shape -------------------
     {

@@ -337,6 +337,11 @@ struct VulkanDeviceLiveHandles {
     void* vk_instance = nullptr;
     void* physical_device = nullptr;
     void* device = nullptr;
+    // VkQueue (queue 0 of the graphics family), set only in
+    // the after-create call; null when vkGetDeviceQueue
+    // answered null (queue_obtained false). M19.16 clear leg
+    // submits on it.
+    void* queue = nullptr;
     const std::vector<PhysicalDeviceInfo>* devices = nullptr;
     const std::vector<void*>* physical_device_handles = nullptr;
     int32_t selected_index = -1;

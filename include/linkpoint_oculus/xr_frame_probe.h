@@ -240,6 +240,16 @@ struct XrFrameLiveHandles {
     std::vector<void*> swapchains;  // XrSwapchain, eye order
     std::vector<SwapchainEyeInputs> eyes;
     std::vector<uint32_t> images_per_eye;
+    // Vulkan handles + per-eye VkImage lists alive around the
+    // frame (M19.16 clear leg). The observer runs before
+    // acquire, so these name what a later leg will clear,
+    // never images already handed over.
+    void* vk_device = nullptr;  // VkDevice
+    void* vk_queue = nullptr;   // VkQueue
+    int32_t graphics_queue_family = kNoQueueFamily;
+    uint64_t usage_flags = 0;
+    int64_t format = kNoFormat;
+    std::vector<std::vector<void*>> images;  // VkImage, per eye
 };
 using XrFrameObserver =
     std::function<void(const XrFrameLiveHandles&)>;

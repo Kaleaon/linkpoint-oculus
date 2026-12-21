@@ -294,6 +294,13 @@ XrFrameProbe probe_xr_frame_cycle(
                     live_frame.eyes = live.eyes;
                     live_frame.images_per_eye =
                         live.images_per_eye;
+                    live_frame.vk_device = live.vk_device;
+                    live_frame.vk_queue = live.vk_queue;
+                    live_frame.graphics_queue_family =
+                        live.graphics_queue_family;
+                    live_frame.usage_flags = live.usage_flags;
+                    live_frame.format = live.format;
+                    live_frame.images = live.images;
                     frame_observer(live_frame);
                 }
                 if (out.should_render) {

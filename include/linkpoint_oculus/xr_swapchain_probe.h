@@ -38,10 +38,17 @@ namespace lpoculus {
 // against the pinned 1.1.65 headers, M19.12).
 constexpr int32_t kXrTypeSwapchainCreateInfo = 9;
 constexpr int32_t kXrTypeSwapchainImageVulkanKhr = 1000025001;
-// XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT: the one usage M2's
-// renderer needs; sampled/transfer usages are named when a leg
-// actually consumes them, not requested on spec.
+// XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT: the usage M2's
+// renderer needs. XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT joined
+// in M19.16: vkCmdClearColorImage is a transfer write, so the
+// clear leg consumes it; sampled/other usages are still named
+// only when a leg actually consumes them, not on spec. (Both
+// values verified against the pinned 1.1.65 headers.)
 constexpr uint64_t kSwapchainUsageColorAttachmentBit = 0x00000001;
+constexpr uint64_t kSwapchainUsageTransferDstBit = 0x00000010;
+constexpr uint64_t kSwapchainUsageFlags =
+    kSwapchainUsageColorAttachmentBit |
+    kSwapchainUsageTransferDstBit;
 
 // XrSwapchainCreateInfo, spelled locally (type, next,
 // createFlags, usageFlags, format, sampleCount, width, height,
@@ -51,7 +58,7 @@ struct SwapchainCreateInfoMirror {
     int32_t type = kXrTypeSwapchainCreateInfo;
     const void* next = nullptr;
     uint64_t create_flags = 0;
-    uint64_t usage_flags = kSwapchainUsageColorAttachmentBit;
+    uint64_t usage_flags = kSwapchainUsageFlags;
     int64_t format = kNoFormat;
     uint32_t sample_count = 1;
     uint32_t width = 0;
@@ -90,7 +97,7 @@ struct SwapchainEyeInputs {
 // empty = ready.
 struct XrSwapchainInputs {
     int64_t format = kNoFormat;
-    uint64_t usage_flags = kSwapchainUsageColorAttachmentBit;
+    uint64_t usage_flags = kSwapchainUsageFlags;
     std::vector<SwapchainEyeInputs> eyes;
     std::vector<std::string> blockers;
 
@@ -131,6 +138,10 @@ struct XrSwapchainProbe {
     // when enumeration was not reached or failed (named in
     // reason).
     std::vector<uint32_t> images_per_eye;
+    // VkImage handles per eye, enumeration order (M19.16
+    // clear leg); parallel to images_per_eye, empty wherever
+    // enumeration was not reached or failed.
+    std::vector<std::vector<void*>> image_handles_per_eye;
     // XrResult from xrCreateSwapchain when attempted (or from
     // the enumeration call that stopped the leg).
     bool xr_result_reported = false;
@@ -149,8 +160,17 @@ struct XrSwapchainProbe {
 struct XrSwapchainLiveHandles {
     void* instance = nullptr;  // XrInstance
     void* session = nullptr;   // XrSession
+    // Vulkan handles + creation inputs the clear leg needs
+    // (M19.16), alive around the swapchains.
+    void* vk_device = nullptr;  // VkDevice
+    void* vk_queue = nullptr;   // VkQueue
+    int32_t graphics_queue_family = kNoQueueFamily;
+    uint64_t usage_flags = 0;
+    int64_t format = kNoFormat;
     std::vector<void*> swapchains;  // XrSwapchain, eye order
     std::vector<uint32_t> images_per_eye;
+    // VkImage handles per eye, enumeration order (M19.16).
+    std::vector<std::vector<void*>> images;
     // Extents/sample counts the swapchains were created with,
     // eye order (M19.15 projection-layer sub-images).
     std::vector<SwapchainEyeInputs> eyes;

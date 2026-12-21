@@ -260,6 +260,7 @@ XrSwapchainProbe probe_create_xr_swapchains(
                                   std::to_string(
                                       kMaxEnumeratedImages);
                     out.images_per_eye.clear();
+                    out.image_handles_per_eye.clear();
                     break;
                 }
                 std::vector<SwapchainImageVulkanMirror> images(
@@ -276,9 +277,18 @@ XrSwapchainProbe probe_create_xr_swapchains(
                         std::to_string(static_cast<int32_t>(rc)) +
                         ")";
                     out.images_per_eye.clear();
+                    out.image_handles_per_eye.clear();
                     break;
                 }
                 out.images_per_eye.push_back(image_filled);
+                // Keep the VkImage handles themselves (M19.16
+                // clear leg), not just the count; a null or
+                // repeated handle is the clear builder's to
+                // name, never silently dropped here.
+                std::vector<void*> handles;
+                for (uint32_t i = 0; i < image_filled; ++i)
+                    handles.push_back(images[i].image);
+                out.image_handles_per_eye.push_back(handles);
             }
         }
 
@@ -287,9 +297,17 @@ XrSwapchainProbe probe_create_xr_swapchains(
             XrSwapchainLiveHandles live_swapchains;
             live_swapchains.instance = live.instance;
             live_swapchains.session = live.session;
+            live_swapchains.vk_device = live.vk_device;
+            live_swapchains.vk_queue = live.vk_queue;
+            live_swapchains.graphics_queue_family =
+                live.graphics_queue_family;
+            live_swapchains.usage_flags = inputs.usage_flags;
+            live_swapchains.format = inputs.format;
             for (XrSwapchain swapchain : swapchains)
                 live_swapchains.swapchains.push_back(swapchain);
             live_swapchains.images_per_eye = out.images_per_eye;
+            live_swapchains.images =
+                out.image_handles_per_eye;
             live_swapchains.eyes = out.eyes;
             live_swapchains.plan = live.plan;
             live_swapchains.probe = live.probe;

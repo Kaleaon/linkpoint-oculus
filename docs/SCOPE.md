@@ -809,6 +809,33 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand
   — see docs/M19-CI.md.
 
+
+- [x] M19.16 swapchain clear plumbing probe (Dec 21,
+  2026): the handles a Vulkan clear needs now travel the
+  whole live-handle chain — `VkDevice`/`VkQueue`/graphics
+  queue family (device -> session -> swapchain -> frame;
+  the queue handle itself is new in the device live
+  handles) and the per-eye `VkImage` lists behind the
+  `XrSwapchain`s (kept from enumeration, not just counted).
+  Swapchains are now created with colour-attachment +
+  transfer-dst usage (`XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT`
+  0x10, verified against the pinned 1.1.65 headers;
+  `vkCmdClearColorImage` is a transfer write). Inside the
+  M19.14 begun frame the new `xr_swapchain_clear_probe`
+  builds and validates the clear inputs (non-null
+  device/queue, named family, both usage bits, chosen
+  format, two eyes with non-null unrepeated image handles,
+  positive extents, finite opaque clear colour) — and
+  deliberately does NOT clear: the frame observer runs
+  before `xrAcquireSwapchainImage`, and clearing an image
+  the runtime has not handed over is invalid. Next leg
+  moves the write between acquire/wait and release, then
+  `xrEndFrame` carries the M19.15 layer. Startup reports
+  the outcome beside the projection line (today not
+  attempted: no runtime). 19 new harness checks; stub
+  9752/0, SDK 9750/0. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

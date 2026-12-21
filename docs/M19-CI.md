@@ -496,6 +496,33 @@ line; with no runtime it honestly reports not attempted. 18
 new harness checks; stub 9733 checks / 0 failures, SDK 9731 /
 0. UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
 
+
+## M19.16 — swapchain clear plumbing probe (Dec 21, 2026)
+
+New `xr_swapchain_clear_probe` module plus plumbing through
+every live-handle struct: `VkQueue` joins the device live
+handles (M19.10 obtained it but never handed it over),
+`VkDevice`/`VkQueue`/graphics queue family thread
+session -> swapchain -> frame, and swapchain enumeration
+keeps the per-eye `VkImage` handle lists instead of only
+their counts. Swapchain creation now requests
+colour-attachment + transfer-dst usage
+(`XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT` 0x10 against the
+pinned 1.1.65 headers) because `vkCmdClearColorImage` is a
+transfer write. Inside the M19.14 begun frame the clear
+inputs are built and validated from the live handles
+(every missing/repeated/null handle, missing usage bit,
+unnamed family, unchosen format, zero extent, and
+out-of-range clear colour blocks by name) — and nothing is
+cleared: the observer runs before
+`xrAcquireSwapchainImage`, so the write itself is the next
+leg (between acquire/wait and release), after which
+`xrEndFrame` carries the M19.15 projection layer. Startup
+reports the outcome beside the projection line; with no
+runtime it honestly reports not attempted. 19 new harness
+checks; stub 9752 checks / 0 failures, SDK 9750 / 0.
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
