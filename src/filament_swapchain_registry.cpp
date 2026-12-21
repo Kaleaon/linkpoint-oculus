@@ -194,6 +194,38 @@ FilamentSwapchainRegistry::set_shell_acquired(
     return decision;
 }
 
+FilamentSwapchainDecision
+FilamentSwapchainRegistry::withdraw_shell_acquired(
+    size_t eye_index) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (eye_index >= eyes_.size()) {
+        return blocked(
+            {"eye index is outside the two-eye seam plan"});
+    }
+    EyeSlot& slot = eyes_[eye_index];
+    if (!slot.live.valid()) {
+        return blocked(
+            {"no live Filament swapchain to withdraw an "
+             "acquired image from"});
+    }
+    if (slot.shell_acquired_index ==
+        kFilamentInvalidImageIndex) {
+        return blocked(
+            {"no shell-acquired image pending to "
+             "withdraw"});
+    }
+    if (slot.filament_acquired) {
+        return blocked(
+            {"Filament already acquired the image; it "
+             "must be presented, not withdrawn"});
+    }
+    FilamentSwapchainDecision decision;
+    decision.handle = slot.live;
+    decision.image_index = slot.shell_acquired_index;
+    slot.shell_acquired_index = kFilamentInvalidImageIndex;
+    return decision;
+}
+
 FilamentSwapchainDecision FilamentSwapchainRegistry::acquire(
     FilamentSwapchainHandle handle) {
     std::lock_guard<std::mutex> lock(mutex_);

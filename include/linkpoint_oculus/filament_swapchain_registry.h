@@ -146,6 +146,15 @@ public:
     FilamentSwapchainDecision set_shell_acquired(
         size_t eye_index, uint32_t image_index);
 
+    // Shell side (M19.25): withdraw a recorded index
+    // Filament never acquired — Renderer::beginFrame
+    // refused (frame pacing), so no acquire/present will
+    // ever come for it and leaving it pending would block
+    // every later frame. Blocks with nothing pending or
+    // once Filament has acquired (present must follow).
+    FilamentSwapchainDecision withdraw_shell_acquired(
+        size_t eye_index);
+
     // Filament side: hand back the shell-acquired index,
     // once. Blocks when the shell has not acquired, when
     // Filament already acquired this frame, or when the

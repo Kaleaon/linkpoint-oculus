@@ -137,6 +137,12 @@ FilamentEngineDecision XrFilamentEngine::create(
     return noted;
 }
 
+bool XrFilamentEngine::flush_and_wait(
+    uint64_t timeout_ns) {
+    if (engine_ == nullptr) return false;
+    return engine_->flushAndWait(timeout_ns);
+}
+
 FilamentEngineDecision XrFilamentEngine::destroy() {
     FilamentSwapchainRegistry& registry =
         platform_.registry();

@@ -43,6 +43,20 @@ bool filament_link_check(std::string* destroy_blocker) {
             std::string::npos) {
         return false;
     }
+    // M19.25: per-frame forwarding on an empty Engine
+    // refuses by name (no live swapchain), flush with no
+    // Engine is false, abort without a scene refused —
+    // referencing these keeps the frame leg's wrapper
+    // calls linked.
+    if (engine.set_shell_acquired(0, 0).ok() ||
+        engine.withdraw_shell_acquired(0).ok() ||
+        engine.flush_and_wait(0) || engine.image_pending() ||
+        engine.presents(0) != 0 ||
+        engine.consume_finished_drawing_semaphore(0) !=
+            nullptr ||
+        scene.abort_frame().ok()) {
+        return false;
+    }
     const FilamentEngineDecision refused = engine.destroy();
     if (destroy_blocker != nullptr) {
         *destroy_blocker =

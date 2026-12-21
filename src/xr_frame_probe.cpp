@@ -265,7 +265,8 @@ XrFrameProbe probe_xr_frame_cycle(
     const XrFrameObserver& frame_observer,
     const XrAcquiredImagesObserver& acquired_observer,
     const XrFrameEndLayerProvider& frame_end_provider,
-    uint32_t max_frames) {
+    uint32_t max_frames,
+    const XrFrameSessionHooks& session_hooks) {
     XrFrameProbe out;
     out.frames_target = max_frames;
     const std::vector<std::string> target_problems =
@@ -290,6 +291,18 @@ XrFrameProbe probe_xr_frame_cycle(
             out.blockers = inputs.blockers;
             return;
         }
+
+        // M19.25 session hooks: setup now that every live
+        // handle exists; the guard runs teardown on every
+        // return below, before the swapchains/session/
+        // device this observer is nested inside die.
+        if (session_hooks.setup) session_hooks.setup(live);
+        struct SessionHooksGuard {
+            const XrFrameSessionHooks& hooks;
+            ~SessionHooksGuard() {
+                if (hooks.teardown) hooks.teardown();
+            }
+        } session_hooks_guard{session_hooks};
 
         // READY gate, bounded: no wearer, no hang.
         const FrameProbeAction ready_action = wait_for_action(
@@ -591,7 +604,8 @@ XrFrameProbe probe_xr_frame_cycle(
     const std::string& path,
     const XrFrameObserver&,
     const XrAcquiredImagesObserver&,
-    const XrFrameEndLayerProvider&, uint32_t max_frames) {
+    const XrFrameEndLayerProvider&, uint32_t max_frames,
+    const XrFrameSessionHooks&) {
     XrFrameProbe out;
     out.frames_target = max_frames;
     const std::vector<std::string> target_problems =

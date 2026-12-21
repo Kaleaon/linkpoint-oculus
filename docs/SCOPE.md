@@ -1058,6 +1058,45 @@ for it. Full queue in docs/M19-CI.md.
   `lp_*` surfaces. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
 
+- [x] M19.25 Filament frame wiring + head pose
+  (Dec 21, 2026): the M19.22 Engine and M19.24 scene
+  join the submitted frame leg. Session hooks around
+  the frame loop create the Engine on the shared
+  VkDevice while both swapchains are alive (before the
+  READY wait) and destroy scene-then-Engine on every
+  path before the device/session die (still-pending
+  image after the teardown flush leaks by name). The
+  pure coordinator (filament_frame_plan) sequences
+  located views -> readiness -> shell-acquired index
+  hand-off -> render_eye per eye with the located head
+  pose on the camera (OpenXR and Filament camera axes
+  agree: right-handed, +x right, +y up, -z forward, so
+  the model matrix is the located pose verbatim; SL's
+  z-up world rotation belongs to the content leg) ->
+  flushAndWait + finished-drawing semaphore wait +
+  present verification -> release -> submit decision.
+  The clear leg gains an external-write window: the
+  Filament sequence runs first in the acquired-images
+  observer and suppresses the clear only on a proven
+  write; any shortfall after the flush falls back to
+  the M19.17 clear in the same window and marks the
+  Engine broken, a flush that never completes
+  suppresses the clear too (no racing unproven GPU
+  work, zero layers by name), and a beginFrame pacing
+  refusal withdraws the shell-acquired index (new
+  registry operation) and falls back cleanly. Without
+  Filament linked every frame is the M19.18/M19.19
+  submitted clear, blocker named. Startup sustains the
+  leg for 30 frames and reports it. 19 new harness
+  checks; stub 9861/0, SDK 9859/0. Engine/scene
+  creation and rendering still not exercised — no
+  runtime; bundle depth still null (platform-owned
+  depth its own leg), which the first hardware run
+  proves or refutes via the named fallback. Next is
+  cube content / platform depth / the `lp_*` surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

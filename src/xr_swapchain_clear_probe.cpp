@@ -537,7 +537,9 @@ XrSwapchainClearProbe probe_xr_swapchain_clear(
     const XrFrameEndLayerProvider& frame_end_provider,
     bool keep_reference_space_alive,
     XrSwapchainClearLiveState* live_state,
-    uint32_t max_frames) {
+    uint32_t max_frames,
+    const XrAcquiredImagesObserver& extra_acquired_observer,
+    const XrFrameSessionHooks& session_hooks) {
     XrSwapchainClearProbe out;
     // Inputs validated pre-acquire (M19.16) are kept for the
     // acquired-images observer; both observers run inside the
@@ -593,6 +595,18 @@ XrSwapchainClearProbe probe_xr_swapchain_clear(
         [&](const XrFrameLiveHandles& live,
             const std::vector<uint32_t>& acquired_indices) {
         out.acquired_indices = acquired_indices;
+        // M19.25: the external writer (Filament frame leg)
+        // gets the write window first; if it handled the
+        // frame, the clear must not overwrite it. It
+        // signals through live_state, so an extra observer
+        // without live_state can observe but never
+        // suppress.
+        if (extra_acquired_observer) {
+            extra_acquired_observer(live, acquired_indices);
+            if (live_state &&
+                live_state->external_write_handled)
+                return;
+        }
         if (!inputs_built) {
             // Views never validated, so the pre-acquire
             // observer never ran; build from the same live
@@ -647,7 +661,7 @@ XrSwapchainClearProbe probe_xr_swapchain_clear(
     out.locate_probe = probe_xr_locate_views(
         probe, loader, path, observer, acquired_observer,
         frame_end_provider, keep_reference_space_alive,
-        max_frames);
+        max_frames, session_hooks);
     if (!out.attempted && out.blockers.empty() &&
         out.reason.empty()) {
         // The locate leg stopped before either observer ran;

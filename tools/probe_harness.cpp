@@ -239,6 +239,8 @@
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
 #include "linkpoint_oculus/filament_engine_plan.h"
+#include "linkpoint_oculus/filament_frame_plan.h"
+#include "linkpoint_oculus/filament_frame_probe.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
 #include "linkpoint_oculus/filament_seam_probe.h"
 #include "linkpoint_oculus/filament_swapchain_registry.h"
@@ -4202,7 +4204,7 @@ int main(int argc, char** argv) {
                   !plan.post_processing_enabled &&
                   plan.blend_opaque && plan.renderer_clear &&
                   plan.renderer_discard &&
-                  plan.camera_pose_identity,
+                  !plan.camera_pose_identity,
               "filamentscene: ready plan, spike clears "
               "differ per eye, direct-to-swapchain");
         check(plan.eyes[0].frustum_left < 0.0 &&
@@ -4351,6 +4353,252 @@ int main(int argc, char** argv) {
                   lifecycle.destroy().ok(),
               "filamentscene: recreate after destroy; "
               "failed creation rolls back for retry");
+    }
+
+    // --- M19.25: Filament frame coordinator + head pose --------------
+    {
+        // Identity pose: identity model matrix, gaze -z.
+        PoseMirror identity;
+        identity.position = {0.1f, 1.6f, -0.2f};
+        const FilamentCameraPosePlan id =
+            build_filament_camera_pose_plan(identity);
+        check(id.ready() && near(id.model_matrix[0], 1.0) &&
+                  near(id.model_matrix[5], 1.0) &&
+                  near(id.model_matrix[10], 1.0) &&
+                  near(id.model_matrix[15], 1.0) &&
+                  near(id.model_matrix[12],
+                       static_cast<double>(0.1f)) &&
+                  near(id.model_matrix[13],
+                       static_cast<double>(1.6f)) &&
+                  near(id.forward[2], -1.0),
+              "filamentframe: identity pose, gaze -z, "
+              "position in the translation column");
+        // Yaw +90 degrees about +y: gaze -z rotates to
+        // -x, right +x rotates to -z (right-handed, y-up;
+        // OpenXR and Filament camera axes agree).
+        PoseMirror yaw;
+        const float s45 = 0.70710678f;
+        yaw.orientation = {0.0f, s45, 0.0f, s45};
+        const FilamentCameraPosePlan yawed =
+            build_filament_camera_pose_plan(yaw);
+        check(yawed.ready() && near(yawed.forward[0], -1.0) &&
+                  near(yawed.forward[2], 0.0) &&
+                  near(yawed.right[2], -1.0) &&
+                  near(yawed.up[1], 1.0) &&
+                  near(yawed.model_matrix[8], 1.0),
+              "filamentframe: yaw 90 gaze -x, right -z, "
+              "backward column +x");
+        // Pitch +90 about +x: gaze -z rotates to +y
+        // (looking straight up), up +y rotates to +z.
+        PoseMirror pitch;
+        pitch.orientation = {s45, 0.0f, 0.0f, s45};
+        const FilamentCameraPosePlan pitched =
+            build_filament_camera_pose_plan(pitch);
+        check(pitched.ready() &&
+                  near(pitched.forward[1], 1.0) &&
+                  near(pitched.up[2], 1.0),
+              "filamentframe: pitch 90 gaze +y, up +z");
+        // Slightly non-unit quaternion renormalises;
+        // zero quaternion blocks by name.
+        PoseMirror scaled;
+        scaled.orientation = {0.0f, 0.0f, 0.0f, 1.05f};
+        PoseMirror zero;
+        zero.orientation = {0.0f, 0.0f, 0.0f, 0.0f};
+        check(build_filament_camera_pose_plan(scaled)
+                      .ready() &&
+                  !build_filament_camera_pose_plan(zero)
+                       .ready(),
+              "filamentframe: near-unit renormalised, "
+              "zero quaternion blocked");
+
+        int instance_storage = 0, physical_storage = 0,
+            device_storage = 0;
+        int image_storage[6] = {};
+        const std::vector<SwapchainEyeInputs> eyes = {
+            {2064, 2208, 1}, {2064, 2208, 1}};
+        const std::vector<std::vector<void*>> images = {
+            {&image_storage[0], &image_storage[1],
+             &image_storage[2]},
+            {&image_storage[3], &image_storage[4],
+             &image_storage[5]}};
+        const FilamentSeamPlan seam = build_filament_seam_plan(
+            &instance_storage, &physical_storage,
+            &device_storage, 0, 4, 43,
+            kSwapchainUsageColorAttachmentBit |
+                kSwapchainUsageTransferDstBit,
+            eyes, images, true);
+        std::vector<ViewMirror> views(2);
+        for (ViewMirror& view : views) {
+            view.pose = identity;
+            view.fov.angle_left = -0.9f;
+            view.fov.angle_right = 0.8f;
+            view.fov.angle_down = -0.85f;
+            view.fov.angle_up = 0.95f;
+        }
+        views[1].pose.position.x = 0.16f;
+        const FilamentScenePlan scene_plan =
+            build_filament_scene_plan(
+                FilamentEngineState::kSwapchainsLive, seam,
+                SceneConfig{}, views);
+        const FilamentFramePlan plan =
+            build_filament_frame_plan(
+                true, FilamentEngineState::kSwapchainsLive,
+                FilamentSceneState::kSceneLive, false,
+                scene_plan, views, {1, 0}, {3, 3}, true);
+        check(plan.ready() && !plan.fallback_to_clear &&
+                  plan.steps.size() == 7 &&
+                  plan.steps[0] ==
+                      FilamentFrameStep::
+                          kSetShellAcquiredLeft &&
+                  plan.steps[6] ==
+                      FilamentFrameStep::kVerifyPresents &&
+                  plan.eyes[0].acquired_index == 1 &&
+                  plan.eyes[1].acquired_index == 0 &&
+                  near(plan.eyes[1].camera.position[0],
+                       static_cast<double>(0.16f)) &&
+                  plan.eyes[0].frustum_left < 0.0 &&
+                  plan.eyes[0].clear.r !=
+                      plan.eyes[1].clear.r,
+              "filamentframe: ready plan sequences hand-"
+              "off/render/flush/verify, head pose per eye");
+        check(filament_frame_plan_summary(plan) ==
+                  "Filament frame plan ready: head-pose "
+                  "cameras, indices 1/0, render "
+                  "left-then-right, flush + present verify",
+              "filamentframe: ready summary is exact");
+        const FilamentFramePlan unlinked =
+            build_filament_frame_plan(
+                false, FilamentEngineState::kIdle,
+                FilamentSceneState::kIdle, false, scene_plan,
+                views, {0, 0}, {3, 3}, true);
+        check(!unlinked.ready() &&
+                  unlinked.fallback_to_clear &&
+                  unlinked.blockers[0].find("not linked") !=
+                      std::string::npos,
+              "filamentframe: not linked blocks, clear "
+              "fallback named");
+        check(!build_filament_frame_plan(
+                   true,
+                   FilamentEngineState::kSwapchainsLive,
+                   FilamentSceneState::kSceneLive, true,
+                   scene_plan, views, {0, 0}, {3, 3}, true)
+                   .ready(),
+              "filamentframe: broken Engine bookkeeping "
+              "blocks, fallback sustains");
+        const FilamentFramePlan no_render =
+            build_filament_frame_plan(
+                true, FilamentEngineState::kSwapchainsLive,
+                FilamentSceneState::kSceneLive, false,
+                scene_plan, views, {0, 0}, {3, 3}, false);
+        check(!no_render.ready() &&
+                  !no_render.fallback_to_clear,
+              "filamentframe: shouldRender false, no "
+              "write window, no fallback");
+        check(!build_filament_frame_plan(
+                   true,
+                   FilamentEngineState::kSwapchainsLive,
+                   FilamentSceneState::kSceneLive, false,
+                   scene_plan, views, {3, 0}, {3, 3}, true)
+                   .ready(),
+              "filamentframe: acquired index outside the "
+              "eye's images blocks");
+
+        const FilamentFrameSubmitDecision filament_submit =
+            build_filament_frame_submit_decision(
+                true, true, true, 2, 2, true, 0, false, 2);
+        check(filament_submit.submit() &&
+                  filament_submit.content ==
+                      FilamentFrameContent::kFilamentScene,
+              "filamentframe: proven Filament write "
+              "submits as scene content");
+        const FilamentFrameSubmitDecision fallback_submit =
+            build_filament_frame_submit_decision(
+                true, true, true, 1, 1, true, 2, true, 2);
+        check(fallback_submit.submit() &&
+                  fallback_submit.content ==
+                      FilamentFrameContent::kFallbackClear,
+              "filamentframe: partial render overwritten "
+              "by fallback clear submits as clear");
+        const FilamentFrameSubmitDecision unproven =
+            build_filament_frame_submit_decision(
+                true, true, true, 2, 1, true, 0, false, 2);
+        check(!unproven.submit() &&
+                  unproven.content ==
+                      FilamentFrameContent::kNone &&
+                  !unproven.blockers.empty(),
+              "filamentframe: missing present, no "
+              "fallback, zero layers by name");
+        check(!build_filament_frame_submit_decision(
+                   true, true, true, 2, 2, true, 0, false, 1)
+                   .submit(),
+              "filamentframe: unreleased image blocks "
+              "even a proven write");
+
+        check(build_filament_frame_teardown_decision(
+                  false, false, false, true)
+                      .action ==
+                  FilamentFrameTeardownAction::kNothingLive &&
+              build_filament_frame_teardown_decision(
+                  true, true, false, true)
+                      .action ==
+                  FilamentFrameTeardownAction::
+                      kDestroySceneThenEngine &&
+              build_filament_frame_teardown_decision(
+                  true, false, false, true)
+                      .action ==
+                  FilamentFrameTeardownAction::
+                      kDestroyEngineOnly &&
+              build_filament_frame_teardown_decision(
+                  true, true, true, true)
+                      .action ==
+                  FilamentFrameTeardownAction::kLeakByName,
+              "filamentframe: teardown order, pending "
+              "image leaks by name");
+
+        // Registry withdraw: pacing-refusal recovery.
+        FilamentSwapchainRegistry registry;
+        check(registry.configure(seam).ok() &&
+                  registry.create(0, 0, 0).ok() &&
+                  registry.create(1, 0, 0).ok() &&
+                  registry.set_shell_acquired(0, 2).ok() &&
+                  registry.withdraw_shell_acquired(0).ok() &&
+                  !registry.image_pending(0) &&
+                  !registry.withdraw_shell_acquired(0).ok(),
+              "filamentframe: withdraw un-acquired index, "
+              "second withdraw refused");
+        const FilamentSwapchainDecision left =
+            registry.set_shell_acquired(0, 1);
+        check(left.ok() &&
+                  registry.acquire(left.handle).ok() &&
+                  !registry.withdraw_shell_acquired(0).ok() &&
+                  registry.present(left.handle, 1).ok(),
+              "filamentframe: acquired image must "
+              "present, never withdraw");
+
+        FilamentFrameProbe fallback_probe;
+        fallback_probe.layer_submitted = true;
+        fallback_probe.frames_target = 30;
+        fallback_probe.frames_fallback_cleared = 30;
+        fallback_probe.reason = "Filament is not linked";
+        check(filament_frame_summary(fallback_probe) ==
+                  "Filament frame fallback (probe): clear "
+                  "content submitted over 30 of 30 "
+                  "frames; Filament is not linked",
+              "filamentframe: fallback summary is exact");
+        const ProbeResult absent;
+        const VulkanLoaderProbe loader;
+        const FilamentFrameProbe live =
+            probe_filament_frame(
+                absent, loader, "/nonexistent/libvulkan.so.1");
+        std::printf("filamentframe live: %s\n",
+                    filament_frame_summary(live).c_str());
+        check(!live.attempted && !live.layer_submitted &&
+                  live.layers_submitted == 0 &&
+                  live.frames_filament_rendered == 0 &&
+                  (!live.blockers.empty() ||
+                   !live.reason.empty()),
+              "filamentframe: no runtime is honest, "
+              "nothing faked");
     }
 
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)

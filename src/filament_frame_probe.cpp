@@ -1,0 +1,576 @@
+// filament_frame_probe.cpp — see filament_frame_probe.h.
+//
+// Rides the M19.17 clear probe: session hooks create /
+// destroy the Engine around the frame loop, the located
+// observer builds the layer and (once) the scene, the
+// extra acquired-images observer runs the coordinator's
+// Filament sequence in the write window and suppresses
+// the clear only on a proven write, and the frame-end
+// provider submits on the coordinator's decision.
+// Without Filament linked the coordinator blocks by name
+// every frame and the clear fallback is exactly the
+// M19.18/M19.19 submitted clear.
+#include "linkpoint_oculus/filament_frame_probe.h"
+
+#include <memory>
+#include <utility>
+
+#if defined(_WIN32)
+// NOMINMAX: windows.h's min/max macros break Filament's
+// headers (utils/bitset.h numeric_limits::max) when this
+// TU includes them below — CI filament-windows caught it.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+#if defined(LINKPOINT_OCULUS_HAVE_OPENXR)
+#include <openxr/openxr.h>
+#endif
+
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+#include "linkpoint_oculus/filament_engine.h"
+#include "linkpoint_oculus/filament_scene.h"
+#endif
+
+namespace lpoculus {
+namespace {
+
+std::string join_first(const std::vector<std::string>& blockers) {
+    if (blockers.empty()) return "";
+    std::string out = blockers[0];
+    if (blockers.size() > 1)
+        out += " (+" +
+               std::to_string(blockers.size() - 1) + " more)";
+    return out;
+}
+
+// vkWaitSemaphores through the dynamically loaded Vulkan
+// loader (the clear leg's pattern; no Vulkan headers in
+// the shell). Bounded; false names why in `error`.
+bool wait_semaphores(void* vk_device,
+                     const std::vector<void*>& semaphores,
+                     const std::string& loader_path,
+                     std::string* error) {
+    if (semaphores.empty()) return true;
+#if defined(_WIN32)
+    const std::wstring wpath(loader_path.begin(),
+                             loader_path.end());
+    HMODULE library = LoadLibraryW(wpath.c_str());
+    if (!library) {
+        *error = "LoadLibrary(" + loader_path + ") failed";
+        return false;
+    }
+    const auto wait = reinterpret_cast<int32_t (*)(
+        void*, uint32_t, void* const*, uint32_t, uint64_t)>(
+        GetProcAddress(library, "vkWaitSemaphores"));
+#else
+    void* library =
+        dlopen(loader_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!library) {
+        const char* dl = dlerror();  // once — second is NULL
+        *error = dl ? dl : "dlopen(" + loader_path + ") failed";
+        return false;
+    }
+    const auto wait = reinterpret_cast<int32_t (*)(
+        void*, uint32_t, void* const*, uint32_t, uint64_t)>(
+        dlsym(library, "vkWaitSemaphores"));
+#endif
+    if (!wait) {
+        *error =
+            "Vulkan loader does not export vkWaitSemaphores";
+#if defined(_WIN32)
+        FreeLibrary(library);
+#else
+        dlclose(library);
+#endif
+        return false;
+    }
+    const int32_t rc = wait(
+        vk_device, static_cast<uint32_t>(semaphores.size()),
+        semaphores.data(), 1,
+        kFilamentFrameSemaphoreTimeoutNs);
+#if defined(_WIN32)
+    FreeLibrary(library);
+#else
+    dlclose(library);
+#endif
+    if (rc != 0) {
+        *error = "vkWaitSemaphores failed (VkResult " +
+                 std::to_string(rc) + ")";
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+std::string filament_frame_summary(
+    const FilamentFrameProbe& probe) {
+    if (probe.layer_submitted &&
+        probe.frames_filament_rendered > 0) {
+        std::string out =
+            "Filament frame submitted (probe): scene "
+            "content over " +
+            std::to_string(probe.frames_filament_rendered) +
+            " of " + std::to_string(probe.frames_target) +
+            " frames, head-pose cameras, presents "
+            "verified";
+        if (probe.frames_fallback_cleared > 0)
+            out += ", " +
+                   std::to_string(
+                       probe.frames_fallback_cleared) +
+                   " fallback-cleared";
+        out += probe.engine_destroyed
+                   ? ", Engine/scene destroyed"
+                   : ", Engine/scene not destroyed";
+        if (!probe.reason.empty()) out += "; " + probe.reason;
+        return out;
+    }
+    if (probe.layer_submitted) {
+        std::string out =
+            "Filament frame fallback (probe): clear "
+            "content submitted over " +
+            std::to_string(probe.frames_fallback_cleared) +
+            " of " + std::to_string(probe.frames_target) +
+            " frames";
+        if (!probe.reason.empty()) out += "; " + probe.reason;
+        return out;
+    }
+    if (probe.attempted) {
+        std::string out =
+            "Filament frame not submitted (probe): ";
+        out += probe.decision_blockers.empty()
+                   ? (probe.reason.empty()
+                          ? std::string("no layer submitted")
+                          : probe.reason)
+                   : join_first(probe.decision_blockers);
+        if (!probe.decision_blockers.empty() &&
+            !probe.reason.empty())
+            out += "; " + probe.reason;
+        return out;
+    }
+    if (!probe.blockers.empty())
+        return "Filament frame not attempted: " +
+               join_first(probe.blockers);
+    if (!probe.reason.empty())
+        return "Filament frame not attempted: " + probe.reason;
+    return "Filament frame not attempted: " +
+           xr_swapchain_clear_summary(probe.clear_probe);
+}
+
+FilamentFrameProbe probe_filament_frame(
+    const ProbeResult& probe, const VulkanLoaderProbe& loader,
+    const std::string& path, uint32_t max_frames) {
+    FilamentFrameProbe out;
+    out.frames_target = max_frames;
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+    out.filament_linked = true;
+    auto engine = std::make_unique<XrFilamentEngine>();
+    auto scene = std::make_unique<XrFilamentScene>();
+#endif
+
+    FilamentSeamPlan seam;
+    FilamentScenePlan scene_plan;
+    std::vector<ViewMirror> frame_views;
+    XrProjectionLayerInputs inputs;
+    CompositionLayerProjectionMirror layer;
+    void* space = nullptr;
+    bool layer_built = false;
+    XrSwapchainClearLiveState clear_state;
+    // Per-frame coordinator truth, reset in the located
+    // and acquired observers so no frame inherits an
+    // earlier frame's write.
+    uint32_t eyes_rendered = 0;
+    uint32_t presents_recorded = 0;
+    bool finished_waited = false;
+
+    auto note_reason = [&out](const std::string& reason) {
+        if (out.reason.empty() && !reason.empty())
+            out.reason = reason;
+    };
+
+    XrFrameSessionHooks hooks;
+    hooks.setup = [&](const XrSwapchainLiveHandles& live) {
+        seam = build_filament_seam_plan(
+            live.vk_instance, live.vk_physical_device,
+            live.vk_device, live.graphics_queue_family,
+            live.graphics_queue_count, live.format,
+            live.usage_flags, live.eyes, live.images,
+            out.filament_linked);
+        if (!seam.ready()) {
+            out.blockers = seam.blockers;
+            note_reason(join_first(seam.blockers));
+            return;
+        }
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+        out.engine_attempted = true;
+        const FilamentEngineDecision created =
+            engine->create(seam);
+        if (created.ok() &&
+            engine->state() ==
+                FilamentEngineState::kSwapchainsLive) {
+            out.engine_created = true;
+        } else {
+            note_reason(
+                "Filament Engine creation failed: " +
+                join_first(created.blockers));
+        }
+#endif
+    };
+    hooks.teardown = [&]() {
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+        if (!out.engine_created) return;
+        const bool flushed =
+            engine->flush_and_wait(
+                kFilamentFrameFlushTimeoutNs);
+        const FilamentFrameTeardownDecision decision =
+            build_filament_frame_teardown_decision(
+                true, out.scene_created && !out.scene_destroyed,
+                engine->image_pending(), flushed);
+        if (decision.action ==
+            FilamentFrameTeardownAction::kLeakByName) {
+            out.teardown_leaked = true;
+            note_reason(join_first(decision.blockers));
+            // Deliberate leak: destroying under session
+            // teardown is worse (see header).
+            (void)scene.release();
+            (void)engine.release();
+            return;
+        }
+        if (out.scene_created && !out.scene_destroyed) {
+            const FilamentSceneDecision destroyed =
+                scene->destroy(*engine);
+            if (destroyed.ok()) {
+                out.scene_destroyed = true;
+            } else {
+                out.teardown_leaked = true;
+                note_reason(
+                    "Filament scene destroy refused: " +
+                    join_first(destroyed.blockers) +
+                    "; Engine/scene deliberately leaked");
+                (void)scene.release();
+                (void)engine.release();
+                return;
+            }
+        }
+        const FilamentEngineDecision destroyed =
+            engine->destroy();
+        if (destroyed.ok()) {
+            out.engine_destroyed = true;
+        } else {
+            out.teardown_leaked = true;
+            note_reason(
+                "Filament Engine destroy refused: " +
+                join_first(destroyed.blockers) +
+                "; Engine deliberately leaked");
+            (void)engine.release();
+        }
+#endif
+    };
+
+    XrLocatedViewsObserver located_observer =
+        [&](const XrFrameLiveHandles& live, void* live_space,
+            const std::vector<ViewMirror>& views) {
+        out.attempted = true;
+        layer_built = false;
+        eyes_rendered = 0;
+        presents_recorded = 0;
+        finished_waited = false;
+        frame_views = views;
+        space = live_space;
+        inputs = build_xr_projection_layer_inputs(
+            live_space, views, live.swapchains, live.eyes);
+        if (!inputs.ready()) {
+            note_reason(join_first(inputs.blockers));
+        } else {
+            layer = inputs.layer_for(inputs.views.data());
+            if (layer.type ==
+                    kXrTypeCompositionLayerProjection &&
+                layer.space == live_space &&
+                layer.view_count == 2 &&
+                layer.views == inputs.views.data() &&
+                layer.layer_flags ==
+                    kCompositionLayerFlagsNone) {
+                layer_built = true;
+            } else {
+                note_reason(
+                    "projection layer mirror does not name "
+                    "the built views");
+            }
+        }
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+        // Scene creation waits for the first validated
+        // views: its frustum is located-FOV truth.
+        if (out.engine_created && !out.scene_attempted) {
+            out.scene_attempted = true;
+            const SceneConfig config;
+            scene_plan = build_filament_scene_plan(
+                engine->state(), seam, config, views);
+            if (!scene_plan.ready()) {
+                out.engine_broken = true;
+                note_reason("Filament scene plan blocked: " +
+                            join_first(scene_plan.blockers));
+                return;
+            }
+            const FilamentSceneDecision created =
+                scene->create(*engine, scene_plan);
+            if (created.ok()) {
+                out.scene_created = true;
+            } else {
+                out.engine_broken = true;
+                note_reason(
+                    "Filament scene creation failed: " +
+                    join_first(created.blockers));
+            }
+        }
+#endif
+    };
+
+    XrAcquiredImagesObserver acquired_observer =
+        [&](const XrFrameLiveHandles& live,
+            const std::vector<uint32_t>& acquired_indices) {
+        eyes_rendered = 0;
+        presents_recorded = 0;
+        finished_waited = false;
+        // The clear leg resets live_state in its located
+        // observer; if views never validated that observer
+        // never ran, so reset the external-write fields
+        // here too — a stale handled flag must never
+        // suppress this frame's clear.
+        clear_state.external_write_handled = false;
+        clear_state.external_images_written = 0;
+        clear_state.external_write_complete = false;
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+        const FilamentEngineState engine_state =
+            out.engine_created
+                ? engine->state()
+                : FilamentEngineState::kIdle;
+        const FilamentSceneState scene_state =
+            out.scene_created ? scene->state()
+                              : FilamentSceneState::kIdle;
+#else
+        const FilamentEngineState engine_state =
+            FilamentEngineState::kIdle;
+        const FilamentSceneState scene_state =
+            FilamentSceneState::kIdle;
+#endif
+        const FilamentFramePlan plan =
+            build_filament_frame_plan(
+                out.filament_linked, engine_state, scene_state,
+                out.engine_broken, scene_plan, frame_views,
+                acquired_indices, live.images_per_eye,
+                live.should_render);
+        if (!plan.ready()) {
+            note_reason(join_first(plan.blockers));
+            return;  // clear fallback writes the frame
+        }
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+        // The coordinator sequence: hand off + render per
+        // eye, left then right.
+        uint64_t presents_before[2] = {engine->presents(0),
+                                       engine->presents(1)};
+        std::string failure;
+        bool pacing_refusal = false;
+        for (size_t eye = 0; eye < 2; ++eye) {
+            const FilamentSwapchainDecision handed =
+                engine->set_shell_acquired(
+                    eye, plan.eyes[eye].acquired_index);
+            if (!handed.ok()) {
+                failure = "shell-acquired hand-off failed "
+                          "for eye " +
+                          std::to_string(eye) + ": " +
+                          join_first(handed.blockers);
+                break;
+            }
+            const FilamentSceneDecision rendered =
+                scene->render_eye(*engine, plan.eyes[eye]);
+            if (!rendered.ok()) {
+                // beginFrame pacing refusal: Filament
+                // never acquired, so withdraw the index
+                // and fall back without breaking the
+                // Engine. Any other refusal is damage.
+                const bool skipped =
+                    !rendered.blockers.empty() &&
+                    rendered.blockers[0].find(
+                        "beginFrame refused") !=
+                        std::string::npos;
+                if (skipped) {
+                    const FilamentSwapchainDecision withdrawn =
+                        engine->withdraw_shell_acquired(eye);
+                    pacing_refusal = withdrawn.ok();
+                    failure =
+                        "Filament beginFrame refused "
+                        "(frame pacing) for eye " +
+                        std::to_string(eye) +
+                        (withdrawn.ok()
+                             ? "; index withdrawn, clear "
+                               "fallback"
+                             : "; index withdrawal failed: " +
+                                   join_first(
+                                       withdrawn.blockers));
+                } else {
+                    failure = "Filament render failed for "
+                              "eye " +
+                              std::to_string(eye) + ": " +
+                              join_first(rendered.blockers);
+                }
+                break;
+            }
+            ++eyes_rendered;
+        }
+        if (!failure.empty() && eyes_rendered == 1) {
+            // Half-done frame: abandon it in the lifecycle
+            // so teardown destroy stays legal.
+            scene->abort_frame();
+        }
+        if (eyes_rendered == 0 && pacing_refusal) {
+            // The skipped left eye left the lifecycle
+            // half-frame; abandon it so the next frame
+            // (and teardown destroy) start clean.
+            scene->abort_frame();
+            note_reason(failure);
+            return;  // nothing written; clear fallback
+        }
+        // Completion proof before the clear may be
+        // suppressed or run: flush first either way, so
+        // no fallback clear races Filament GPU work.
+        const bool flushed = engine->flush_and_wait(
+            kFilamentFrameFlushTimeoutNs);
+        if (!flushed) {
+            out.engine_broken = true;
+            clear_state.external_write_handled = true;
+            clear_state.external_images_written =
+                eyes_rendered;
+            clear_state.external_write_complete = false;
+            note_reason(
+                "Filament flushAndWait did not complete "
+                "within 1 s; clear suppressed rather than "
+                "racing unproven GPU work, frame submits "
+                "zero layers");
+            return;
+        }
+        if (!failure.empty()) {
+            out.engine_broken = !pacing_refusal;
+            note_reason(failure);
+            return;  // flushed: clear fallback is safe
+        }
+        // Presents must name the acquired indices, and
+        // the finished-drawing semaphores must be waited
+        // before release (the frame leg releases on
+        // return from the acquired observer).
+        std::vector<void*> semaphores;
+        for (size_t eye = 0; eye < 2; ++eye) {
+            if (engine->presents(eye) ==
+                    presents_before[eye] + 1 &&
+                engine->last_presented_index(eye) ==
+                    plan.eyes[eye].acquired_index)
+                ++presents_recorded;
+            void* semaphore =
+                engine->consume_finished_drawing_semaphore(
+                    eye);
+            if (semaphore != nullptr)
+                semaphores.push_back(semaphore);
+        }
+        const std::string loader_path =
+            !path.empty() ? path
+            : !loader.loader_name.empty()
+                ? loader.loader_name
+#if defined(_WIN32)
+                : "vulkan-1.dll";
+#else
+                : "libvulkan.so.1";
+#endif
+        std::string wait_error;
+        const bool waited =
+            semaphores.size() == 2 &&
+            wait_semaphores(live.vk_device, semaphores,
+                            loader_path, &wait_error);
+        finished_waited = waited;
+        if (presents_recorded != 2 || !finished_waited) {
+            out.engine_broken = true;
+            note_reason(
+                "Filament present bookkeeping incomplete: "
+                "presents recorded " +
+                std::to_string(presents_recorded) +
+                "/2, finished-drawing semaphores " +
+                std::to_string(semaphores.size()) +
+                "/2" +
+                (wait_error.empty()
+                     ? std::string()
+                     : "; " + wait_error) +
+                "; clear fallback overwrites the frame");
+            return;  // flushed: clear fallback is safe
+        }
+        clear_state.external_write_handled = true;
+        clear_state.external_images_written = eyes_rendered;
+        clear_state.external_write_complete = true;
+        ++out.frames_filament_rendered;
+#endif
+    };
+
+    XrFrameEndLayerProvider frame_end_provider =
+        [&](const XrFrameLiveHandles& live,
+            const std::vector<uint32_t>& /*acquired_indices*/,
+            uint32_t images_released) {
+        const bool fallback_cleared =
+            clear_state.images_cleared == 2 &&
+            clear_state.fence_signalled;
+        if (fallback_cleared)
+            ++out.frames_fallback_cleared;
+        const FilamentFrameSubmitDecision decision =
+            build_filament_frame_submit_decision(
+                layer_built, space != nullptr,
+                live.should_render, eyes_rendered,
+                presents_recorded, finished_waited,
+                clear_state.images_cleared,
+                clear_state.fence_signalled, images_released);
+        out.last_content = decision.content;
+        out.decision_blockers = decision.blockers;
+        if (decision.submit()) ++out.frames_decision_ready;
+        XrFrameEndSubmission submission;
+        if (decision.submit())
+            submission.layers.push_back(&layer);
+        void* space_to_destroy = space;
+        space = nullptr;
+        submission.cleanup = [&out, space_to_destroy]() {
+            if (space_to_destroy == nullptr) return;
+#if defined(LINKPOINT_OCULUS_HAVE_OPENXR)
+            const XrResult rc = xrDestroySpace(
+                static_cast<XrSpace>(space_to_destroy));
+            if (XR_FAILED(rc) && out.reason.empty())
+                out.reason =
+                    "xrDestroySpace failed after xrEndFrame "
+                    "(result " +
+                    std::to_string(
+                        static_cast<int32_t>(rc)) +
+                    ")";
+#else
+            out.reason =
+                "reference space kept alive without the "
+                "OpenXR SDK to destroy it";
+#endif
+        };
+        return submission;
+    };
+
+    out.clear_probe = probe_xr_swapchain_clear(
+        probe, loader, path, located_observer,
+        frame_end_provider, /*keep_reference_space_alive=*/true,
+        &clear_state, max_frames, acquired_observer, hooks);
+    const XrFrameProbe& frame =
+        out.clear_probe.locate_probe.frame_probe;
+    out.layers_submitted = frame.layers_submitted;
+    out.layer_submitted = frame.layers_submitted > 0 &&
+                          out.frames_decision_ready > 0;
+    if (!out.attempted && out.blockers.empty()) {
+        out.blockers = out.clear_probe.blockers;
+        if (out.reason.empty())
+            out.reason = out.clear_probe.reason;
+    }
+    return out;
+}
+
+}  // namespace lpoculus

@@ -40,9 +40,11 @@
 //     Camera::setProjection(PERSPECTIVE, left, right,
 //     bottom, top, near, far) with left = tan(angleLeft)
 //     * near etc. (XrFovf angles are signed, left/down
-//     negative). Camera model matrix stays identity in
-//     this leg — head-pose wiring is the next step and is
-//     named as such, never faked with a guessed pose.
+//     negative). Camera model matrix was identity in
+//     this leg; M19.25 applies the located head pose
+//     per frame (filament_frame_plan.h), so
+//     camera_pose_identity is now false — creation sets
+//     the frustum, each frame sets pose + frustum.
 //   * Frame sequencing per eye is Renderer::beginFrame(
 //     eyeSwapchain) -> render(view) -> endFrame(), left
 //     then right. beginFrame may return false (frame
@@ -124,7 +126,7 @@ struct FilamentScenePlan {
     bool blend_opaque = true;
     bool renderer_clear = true;
     bool renderer_discard = true;
-    bool camera_pose_identity = true;
+    bool camera_pose_identity = false;  // M19.25 head pose
     std::vector<FilamentSceneCreateStep> creation_order;
     std::vector<FilamentSceneTeardownStep> teardown_order;
     std::vector<std::string> blockers;

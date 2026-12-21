@@ -342,6 +342,23 @@ using XrFrameEndLayerProvider =
 std::vector<std::string> validate_frame_end_layers(
     const std::vector<const void*>& layers);
 
+// Session-scope hooks around the whole frame leg (M19.25
+// Filament Engine): `setup` runs with both swapchains
+// alive and the frame inputs validated, before the READY
+// wait — the first moment the VkInstance/VkPhysicalDevice/
+// VkDevice and both eyes' images are all live at once;
+// `teardown` runs on every path after setup (READY never
+// arriving, frame failure, orderly exit alike), still
+// inside the swapchain observer, so anything setup created
+// on the shared VkDevice is destroyed before the
+// swapchains, session, and device are. Neither runs when
+// the frame inputs block. Empty = earlier behaviour
+// unchanged.
+struct XrFrameSessionHooks {
+    XrSwapchainObserver setup;
+    std::function<void()> teardown;
+};
+
 // Runs the whole leg: the M19.12 swapchain probe with an
 // observer that, while both swapchains are alive, runs the
 // bounded frame cycle `max_frames` times (M19.19; default 1
@@ -368,7 +385,9 @@ XrFrameProbe probe_xr_frame_cycle(
         XrAcquiredImagesObserver{},
     const XrFrameEndLayerProvider& frame_end_provider =
         XrFrameEndLayerProvider{},
-    uint32_t max_frames = 1);
+    uint32_t max_frames = 1,
+    const XrFrameSessionHooks& session_hooks =
+        XrFrameSessionHooks{});
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR frame cycle completed (probe): session begun, frame

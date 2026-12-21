@@ -272,6 +272,19 @@ struct XrSwapchainClearLiveState {
     bool write_attempted = false;
     bool fence_signalled = false;
     uint32_t images_cleared = 0;
+    // M19.25 external write (the Filament frame leg): the
+    // extra acquired-images observer runs before the
+    // clear; setting external_write_handled suppresses
+    // the clear for this frame (the images already hold
+    // rendered content, or a failed render whose GPU
+    // work could not be proven finished — clearing then
+    // would race it). external_images_written /
+    // external_write_complete are that observer's honest
+    // counts for the submit decision. Reset per frame
+    // with the rest of this state.
+    bool external_write_handled = false;
+    uint32_t external_images_written = 0;
+    bool external_write_complete = false;
 };
 
 // Runs the whole leg: the M19.14 locate-views probe with an
@@ -298,7 +311,11 @@ XrSwapchainClearProbe probe_xr_swapchain_clear(
         XrFrameEndLayerProvider{},
     bool keep_reference_space_alive = false,
     XrSwapchainClearLiveState* live_state = nullptr,
-    uint32_t max_frames = 1);
+    uint32_t max_frames = 1,
+    const XrAcquiredImagesObserver& extra_acquired_observer =
+        XrAcquiredImagesObserver{},
+    const XrFrameSessionHooks& session_hooks =
+        XrFrameSessionHooks{});
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR swapchain clear completed (probe): 2 images cleared

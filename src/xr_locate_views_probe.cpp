@@ -195,7 +195,8 @@ XrLocateViewsProbe probe_xr_locate_views(
     const XrLocatedViewsObserver& located_observer,
     const XrAcquiredImagesObserver& acquired_observer,
     const XrFrameEndLayerProvider& frame_end_provider,
-    bool keep_reference_space_alive, uint32_t max_frames) {
+    bool keep_reference_space_alive, uint32_t max_frames,
+    const XrFrameSessionHooks& session_hooks) {
     XrLocateViewsProbe out;
     XrFrameObserver observer =
         [&](const XrFrameLiveHandles& live) {
@@ -333,7 +334,7 @@ XrLocateViewsProbe probe_xr_locate_views(
     };
     out.frame_probe = probe_xr_frame_cycle(
         probe, loader, path, observer, acquired_observer,
-        frame_end_provider, max_frames);
+        frame_end_provider, max_frames, session_hooks);
     if (!out.attempted && out.blockers.empty() &&
         out.reason.empty()) {
         // The frame leg stopped before the observer ran; its
@@ -352,7 +353,8 @@ XrLocateViewsProbe probe_xr_locate_views(
     const XrLocatedViewsObserver& located_observer,
     const XrAcquiredImagesObserver& acquired_observer,
     const XrFrameEndLayerProvider& frame_end_provider,
-    bool keep_reference_space_alive, uint32_t max_frames) {
+    bool keep_reference_space_alive, uint32_t max_frames,
+    const XrFrameSessionHooks&) {
     (void)located_observer;  // no SDK: never any live views
     (void)acquired_observer;  // no SDK: never any live images
     (void)frame_end_provider;  // no SDK: never a begun frame

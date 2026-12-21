@@ -79,6 +79,13 @@ public:
                                             image_index);
     }
 
+    // Shell side (M19.25): withdraw a recorded index
+    // Filament never acquired (beginFrame refused).
+    FilamentSwapchainDecision withdraw_shell_acquired(
+        size_t eye_index) {
+        return registry_.withdraw_shell_acquired(eye_index);
+    }
+
     // Shell side, after Filament present: the semaphore
     // Filament signalled when drawing finished, to wait
     // before xrReleaseSwapchainImage/xrEndFrame. Null
@@ -89,6 +96,9 @@ public:
         size_t eye_index);
 
     FilamentSwapchainRegistry& registry() {
+        return registry_;
+    }
+    const FilamentSwapchainRegistry& registry() const {
         return registry_;
     }
 

@@ -790,6 +790,21 @@ and there is no cube/material yet. 16 new harness
 checks; stub 9842/0, SDK 9840/0. Scene creation and
 rendering remain unexercised without a runtime.
 
+M19.25 wires the Engine + scene into the submitted
+frame leg with head pose: session hooks create/destroy
+the Engine around the frame loop, the pure
+`filament_frame_plan` coordinator sequences hand-off,
+per-eye render with the located pose, flush, semaphore
+wait, and present verification, and the clear leg's new
+external-write window lets a proven Filament write
+suppress the clear while any shortfall falls back to it
+in the same frame. The harness link check now also
+references the per-frame forwarding (set/withdraw
+shell-acquired, flush, abort) so the filament-windows
+job links the frame leg's wrapper calls. 19 new harness
+checks; stub 9861/0, SDK 9859/0. Creation/rendering
+remain unexercised without a runtime.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -75,9 +75,47 @@ public:
     // this call by ownership, per the plan.
     FilamentEngineDecision destroy();
 
+    // Per-frame shell hand-off (M19.25), forwarded to
+    // the platform/registry: record the shell-acquired
+    // index before render_eye, withdraw it if beginFrame
+    // refused, and read back present bookkeeping after
+    // the flush. All decisions stay the registry's.
+    FilamentSwapchainDecision set_shell_acquired(
+        size_t eye_index, uint32_t image_index) {
+        return platform_.set_shell_acquired(eye_index,
+                                            image_index);
+    }
+    FilamentSwapchainDecision withdraw_shell_acquired(
+        size_t eye_index) {
+        return platform_.withdraw_shell_acquired(eye_index);
+    }
+    uint64_t presents(size_t eye_index) const {
+        return platform_.registry().presents(eye_index);
+    }
+    uint32_t last_presented_index(size_t eye_index) const {
+        return platform_.registry().last_presented_index(
+            eye_index);
+    }
+    bool image_pending() const {
+        return platform_.registry().any_image_pending();
+    }
+    void* consume_finished_drawing_semaphore(
+        size_t eye_index) {
+        return platform_.consume_finished_drawing_semaphore(
+            eye_index);
+    }
+    // Engine::flushAndWait(timeout): blocks until the
+    // backend thread executed everything queued and the
+    // hardware finished; false on timeout or backend
+    // error. No Engine = false, named by the caller.
+    bool flush_and_wait(uint64_t timeout_ns);
+
     filament::Engine* engine() const { return engine_; }
     filament::SwapChain* swapchain(size_t eye_index) const;
     XrFilamentPlatform& platform() { return platform_; }
+    const XrFilamentPlatform& platform() const {
+        return platform_;
+    }
     FilamentEngineState state() const {
         return lifecycle_.state();
     }

@@ -11,6 +11,7 @@
 
 #include <filament/Engine.h>
 #include <filament/Viewport.h>
+#include <math/mat4.h>
 #include <math/vec4.h>
 #include <utils/EntityManager.h>
 
@@ -127,18 +128,45 @@ FilamentSceneDecision XrFilamentScene::create(
 }
 
 FilamentSceneDecision XrFilamentScene::render_eye(
-    XrFilamentEngine& engine, size_t eye_index) {
+    XrFilamentEngine& engine,
+    const FilamentEyeFramePlan& eye_plan) {
+    const size_t eye_index = eye_plan.eye_index;
     if (eye_index >= 2 || views_[eye_index] == nullptr ||
+        cameras_[eye_index] == nullptr ||
         engine.swapchain(eye_index) == nullptr) {
         return failed(lifecycle_,
                       "no live Filament View/swapchain "
                       "for that eye");
     }
+    if (!eye_plan.camera.ready()) {
+        return failed(lifecycle_,
+                      "located camera pose plan is not "
+                      "ready for that eye");
+    }
     const FilamentSceneDecision begun =
         lifecycle_.begin_eye(eye_index);
     if (!begun.ok()) return begun;
 
-    const ClearColor& clear = plan_.eyes[eye_index].clear;
+    // M19.25 head pose: the located view pose verbatim
+    // (axes agree, filament_frame_plan.h) plus this
+    // frame's FOV frustum, before beginFrame queues the
+    // render.
+    const double* m = eye_plan.camera.model_matrix;
+    cameras_[eye_index]->setModelMatrix(
+        filament::math::mat4(
+            filament::math::double4(m[0], m[1], m[2], m[3]),
+            filament::math::double4(m[4], m[5], m[6], m[7]),
+            filament::math::double4(m[8], m[9], m[10],
+                                    m[11]),
+            filament::math::double4(m[12], m[13], m[14],
+                                    m[15])));
+    cameras_[eye_index]->setProjection(
+        filament::Camera::Projection::PERSPECTIVE,
+        eye_plan.frustum_left, eye_plan.frustum_right,
+        eye_plan.frustum_bottom, eye_plan.frustum_top,
+        eye_plan.near_plane, eye_plan.far_plane);
+
+    const ClearColor& clear = eye_plan.clear;
     skybox_->setColor(to_float4(clear));
     filament::Renderer::ClearOptions options;
     options.clearColor = filament::math::double4(

@@ -29,9 +29,12 @@
 // the per-eye begin/render/end sequence. The Engine and
 // its eye swapchains are borrowed from XrFilamentEngine
 // and must outlive this scene (destroy the scene first,
-// per the plan's teardown order). Camera pose is identity
-// in this leg — head-pose wiring is next, named in the
-// plan. Scene creation/rendering has not been exercised:
+// per the plan's teardown order). M19.25: render_eye
+// takes the frame coordinator's per-eye plan and puts
+// the located head pose (Camera::setModelMatrix) and
+// this frame's FOV frustum on the camera before
+// beginFrame. Scene creation/rendering has not been
+// exercised:
 // no Filament-linked build with a runtime has run yet.
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
@@ -49,6 +52,7 @@
 #include <utils/Entity.h>
 
 #include "linkpoint_oculus/filament_engine.h"
+#include "linkpoint_oculus/filament_frame_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
 
 namespace lpoculus {
@@ -71,8 +75,10 @@ public:
     FilamentSceneDecision create(XrFilamentEngine& engine,
                                  const FilamentScenePlan& plan);
 
-    // Render one eye into its Filament swapchain:
-    // skybox/clear recoloured to the eye's spike colour,
+    // Render one eye into its Filament swapchain from
+    // the frame coordinator's plan: camera pose +
+    // frustum from this frame's located view, skybox/
+    // clear recoloured to the eye's spike colour,
     // beginFrame -> render -> endFrame. A beginFrame
     // refusal (frame pacing) skips the eye by name via
     // the lifecycle and reports it in the decision.
@@ -80,7 +86,15 @@ public:
     // shell-acquired index for this eye first (M19.21);
     // present bookkeeping stays the shell's.
     FilamentSceneDecision render_eye(
-        XrFilamentEngine& engine, size_t eye_index);
+        XrFilamentEngine& engine,
+        const FilamentEyeFramePlan& eye_plan);
+
+    // Between eyes only: abandon a half-done frame (the
+    // other eye could not start), so destroy is legal
+    // again. Lifecycle decision, forwarded.
+    FilamentSceneDecision abort_frame() {
+        return lifecycle_.abort_frame();
+    }
 
     // Destroy Views, Cameras, Skybox, Scene, Renderer —
     // before the eye swapchains/Engine. Refuses (changing

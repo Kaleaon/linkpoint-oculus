@@ -31,6 +31,7 @@
 #include "linkpoint_oculus/xr_frame_probe.h"
 #include "linkpoint_oculus/xr_locate_views_probe.h"
 #include "linkpoint_oculus/xr_projection_layer_probe.h"
+#include "linkpoint_oculus/filament_frame_probe.h"
 #include "linkpoint_oculus/filament_seam_probe.h"
 #include "linkpoint_oculus/xr_layer_submit_probe.h"
 #include "linkpoint_oculus/xr_swapchain_clear_probe.h"
@@ -218,6 +219,21 @@ std::string filament_seam_text(
         lpoculus::probe_filament_seam(probe, loader));
 }
 
+// M19.25: Engine + scene wired into the submitted frame
+// leg with head pose, sustained over the same bounded
+// loop; without Filament linked (today) every frame
+// takes the clear fallback and the line names why. Gate
+// blockers still block by name, so today this prints
+// why no Filament frame was attempted.
+std::string filament_frame_text(
+    const lpoculus::ProbeResult& probe,
+    const lpoculus::VulkanLoaderProbe& loader) {
+    return lpoculus::filament_frame_summary(
+        lpoculus::probe_filament_frame(
+            probe, loader, "",
+            lpoculus::kXrLayerSubmitProbeFrames));
+}
+
 // Flushes the report queue and deletes the files of the reports
 // that were accepted (2xx). Runs on a background thread at launch
 // and after login, never on the UI thread or the crash path.
@@ -303,6 +319,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         layer_submit_summary(probe, loader);
     const std::string filament_text =
         filament_seam_text(probe, loader);
+    const std::string filament_frame_line =
+        filament_frame_text(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
@@ -317,6 +335,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     lpoculus::LpLog::i("startup", clear_text);
     lpoculus::LpLog::i("startup", submit_text);
     lpoculus::LpLog::i("startup", filament_text);
+    lpoculus::LpLog::i("startup", filament_frame_line);
     // Flush at launch on a background thread: a crashed run's queue
     // goes out first, without blocking the mirror window.
     lpoculus::DiagnosticsReporter* reporter_ptr = reporter.get();
@@ -361,6 +380,8 @@ int main() {
         layer_submit_summary(probe, loader);
     const std::string filament_text =
         filament_seam_text(probe, loader);
+    const std::string filament_frame_line =
+        filament_frame_text(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
@@ -375,11 +396,12 @@ int main() {
     lpoculus::LpLog::i("startup", clear_text);
     lpoculus::LpLog::i("startup", submit_text);
     lpoculus::LpLog::i("startup", filament_text);
+    lpoculus::LpLog::i("startup", filament_frame_line);
     // Console build: no HTTP client, so this keeps everything
     // queued (and prints the count) instead of pretending to send.
     flush_and_prune(report_dir, reporter.get());
     std::printf(
-        "%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n",
+        "%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n",
                 probe_text.c_str(), base_text.c_str(),
                 loader_text.c_str(), instance_text.c_str(),
                 device_text.c_str(), logical_device_text.c_str(),
@@ -387,7 +409,8 @@ int main() {
                 frame_text.c_str(), locate_text.c_str(),
                 projection_text.c_str(),
                 clear_text.c_str(), submit_text.c_str(),
-                filament_text.c_str());
+                filament_text.c_str(),
+                filament_frame_line.c_str());
     std::printf("diagnostics: %zu queued report(s) in %s\n",
                 reporter->pending_count(), report_dir.c_str());
     return 0;
