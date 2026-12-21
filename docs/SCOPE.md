@@ -620,6 +620,18 @@ for it. Full queue in docs/M19-CI.md.
   "not asked" blocks the gate and "answered: none"
   passes it. Still no Vulkan instance, no session.
   UNVERIFIED-ON-HEADSET stands — see docs/M19-CI.md.
+- [x] M19.6 Vulkan session plan (Dec 20, 2026): the pure
+  `vulkan_session_plan` module turns a gate-passing probe
+  into M2's exact session inputs — requested Vulkan API
+  version (preferred 1.3 clamped into the runtime range,
+  out-of-shell-window ranges block by name), merged
+  required+shell extension lists (deduped, invalid names
+  named), graphics queue family (dedicated graphics
+  preferred over universal), per-eye swapchain extents
+  (recommended clamped to reported max) — or names every
+  blocker, gate legs individually. No Vulkan instance, no
+  session yet. UNVERIFIED-ON-HEADSET stands — see
+  docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

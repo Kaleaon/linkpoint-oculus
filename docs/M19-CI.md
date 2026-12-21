@@ -162,6 +162,31 @@ executable — compiled under MSVC on that first run.
   the counts (names too when short). Still no Vulkan
   instance and no session — the first Rift run now prints
   the full set of facts M2 session creation will consume.
+- [x] **M19.6 Vulkan session plan** (Dec 20, 2026): the
+  pure module (`vulkan_session_plan.h/.cpp`) that turns a
+  gate-passing probe into the exact inputs M2's
+  VkInstance/VkDevice/`xrCreateSession` leg will consume,
+  or names every blocker. It chooses the requested Vulkan
+  API version (shell-preferred 1.3 clamped down to the
+  runtime maximum; a range ending below the shell's 1.0
+  floor or starting above its 1.3 ceiling blocks by name —
+  the shell never requests a version it has not targeted),
+  merges the runtime-required instance/device extension
+  lists with the shell's additions (required first,
+  duplicates collapsed, empty/whitespace names excluded and
+  named), picks the graphics queue family from plain
+  `VkQueueFamilyProperties`-shaped structs (graphics bit +
+  a queue required; a dedicated graphics family without
+  compute beats an earlier universal family), and plans
+  each eye's swapchain extent (recommended size clamped
+  per-dimension to a reported maximum; zero recommended
+  blocks). Gate failures name each missing leg individually
+  instead of a bare "gate closed", and past the gate all
+  input blockers surface in one pass. No Vulkan/OpenXR
+  headers, no instance, no device, no session — the plan is
+  harness-pinned (35 new checks) so the Windows/headset leg
+  only feeds real values in. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand.
 
 ## What CI does not prove
 

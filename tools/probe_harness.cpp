@@ -232,6 +232,7 @@
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
+#include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_recenter.h"
 #include "linkpoint_oculus/xr_frame_timing.h"
@@ -1237,6 +1238,272 @@ int main(int argc, char** argv) {
                   "1 instance / device not reported") !=
                   std::string::npos,
               "vkext: one-sided report says which side is missing");
+    }
+    // --- M19.6 Vulkan session plan (pure) ---------------------------
+    {
+        // A probe that passes the M19.5 gate, as the fixture
+        // every plan case starts from.
+        ProbeResult ready;
+        ready.kind = ProbeKind::kPresent;
+        ready.view_configuration_types = {kViewConfigPrimaryStereo};
+        ready.selected_view_configuration = kViewConfigPrimaryStereo;
+        ProbeViewInfo eye;
+        eye.recommended_width = 2064;
+        eye.recommended_height = 2208;
+        eye.max_width = 4096;
+        eye.max_height = 4096;
+        ready.views = {eye, eye};
+        ready.blend_modes = {kBlendModeOpaque};
+        ready.selected_blend_mode = kBlendModeOpaque;
+        ready.vulkan_enable_supported = true;
+        ready.vulkan_requirements_reported = true;
+        ready.vulkan_min_api_version = pack_xr_version(1, 0, 0);
+        ready.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        ready.vulkan_instance_extensions_reported = true;
+        ready.vulkan_instance_extensions = {
+            "VK_KHR_get_physical_device_properties2",
+            "VK_KHR_external_memory_capabilities"};
+        ready.vulkan_device_extensions_reported = true;
+        ready.vulkan_device_extensions = {"VK_KHR_external_memory"};
+        const std::vector<QueueFamilyInfo> families = {
+            {kQueueTransferBit, 1},
+            {kQueueGraphicsBit | kQueueComputeBit | kQueueTransferBit,
+             16},
+            {kQueueGraphicsBit | kQueueTransferBit, 1}};
+
+        // Happy path: every input planned, shell additions merged
+        // after the runtime's, duplicates collapsed, dedicated
+        // graphics family preferred over the earlier universal.
+        const VulkanSessionPlan plan = build_vulkan_session_plan(
+            ready, {"VK_EXT_debug_utils",
+                    "VK_KHR_external_memory_capabilities"},
+            {"VK_KHR_swapchain", "VK_KHR_external_memory"}, families);
+        check(plan.ready() && plan.blockers.empty(),
+              "vkplan: gate-passing probe plans ready");
+        check(plan.api_major == 1 && plan.api_minor == 3,
+              "vkplan: preferred API 1.3 chosen in a 1.0-1.3 range");
+        check(plan.instance_extensions ==
+                  std::vector<std::string>{
+                      "VK_KHR_get_physical_device_properties2",
+                      "VK_KHR_external_memory_capabilities",
+                      "VK_EXT_debug_utils"},
+              "vkplan: instance extensions merged, dup collapsed");
+        check(plan.device_extensions ==
+                  std::vector<std::string>{"VK_KHR_external_memory",
+                                           "VK_KHR_swapchain"},
+              "vkplan: device extensions merged, dup collapsed");
+        check(plan.graphics_queue_family == 2,
+              "vkplan: dedicated graphics family beats universal");
+        check(plan.eye_extents.size() == 2 &&
+                  plan.eye_extents[0].width == 2064 &&
+                  plan.eye_extents[0].height == 2208 &&
+                  plan.eye_extents[1].width == 2064 &&
+                  plan.eye_extents[1].height == 2208,
+              "vkplan: per-eye extents are the recommended size");
+        check(vulkan_session_plan_summary(plan) ==
+                  "Vulkan session plan ready: API 1.3, 3 instance / "
+                  "2 device extensions, graphics queue family 2, "
+                  "2064x2208 per eye",
+              "vkplan: ready summary line is exact");
+
+        // API version choice: clamp down to the runtime maximum,
+        // never above the shell ceiling, block outside the shell
+        // window instead of requesting an untargeted version.
+        uint32_t major = 0, minor = 0;
+        std::string blocker;
+        ProbeResult range = ready;
+        range.vulkan_max_api_version = pack_xr_version(1, 2, 0);
+        check(choose_vulkan_api_version(range, &major, &minor,
+                                        &blocker) &&
+                  major == 1 && minor == 2,
+              "vkplan: API clamps down to a 1.2 runtime maximum");
+        range.vulkan_min_api_version = pack_xr_version(1, 2, 0);
+        range.vulkan_max_api_version = pack_xr_version(1, 4, 0);
+        check(choose_vulkan_api_version(range, &major, &minor,
+                                        &blocker) &&
+                  major == 1 && minor == 3,
+              "vkplan: API stays at shell 1.3 under a 1.4 maximum");
+        range.vulkan_min_api_version = pack_xr_version(1, 3, 0);
+        range.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        check(choose_vulkan_api_version(range, &major, &minor,
+                                        &blocker) &&
+                  major == 1 && minor == 3,
+              "vkplan: exact 1.3-1.3 range chooses 1.3");
+        range.vulkan_min_api_version = pack_xr_version(1, 4, 0);
+        range.vulkan_max_api_version = pack_xr_version(1, 4, 0);
+        check(!choose_vulkan_api_version(range, &major, &minor,
+                                         &blocker) &&
+                  blocker.find("above the shell's targeted 1.3") !=
+                      std::string::npos,
+              "vkplan: minimum above shell ceiling blocks by name");
+        range.vulkan_min_api_version = pack_xr_version(0, 9, 0);
+        range.vulkan_max_api_version = pack_xr_version(0, 9, 0);
+        check(!choose_vulkan_api_version(range, &major, &minor,
+                                         &blocker) &&
+                  blocker.find("below the shell's 1.0 floor") !=
+                      std::string::npos,
+              "vkplan: maximum below shell floor blocks by name");
+        range.vulkan_min_api_version = pack_xr_version(1, 3, 0);
+        range.vulkan_max_api_version = pack_xr_version(1, 0, 0);
+        check(!choose_vulkan_api_version(range, &major, &minor,
+                                         &blocker) &&
+                  blocker.find("inverted") != std::string::npos,
+              "vkplan: inverted range blocks as malformed");
+        range.vulkan_requirements_reported = false;
+        check(!choose_vulkan_api_version(range, &major, &minor,
+                                         &blocker) &&
+                  blocker.find("not reported") != std::string::npos,
+              "vkplan: unreported requirements choose no version");
+
+        // Extension merge: order, dedup, invalid names excluded
+        // and named per list and origin.
+        std::vector<std::string> merge_blockers;
+        check(merge_vulkan_extensions(
+                  {"VK_A", "VK_B"}, {"VK_B", "VK_C", "VK_A"},
+                  "instance", &merge_blockers) ==
+                  std::vector<std::string>{"VK_A", "VK_B", "VK_C"},
+              "vkplan: merge keeps required-then-shell order");
+        check(merge_blockers.empty(),
+              "vkplan: clean merge names no blockers");
+        check(merge_vulkan_extensions({"VK_A", ""},
+                                      {"VK B", "VK_C"}, "device",
+                                      &merge_blockers) ==
+                  std::vector<std::string>{"VK_A", "VK_C"},
+              "vkplan: invalid names excluded from the merge");
+        check(merge_blockers.size() == 2 &&
+                  merge_blockers[0].find(
+                      "runtime-required device") !=
+                      std::string::npos &&
+                  merge_blockers[0].find("(empty)") !=
+                      std::string::npos &&
+                  merge_blockers[1].find("shell device") !=
+                      std::string::npos &&
+                  merge_blockers[1].find("\"VK B\"") !=
+                      std::string::npos,
+              "vkplan: invalid names named by origin and list");
+
+        // Queue selection: graphics bit + a queue required,
+        // dedicated preferred, earliest wins ties, none named.
+        check(choose_graphics_queue_family({}) == kNoQueueFamily,
+              "vkplan: no families selects none");
+        check(choose_graphics_queue_family(
+                  {{kQueueComputeBit, 4}, {kQueueTransferBit, 1}}) ==
+                  kNoQueueFamily,
+              "vkplan: compute/transfer-only selects none");
+        check(choose_graphics_queue_family(
+                  {{kQueueGraphicsBit, 0}}) == kNoQueueFamily,
+              "vkplan: graphics family with zero queues selects none");
+        check(choose_graphics_queue_family(
+                  {{kQueueGraphicsBit | kQueueComputeBit, 16},
+                   {kQueueGraphicsBit | kQueueComputeBit, 8}}) == 0,
+              "vkplan: universal-only keeps the earliest");
+        check(choose_graphics_queue_family(
+                  {{kQueueGraphicsBit, 1},
+                   {kQueueGraphicsBit, 1}}) == 0,
+              "vkplan: dedicated tie keeps the earliest");
+
+        // Extents: recommended, clamped per dimension to a
+        // reported maximum, zero recommended blocks, zero
+        // maximum does not clamp.
+        SwapchainExtent extent;
+        ProbeViewInfo view = eye;
+        view.max_width = 1024;
+        check(plan_swapchain_extent(view, &extent, &blocker) &&
+                  extent.width == 1024 && extent.height == 2208,
+              "vkplan: extent clamps only the over-max dimension");
+        view.max_width = 0;
+        view.max_height = 0;
+        check(plan_swapchain_extent(view, &extent, &blocker) &&
+                  extent.width == 2064 && extent.height == 2208,
+              "vkplan: unreported maximum does not clamp");
+        view.recommended_width = 0;
+        check(!plan_swapchain_extent(view, &extent, &blocker) &&
+                  blocker.find("not reported (0x2208)") !=
+                      std::string::npos,
+              "vkplan: zero recommended width blocks by name");
+
+        // Gate blockers name each missing leg; an absent probe
+        // names only itself, never its stale fields.
+        ProbeResult absent = ready;
+        absent.kind = ProbeKind::kAbsent;
+        absent.reason = "No XR runtime found on this device";
+        const VulkanSessionPlan absent_plan =
+            build_vulkan_session_plan(absent, {}, {}, families);
+        check(!absent_plan.ready() &&
+                  absent_plan.blockers.size() == 1 &&
+                  absent_plan.blockers[0].find(
+                      "no OpenXR runtime present") !=
+                      std::string::npos &&
+                  absent_plan.api_major == 0 &&
+                  absent_plan.eye_extents.empty(),
+              "vkplan: absent probe blocks once, plans nothing");
+        ProbeResult mono = ready;
+        mono.selected_view_configuration = kNoViewConfig;
+        mono.views.clear();
+        mono.selected_blend_mode = kNoBlendMode;
+        mono.vulkan_enable_supported = false;
+        mono.vulkan_requirements_reported = false;
+        mono.vulkan_instance_extensions_reported = false;
+        mono.vulkan_device_extensions_reported = false;
+        const VulkanSessionPlan mono_plan =
+            build_vulkan_session_plan(mono, {}, {}, families);
+        check(mono_plan.blockers.size() == 6,
+              "vkplan: every missing gate leg is named");
+        check(vulkan_session_plan_summary(mono_plan).find(
+                  "blocked: primary-stereo") != std::string::npos &&
+                  vulkan_session_plan_summary(mono_plan).find(
+                      "(+5 more)") != std::string::npos,
+              "vkplan: blocked summary leads with first blocker");
+        ProbeResult one_view = ready;
+        one_view.views.pop_back();
+        check(build_vulkan_session_plan(one_view, {}, {}, families)
+                      .blockers.size() == 1 &&
+                  build_vulkan_session_plan(one_view, {}, {}, families)
+                          .blockers[0]
+                          .find("fewer than two views") !=
+                      std::string::npos,
+              "vkplan: one view blocks as short stereo, not mono");
+
+        // Past the gate, input blockers surface together and
+        // plannable fields still fill.
+        const VulkanSessionPlan no_device =
+            build_vulkan_session_plan(ready, {"VK BAD"}, {}, {});
+        check(!no_device.ready() && no_device.blockers.size() == 2 &&
+                  no_device.api_major == 1 &&
+                  no_device.graphics_queue_family == kNoQueueFamily &&
+                  no_device.eye_extents.size() == 2,
+              "vkplan: bad name + unenumerated device block together");
+        check(no_device.blockers[1].find(
+                  "no physical device enumerated yet") !=
+                  std::string::npos,
+              "vkplan: unenumerated device named distinctly");
+        const VulkanSessionPlan no_graphics =
+            build_vulkan_session_plan(
+                ready, {}, {}, {{kQueueComputeBit, 4}});
+        check(no_graphics.blockers.size() == 1 &&
+                  no_graphics.blockers[0].find(
+                      "no graphics queue family among 1") !=
+                      std::string::npos,
+              "vkplan: enumerated-but-none named with the count");
+        ProbeResult bad_eye = ready;
+        bad_eye.views[1].recommended_height = 0;
+        const VulkanSessionPlan bad_eye_plan =
+            build_vulkan_session_plan(bad_eye, {}, {}, families);
+        check(bad_eye_plan.blockers.size() == 1 &&
+                  bad_eye_plan.blockers[0].find("view 1:") == 0 &&
+                  bad_eye_plan.eye_extents[0].width == 2064 &&
+                  bad_eye_plan.eye_extents[1].width == 0,
+              "vkplan: bad eye blocks by index, good eye still plans");
+        ProbeResult future = ready;
+        future.vulkan_min_api_version = pack_xr_version(1, 4, 0);
+        future.vulkan_max_api_version = pack_xr_version(1, 4, 0);
+        const VulkanSessionPlan future_plan =
+            build_vulkan_session_plan(future, {}, {}, families);
+        check(!future_plan.ready() &&
+                  future_plan.blockers.size() == 1 &&
+                  future_plan.api_major == 0 &&
+                  future_plan.graphics_queue_family == 2,
+              "vkplan: future-only runtime blocks on version alone");
     }
     // --- Base bridge honesty + login request shape -------------------
     {
