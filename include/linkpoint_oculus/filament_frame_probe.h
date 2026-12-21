@@ -83,6 +83,18 @@
 // The cube stays at its spike placement: the camera
 // moves around it. Local view only — no grid traffic,
 // no agent update (that waits on the core surface).
+// M19.35: the located observer also builds each
+// hand's aim-ray plan from the converted frame
+// (filament_ray_plan.h — SL aim converted to XR,
+// carried by the same locomotion offset as the
+// camera, so the ray stays attached to the hand);
+// the acquired observer feeds it to the scene before
+// the eyes render. A frame that does not convert
+// hides both rays rather than leaving a stale one.
+// Shown/hidden counts cover only frames Filament
+// actually rendered (presents verified), so the
+// summary never claims a ray was seen on a
+// clear-fallback frame.
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -161,6 +173,16 @@ struct FilamentFrameProbe {
     std::string locomotion_last_teleport_blocker;
     double locomotion_offset[3] = {0.0, 0.0, 0.0};
     double locomotion_yaw_degrees = 0.0;
+    // M19.35: aim rays on frames Filament rendered
+    // (presents verified): per-hand shown vs hidden,
+    // with the last hidden hand's blocker named. Zero
+    // everywhere = no rendered frame ever carried a
+    // ray decision; the summary says not shown.
+    uint32_t aim_ray_left_shown_frames = 0;
+    uint32_t aim_ray_right_shown_frames = 0;
+    uint32_t aim_ray_left_hidden_frames = 0;
+    uint32_t aim_ray_right_hidden_frames = 0;
+    std::string aim_ray_last_blocker;
     std::vector<std::string> decision_blockers;
     XrSwapchainClearProbe clear_probe;
     std::vector<std::string> blockers;
@@ -186,11 +208,13 @@ FilamentFrameProbe probe_filament_frame(
 // frame(s)", "Filament
 // frame fallback (probe): clear content submitted over
 // 30 frames, Touch not attempted: <why>, locomotion
-// not applied; <why Filament did not write>", or
-// "Filament frame not attempted: <first blocker>,
-// Touch not attempted, locomotion not applied". Every
-// shape names the joined Touch outcome (M19.30) and
-// the locomotion application (M19.31).
+// not applied, aim rays not shown; <why Filament did
+// not write>", or "Filament frame not attempted:
+// <first blocker>, Touch not attempted, locomotion
+// not applied, aim rays not shown". Every shape names
+// the joined Touch outcome (M19.30), the locomotion
+// application (M19.31), and the aim-ray outcome
+// (M19.35).
 std::string filament_frame_summary(
     const FilamentFrameProbe& probe);
 

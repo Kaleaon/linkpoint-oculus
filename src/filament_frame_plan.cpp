@@ -459,6 +459,26 @@ bool FilamentLocomotionState::compose_camera(
     return true;
 }
 
+bool FilamentLocomotionState::carry_reference_point(
+    const double in[3], double out[3]) const {
+    if (!in || !out) return false;
+    double rotated[3];
+    rotate_by_yaw(yaw_degrees_, in, rotated);
+    for (int axis = 0; axis < 3; ++axis)
+        out[axis] = rotated[axis] + position_[axis];
+    return true;
+}
+
+bool FilamentLocomotionState::carry_reference_direction(
+    const double in[3], double out[3]) const {
+    if (!in || !out) return false;
+    double rotated[3];
+    rotate_by_yaw(yaw_degrees_, in, rotated);
+    for (int axis = 0; axis < 3; ++axis)
+        out[axis] = rotated[axis];
+    return true;
+}
+
 void FilamentLocomotionState::reset() {
     position_[0] = position_[1] = position_[2] = 0.0;
     yaw_degrees_ = 0.0;

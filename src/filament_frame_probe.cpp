@@ -18,7 +18,12 @@
 // state; the acquired observer's plan composes it.
 // M19.32: a fired teleport's aim is built there from
 // the firing hand + this frame's located views.
+// M19.35: each converted frame's aim-ray plan is built
+// there too and fed to the scene in the acquired
+// observer before the eyes render.
 #include "linkpoint_oculus/filament_frame_probe.h"
+
+#include "linkpoint_oculus/filament_ray_plan.h"
 
 #include <cstdio>
 #include <memory>
@@ -178,6 +183,41 @@ static std::string locomotion_segment(
     return out;
 }
 
+// M19.35: the aim-ray segment, appended after the
+// locomotion segment in every summary shape. Counts
+// cover rendered frames only; when no rendered frame
+// carried a ray decision it says not shown plainly,
+// naming the last hidden blocker when a converted
+// frame recorded one.
+static std::string aim_ray_segment(
+    const FilamentFrameProbe& probe) {
+    const uint32_t shown = probe.aim_ray_left_shown_frames +
+                           probe.aim_ray_right_shown_frames;
+    const uint32_t hidden =
+        probe.aim_ray_left_hidden_frames +
+        probe.aim_ray_right_hidden_frames;
+    if (shown == 0 && hidden == 0) {
+        std::string out = ", aim rays not shown";
+        if (!probe.aim_ray_last_blocker.empty())
+            out += " (last: " + probe.aim_ray_last_blocker +
+                   ")";
+        return out;
+    }
+    std::string out =
+        ", aim rays shown left " +
+        std::to_string(probe.aim_ray_left_shown_frames) +
+        " frame(s), right " +
+        std::to_string(probe.aim_ray_right_shown_frames) +
+        " frame(s), hidden left " +
+        std::to_string(probe.aim_ray_left_hidden_frames) +
+        " frame(s), right " +
+        std::to_string(probe.aim_ray_right_hidden_frames) +
+        " frame(s)";
+    if (hidden > 0 && !probe.aim_ray_last_blocker.empty())
+        out += " (last: " + probe.aim_ray_last_blocker + ")";
+    return out;
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -185,7 +225,7 @@ static std::string locomotion_segment(
 // `name_reason` is false only on the not-attempted
 // shape, whose blocker is already the line's subject.
 // M19.31: the locomotion segment rides along in every
-// shape.
+// shape; M19.35: the aim-ray segment after it.
 static std::string touch_segment(
     const FilamentFrameProbe& probe,
     bool name_reason = true) {
@@ -202,6 +242,7 @@ static std::string touch_segment(
         out += touch.torn_down ? ", Touch torn down"
                                : ", Touch not torn down";
         out += locomotion_segment(probe);
+        out += aim_ray_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -214,6 +255,7 @@ static std::string touch_segment(
             out += " (result " +
                    std::to_string(touch.xr_result) + ")";
         out += locomotion_segment(probe);
+        out += aim_ray_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -226,6 +268,7 @@ static std::string touch_segment(
             out += ": no Touch setup ran";
     }
     out += locomotion_segment(probe);
+    out += aim_ray_segment(probe);
     return out;
 }
 
@@ -303,6 +346,21 @@ FilamentFrameProbe probe_filament_frame(
     // M19.31: camera locomotion offset accumulated from
     // converted frames' intent (filament_frame_plan.h).
     FilamentLocomotionState locomotion;
+    // M19.35: this frame's aim-ray plan, built in the
+    // located observer from the converted frame and fed
+    // to the scene in the acquired observer. Starts (and
+    // resets on a non-converted frame) hidden: no aim
+    // truth, no ray.
+    auto hidden_rays = [](const char* why) {
+        FilamentRayFramePlan plan;
+        plan.hands[kLeftHand].blocker =
+            std::string("left ") + why;
+        plan.hands[kRightHand].blocker =
+            std::string("right ") + why;
+        return plan;
+    };
+    FilamentRayFramePlan ray_frame =
+        hidden_rays("aim not read yet");
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
     out.filament_linked = true;
     auto engine = std::make_unique<XrFilamentEngine>();
@@ -476,6 +534,27 @@ FilamentFrameProbe probe_filament_frame(
                     locomotion.position()[axis];
             out.locomotion_yaw_degrees =
                 locomotion.yaw_degrees();
+            // M19.35: aim rays from this converted
+            // frame, carried by the offset the camera
+            // composes this same frame (post-intent,
+            // post-teleport), so ray and view agree.
+            // The last hidden blocker is recorded even
+            // if Filament never renders the frame; the
+            // shown/hidden counts wait for a rendered
+            // frame (acquired observer).
+            ray_frame = build_filament_ray_frame_plan(
+                touch.input(), locomotion);
+            for (int hand = 0; hand < 2; ++hand) {
+                if (!ray_frame.hands[hand].visible)
+                    out.aim_ray_last_blocker =
+                        ray_frame.hands[hand].blocker;
+            }
+        } else {
+            // No conversion this frame: hide both rays
+            // rather than drawing a stale aim.
+            ray_frame = hidden_rays(
+                "aim not read (Touch frame did not "
+                "convert)");
         }
         layer_built = false;
         eyes_rendered = 0;
@@ -571,6 +650,21 @@ FilamentFrameProbe probe_filament_frame(
             return;  // clear fallback writes the frame
         }
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+        // M19.35: feed this frame's aim rays before the
+        // eyes render, so both eyes see the same rays
+        // the located observer planned. A refusal means
+        // scene state the plan did not predict: mark
+        // broken and let the clear write the frame (no
+        // GPU work queued yet, so the fallback is safe).
+        const FilamentSceneDecision rays_updated =
+            scene->update_aim_rays(*engine, ray_frame);
+        if (!rays_updated.ok()) {
+            out.engine_broken = true;
+            note_reason("Filament aim-ray update refused: " +
+                        join_first(rays_updated.blockers) +
+                        "; clear fallback");
+            return;
+        }
         // The coordinator sequence: hand off + render per
         // eye, left then right.
         uint64_t presents_before[2] = {engine->presents(0),
@@ -704,6 +798,17 @@ FilamentFrameProbe probe_filament_frame(
         clear_state.external_images_written = eyes_rendered;
         clear_state.external_write_complete = true;
         ++out.frames_filament_rendered;
+        // M19.35: count the ray decision only now — a
+        // rendered, present-verified frame is the only
+        // one where "shown" is true.
+        if (ray_frame.hands[kLeftHand].visible)
+            ++out.aim_ray_left_shown_frames;
+        else
+            ++out.aim_ray_left_hidden_frames;
+        if (ray_frame.hands[kRightHand].visible)
+            ++out.aim_ray_right_shown_frames;
+        else
+            ++out.aim_ray_right_hidden_frames;
 #endif
     };
 

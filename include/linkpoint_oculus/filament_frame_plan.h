@@ -235,6 +235,20 @@ public:
                         FilamentCameraPosePlan* out,
                         std::string* error = nullptr) const;
 
+    // M19.35: carry a reference-space point/direction
+    // into offset world space — the same composition
+    // compose_camera and the M19.32 teleport carry
+    // apply, exposed for content attached to the
+    // user's rig (the controller aim rays): point' =
+    // R_yaw * point + offset, direction' = R_yaw *
+    // direction. False on null in/out (out untouched);
+    // finiteness is the caller's named refusal, as
+    // with the teleport aim.
+    bool carry_reference_point(const double in[3],
+                               double out[3]) const;
+    bool carry_reference_direction(const double in[3],
+                                   double out[3]) const;
+
     void reset();
 
     const double* position() const { return position_; }

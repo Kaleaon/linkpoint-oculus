@@ -243,6 +243,7 @@
 #include "linkpoint_oculus/filament_engine_plan.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
 #include "linkpoint_oculus/filament_frame_probe.h"
+#include "linkpoint_oculus/filament_ray_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
 #include "linkpoint_oculus/filament_seam_probe.h"
 #include "linkpoint_oculus/filament_swapchain_registry.h"
@@ -4958,7 +4959,8 @@ int main(int argc, char** argv) {
                   "Filament frame fallback (probe): clear "
                   "content submitted over 30 of 30 "
                   "frames, Touch not attempted: no Touch "
-                  "setup ran, locomotion not applied; "
+                  "setup ran, locomotion not applied, "
+                  "aim rays not shown; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
         // M19.30: every summary shape names the joined
@@ -4999,7 +5001,8 @@ int main(int argc, char** argv) {
         check(filament_frame_summary(blocked_probe) ==
                   "Filament frame not attempted: no "
                   "runtime, Touch not attempted, "
-                  "locomotion not applied",
+                  "locomotion not applied, aim rays "
+                  "not shown",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
         // XR-space offset (see filament_frame_plan.h for
@@ -5470,6 +5473,310 @@ int main(int argc, char** argv) {
                           std::string::npos,
                   "teleport: one view refuses aim");
         }
+        // --- M19.35: controller aim rays in scene ----
+        // Stretched-box ray per hand from the Touch aim,
+        // carried by the locomotion offset like the
+        // camera (filament_ray_plan.h).
+        {
+            const FilamentRayPlan ray_plan =
+                build_filament_ray_plan(4096);
+            double signed_volume = 0.0;
+            bool indices_in_range = true;
+            bool colours_white = true;
+            for (size_t t = 0;
+                 t < kFilamentRayIndexCount; t += 3) {
+                const float* a =
+                    ray_plan
+                        .vertices[ray_plan.indices[t]]
+                        .position;
+                const float* b =
+                    ray_plan
+                        .vertices[ray_plan.indices[t + 1]]
+                        .position;
+                const float* c =
+                    ray_plan
+                        .vertices[ray_plan.indices[t + 2]]
+                        .position;
+                signed_volume +=
+                    (a[0] * (b[1] * c[2] - b[2] * c[1]) -
+                     a[1] * (b[0] * c[2] - b[2] * c[0]) +
+                     a[2] * (b[0] * c[1] - b[1] * c[0])) /
+                    6.0;
+            }
+            for (uint32_t index : ray_plan.indices)
+                indices_in_range =
+                    indices_in_range &&
+                    index < kFilamentRayVertexCount;
+            for (const FilamentCubeVertex& vertex :
+                 ray_plan.vertices)
+                colours_white =
+                    colours_white &&
+                    vertex.color[0] == 1.0f &&
+                    vertex.color[3] == 1.0f;
+            check(ray_plan.ready() && indices_in_range &&
+                      colours_white &&
+                      near(signed_volume, 1.0) &&
+                      near3(ray_plan.bounding_center, 0.0,
+                            0.0, -0.5) &&
+                      near3(ray_plan.bounding_half_extent,
+                            0.5, 0.5, 0.5) &&
+                      ray_plan.creation_order.size() == 8 &&
+                      ray_plan.teardown_order.size() == 10 &&
+                      ray_plan.creation_order.front() ==
+                          FilamentRayCreateStep::
+                              kCreateVertexBuffer &&
+                      ray_plan.teardown_order.back() ==
+                          FilamentRayTeardownStep::
+                              kDestroyVertexBuffer &&
+                      near(ray_plan.u_colors[kLeftHand][2],
+                           1.0) &&
+                      near(ray_plan.u_colors[kRightHand][0],
+                           1.0),
+                  "aimray: unit-box plan ready, outward "
+                  "winding, hand colours");
+            check(!build_filament_ray_plan(0).ready() &&
+                      filament_ray_plan_summary(
+                          build_filament_ray_plan(0))
+                              .find("material package is "
+                                    "empty") !=
+                          std::string::npos &&
+                      filament_ray_plan_summary(ray_plan)
+                              .find("plan ready") !=
+                          std::string::npos,
+                  "aimray: empty material package blocks "
+                  "by name");
+            // Known matrix at identity offset: origin
+            // (0.3,1.4,-0.2), direction -z. Columns
+            // right/up/backward scaled thickness/
+            // thickness/length, translation = origin.
+            const FilamentLocomotionState identity;
+            const double origin[3] = {0.3, 1.4, -0.2};
+            const double forward[3] = {0.0, 0.0, -1.0};
+            double matrix[16];
+            std::string ray_error;
+            check(filament_ray_world_matrix(
+                      origin, forward, identity, matrix,
+                      &ray_error) &&
+                      near(matrix[0],
+                           kFilamentRayThicknessM) &&
+                      near(matrix[5],
+                           kFilamentRayThicknessM) &&
+                      near(matrix[10], kFilamentRayLengthM) &&
+                      near3(&matrix[12], 0.3, 1.4, -0.2) &&
+                      near(matrix[15], 1.0),
+                  "aimray: identity-offset matrix pinned");
+            // Far cap centre (local 0,0,-1) lands at
+            // origin + length * direction.
+            const double far_cap[3] = {matrix[12] - matrix[8],
+                                       matrix[13] - matrix[9],
+                                       matrix[14] -
+                                           matrix[10]};
+            check(near3(far_cap, 0.3, 1.4,
+                        -0.2 - kFilamentRayLengthM),
+                  "aimray: far cap at origin + length*dir");
+            // Offset carry: snap right 90, then walk
+            // forward 0.25 s at 3 m/s -> offset
+            // (0.75,0,0) yaw 90. The located ray rides
+            // it exactly as the camera does: origin
+            // (0.95,1.4,0.3), direction +x.
+            FilamentLocomotionState carried;
+            LocomotionIntent snap;
+            snap.snap_turn_steps = 1;
+            snap.snap_turn_degrees = 90.0;
+            LocomotionIntent walk;
+            walk.move_forward = 1.0;
+            check(carried.apply_intent(snap, 0.1).applied &&
+                      carried.apply_intent(walk, 0.25)
+                          .applied &&
+                      near3(carried.position(), 0.75, 0.0,
+                            0.0) &&
+                      near(carried.yaw_degrees(), 90.0),
+                  "aimray: offset fixture (0.75,0,0) "
+                  "yaw 90");
+            double carried_point[3], carried_dir[3];
+            check(carried.carry_reference_point(
+                      origin, carried_point) &&
+                      near3(carried_point, 0.95, 1.4, 0.3) &&
+                      carried.carry_reference_direction(
+                          forward, carried_dir) &&
+                      near3(carried_dir, 1.0, 0.0, 0.0) &&
+                      !carried.carry_reference_point(
+                          nullptr, carried_point) &&
+                      !carried.carry_reference_direction(
+                          forward, nullptr),
+                  "aimray: carry point/direction pinned, "
+                  "null refused");
+            check(filament_ray_world_matrix(
+                      origin, forward, carried, matrix,
+                      &ray_error) &&
+                      near3(&matrix[12], 0.95, 1.4, 0.3) &&
+                      near3(&matrix[8], -kFilamentRayLengthM,
+                            0.0, 0.0) &&
+                      near3(&matrix[0], 0.0, 0.0,
+                            kFilamentRayThicknessM) &&
+                      near3(&matrix[4], 0.0,
+                            kFilamentRayThicknessM, 0.0),
+                  "aimray: matrix carried by offset");
+            // Refusals named, out untouched; in-band
+            // direction renormalised to the unit matrix.
+            double sentinel[16];
+            for (double& v : sentinel) v = 42.0;
+            const double nan_origin[3] = {
+                std::numeric_limits<double>::quiet_NaN(),
+                0.0, 0.0};
+            const double long_dir[3] = {0.0, 0.0, -2.0};
+            const double zero_dir[3] = {0.0, 0.0, 0.0};
+            check(!filament_ray_world_matrix(
+                      nan_origin, forward, identity,
+                      sentinel, &ray_error) &&
+                      ray_error.find("not finite") !=
+                          std::string::npos &&
+                      sentinel[0] == 42.0 &&
+                      !filament_ray_world_matrix(
+                          origin, long_dir, identity,
+                          sentinel, &ray_error) &&
+                      ray_error.find("not unit") !=
+                          std::string::npos &&
+                      !filament_ray_world_matrix(
+                          origin, zero_dir, identity,
+                          sentinel, &ray_error) &&
+                      !filament_ray_world_matrix(
+                          origin, forward, identity, nullptr,
+                          &ray_error),
+                  "aimray: non-finite/non-unit/null "
+                  "refused by name");
+            const double drift_dir[3] = {0.0, 0.0, -1.05};
+            double drift_matrix[16];
+            check(filament_ray_world_matrix(
+                      origin, drift_dir, identity,
+                      drift_matrix, &ray_error) &&
+                      near(drift_matrix[10],
+                           kFilamentRayLengthM),
+                  "aimray: in-band direction renormalised");
+            // Straight down: hint switch keeps the basis
+            // exact (right +z, up +x, backward +y).
+            const double down[3] = {0.0, -1.0, 0.0};
+            check(filament_ray_world_matrix(
+                      origin, down, identity, matrix,
+                      &ray_error) &&
+                      near3(&matrix[0], 0.0, 0.0,
+                            kFilamentRayThicknessM) &&
+                      near3(&matrix[4],
+                            kFilamentRayThicknessM, 0.0,
+                            0.0) &&
+                      near3(&matrix[8], 0.0,
+                            kFilamentRayLengthM, 0.0),
+                  "aimray: vertical ray basis pinned");
+            // Frame plan from a finished input frame:
+            // SL pose (0.2,-0.3,1.4) identity -> XR
+            // origin (0.3,1.4,-0.2), direction -z.
+            InputSession ray_session;
+            ControllerState ray_left, ray_right;
+            for (ControllerState* s :
+                 {&ray_left, &ray_right}) {
+                s->pose.position[0] = 0.2;
+                s->pose.position[1] = -0.3;
+                s->pose.position[2] = 1.4;
+                s->pose.position_valid = true;
+                s->pose.orientation_valid = true;
+            }
+            check(ray_session.begin_frame() &&
+                      ray_session.update_controller(
+                          kLeftHand, ray_left) &&
+                      ray_session.update_controller(
+                          kRightHand, ray_right) &&
+                      ray_session.end_frame(),
+                  "aimray: fixture frame finished");
+            const FilamentRayFramePlan both =
+                build_filament_ray_frame_plan(ray_session,
+                                              identity);
+            check(both.shown_count() == 2 &&
+                      both.hands[kLeftHand].visible &&
+                      near3(both.hands[kLeftHand].origin,
+                            0.3, 1.4, -0.2) &&
+                      near3(both.hands[kRightHand].direction,
+                            0.0, 0.0, -1.0) &&
+                      filament_ray_frame_summary(both) ==
+                          "aim rays shown left+right",
+                  "aimray: both hands shown SL->XR");
+            // Same frame under the carried offset: the
+            // ray origin rides it (post-offset).
+            const FilamentRayFramePlan shifted =
+                build_filament_ray_frame_plan(ray_session,
+                                              carried);
+            check(shifted.hands[kLeftHand].visible &&
+                      near3(shifted.hands[kLeftHand].origin,
+                            0.95, 1.4, 0.3) &&
+                      near3(
+                          shifted.hands[kLeftHand].direction,
+                          1.0, 0.0, 0.0),
+                  "aimray: frame ray carried by offset");
+            // Left aim absent: hidden by name, right
+            // still shown; fresh session = both absent.
+            ControllerState absent_left;
+            check(ray_session.begin_frame() &&
+                      ray_session.update_controller(
+                          kLeftHand, absent_left) &&
+                      ray_session.update_controller(
+                          kRightHand, ray_right) &&
+                      ray_session.end_frame(),
+                  "aimray: absent-left frame finished");
+            const FilamentRayFramePlan one =
+                build_filament_ray_frame_plan(ray_session,
+                                              identity);
+            check(one.shown_count() == 1 &&
+                      !one.hands[kLeftHand].visible &&
+                      one.hands[kLeftHand].blocker.find(
+                          "left controller pose is not "
+                          "valid (aim absent)") !=
+                          std::string::npos &&
+                      filament_ray_frame_summary(one).find(
+                          "aim ray shown right, left "
+                          "hidden:") == 0,
+                  "aimray: absent hand hidden by name");
+            const InputSession fresh_session;
+            const FilamentRayFramePlan none =
+                build_filament_ray_frame_plan(fresh_session,
+                                              identity);
+            check(none.shown_count() == 0 &&
+                      filament_ray_frame_summary(none)
+                              .find("aim rays hidden: left") ==
+                          0,
+                  "aimray: no finished frame, both hidden");
+            // Summary segment: rendered-frame counts and
+            // the last blocker named in every shape.
+            FilamentFrameProbe ray_probe;
+            ray_probe.layer_submitted = true;
+            ray_probe.frames_target = 30;
+            ray_probe.frames_filament_rendered = 30;
+            ray_probe.engine_destroyed = true;
+            ray_probe.aim_ray_left_shown_frames = 30;
+            ray_probe.aim_ray_right_shown_frames = 12;
+            ray_probe.aim_ray_right_hidden_frames = 18;
+            ray_probe.aim_ray_last_blocker =
+                "right controller pose is not valid "
+                "(aim absent)";
+            check(filament_frame_summary(ray_probe).find(
+                      "aim rays shown left 30 frame(s), "
+                      "right 12 frame(s), hidden left 0 "
+                      "frame(s), right 18 frame(s) "
+                      "(last: right controller pose is "
+                      "not valid (aim absent))") !=
+                  std::string::npos,
+              "aimray: summary counts shown/hidden + "
+              "blocker");
+            FilamentFrameProbe unrendered_probe;
+            unrendered_probe.aim_ray_last_blocker =
+                "left controller pose is not valid "
+                "(aim absent)";
+            check(filament_frame_summary(unrendered_probe)
+                          .find("aim rays not shown (last: "
+                                "left controller pose is "
+                                "not valid (aim absent))") !=
+                      std::string::npos,
+                  "aimray: unrendered summary names last "
+                  "blocker");
+        }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;
         const FilamentFrameProbe live =
@@ -5496,6 +5803,9 @@ int main(int argc, char** argv) {
                       std::string::npos &&
                   filament_frame_summary(live).find(
                       "locomotion not applied") !=
+                      std::string::npos &&
+                  filament_frame_summary(live).find(
+                      "aim rays not shown") !=
                       std::string::npos,
               "filamentframe: joined Touch not attempted "
               "is named, nothing faked");

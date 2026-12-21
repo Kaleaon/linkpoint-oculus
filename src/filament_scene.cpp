@@ -43,11 +43,51 @@ filament::math::float4 to_float4(const ClearColor& color) {
         static_cast<float>(color.a));
 }
 
+// Column-major double[16] (the plans' layout) as a
+// Filament mat4 (columns in order).
+filament::math::mat4 to_mat4(const double m[16]) {
+    return filament::math::mat4(
+        filament::math::double4(m[0], m[1], m[2], m[3]),
+        filament::math::double4(m[4], m[5], m[6], m[7]),
+        filament::math::double4(m[8], m[9], m[10], m[11]),
+        filament::math::double4(m[12], m[13], m[14],
+                                m[15]));
+}
+
 }  // namespace
 
 void XrFilamentScene::rollback_create(
     filament::Engine* engine) {
     if (engine != nullptr) {
+        // Aim rays first (created after the cube; their
+        // instances borrow its material).
+        for (int hand = 1; hand >= 0; --hand) {
+            if (scene_ != nullptr && ray_in_scene_[hand]) {
+                scene_->remove(ray_entities_[hand]);
+                ray_in_scene_[hand] = false;
+            }
+            if (ray_entities_[hand]) {
+                engine->getRenderableManager().destroy(
+                    ray_entities_[hand]);
+                engine->getTransformManager().destroy(
+                    ray_entities_[hand]);
+                utils::EntityManager::get().destroy(
+                    ray_entities_[hand]);
+                ray_entities_[hand] = utils::Entity{};
+            }
+            if (ray_instances_[hand] != nullptr) {
+                engine->destroy(ray_instances_[hand]);
+                ray_instances_[hand] = nullptr;
+            }
+        }
+        if (ray_indices_ != nullptr) {
+            engine->destroy(ray_indices_);
+            ray_indices_ = nullptr;
+        }
+        if (ray_vertices_ != nullptr) {
+            engine->destroy(ray_vertices_);
+            ray_vertices_ = nullptr;
+        }
         if (scene_ != nullptr && cube_entity_) {
             scene_->remove(cube_entity_);
         }
@@ -115,6 +155,12 @@ FilamentSceneDecision XrFilamentScene::create(
     if (!cube_plan.ready()) {
         return failed(lifecycle_,
                       cube_plan.blockers[0].c_str());
+    }
+    const FilamentRayPlan ray_plan =
+        build_filament_ray_plan(kCubeMaterialPackage_size);
+    if (!ray_plan.ready()) {
+        return failed(lifecycle_,
+                      ray_plan.blockers[0].c_str());
     }
     scene_config_ = scene_config;
     if (engine.engine() == nullptr ||
@@ -236,7 +282,125 @@ FilamentSceneDecision XrFilamentScene::create(
         .receiveShadows(false)
         .build(*filament_engine, cube_entity_);
     scene_->addEntity(cube_entity_);
+
+    // M19.35 aim rays, in plan order: unit-box buffers,
+    // then per hand an instance of the cube's material
+    // (hand colour), entity + identity transform, and
+    // renderable. Entities stay OUT of the scene until
+    // update_aim_rays first shows that hand — no aim,
+    // no ray.
+    ray_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(
+                static_cast<uint32_t>(kFilamentRayVertexCount))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    ray_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            ray_plan.vertices.data(),
+            sizeof(ray_plan.vertices)));
+    ray_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(
+                static_cast<uint32_t>(kFilamentRayIndexCount))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    ray_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            ray_plan.indices.data(),
+            sizeof(ray_plan.indices)));
+    for (int hand = 0; hand < 2; ++hand) {
+        ray_instances_[hand] =
+            cube_material_->createInstance();
+        ray_instances_[hand]->setParameter(
+            "uColor",
+            filament::math::float4(
+                static_cast<float>(ray_plan.u_colors[hand][0]),
+                static_cast<float>(ray_plan.u_colors[hand][1]),
+                static_cast<float>(ray_plan.u_colors[hand][2]),
+                static_cast<float>(
+                    ray_plan.u_colors[hand][3])));
+        ray_entities_[hand] =
+            utils::EntityManager::get().create();
+        filament_engine->getTransformManager().create(
+            ray_entities_[hand],
+            filament::TransformManager::Instance{},
+            filament::math::mat4());
+        filament::RenderableManager::Builder(1)
+            .boundingBox(
+                {{static_cast<float>(
+                      ray_plan.bounding_center[0]),
+                  static_cast<float>(
+                      ray_plan.bounding_center[1]),
+                  static_cast<float>(
+                      ray_plan.bounding_center[2])},
+                 {static_cast<float>(
+                      ray_plan.bounding_half_extent[0]),
+                  static_cast<float>(
+                      ray_plan.bounding_half_extent[1]),
+                  static_cast<float>(
+                      ray_plan.bounding_half_extent[2])}})
+            .material(0, ray_instances_[hand])
+            .geometry(0,
+                      filament::RenderableManager::
+                          PrimitiveType::TRIANGLES,
+                      ray_vertices_, ray_indices_)
+            .castShadows(false)
+            .receiveShadows(false)
+            .build(*filament_engine, ray_entities_[hand]);
+        ray_in_scene_[hand] = false;
+    }
     return begun;
+}
+
+FilamentSceneDecision XrFilamentScene::update_aim_rays(
+    XrFilamentEngine& engine,
+    const FilamentRayFramePlan& rays) {
+    if (!live() || scene_ == nullptr ||
+        engine.engine() == nullptr || !aim_rays_created()) {
+        return failed(lifecycle_,
+                      "aim rays cannot update: scene is "
+                      "not live with rays created");
+    }
+    if (lifecycle_.state() ==
+        FilamentSceneState::kRenderingEye) {
+        return failed(lifecycle_,
+                      "aim rays cannot update mid-eye; "
+                      "feed them before the eyes render");
+    }
+    auto& transforms =
+        engine.engine()->getTransformManager();
+    for (int hand = 0; hand < 2; ++hand) {
+        const FilamentRayHandPlan& ray = rays.hands[hand];
+        if (ray.visible) {
+            transforms.setTransform(
+                transforms.getInstance(ray_entities_[hand]),
+                to_mat4(ray.world_matrix));
+            if (!ray_in_scene_[hand]) {
+                scene_->addEntity(ray_entities_[hand]);
+                ray_in_scene_[hand] = true;
+            }
+        } else if (ray_in_scene_[hand]) {
+            scene_->remove(ray_entities_[hand]);
+            ray_in_scene_[hand] = false;
+        }
+    }
+    FilamentSceneDecision decision;
+    decision.state = lifecycle_.state();
+    decision.generation = lifecycle_.generation();
+    decision.frames_completed =
+        lifecycle_.frames_completed();
+    return decision;
 }
 
 FilamentSceneDecision XrFilamentScene::render_eye(
@@ -338,7 +502,32 @@ FilamentSceneDecision XrFilamentScene::destroy(
     // Scene, Renderer — before swapchains/Engine.
     filament::Engine* filament_engine = engine.engine();
     if (filament_engine != nullptr) {
-        // Cube first (its plan teardown order), while the
+        // Aim rays first (their plan teardown order,
+        // right hand then left, buffers last) — their
+        // instances borrow the cube material, so they
+        // die before it; removal only when in scene.
+        for (int hand = 1; hand >= 0; --hand) {
+            if (scene_ != nullptr && ray_in_scene_[hand]) {
+                scene_->remove(ray_entities_[hand]);
+                ray_in_scene_[hand] = false;
+            }
+            if (ray_entities_[hand]) {
+                filament_engine->getRenderableManager()
+                    .destroy(ray_entities_[hand]);
+                filament_engine->getTransformManager()
+                    .destroy(ray_entities_[hand]);
+                utils::EntityManager::get().destroy(
+                    ray_entities_[hand]);
+                ray_entities_[hand] = utils::Entity{};
+            }
+            filament_engine->destroy(ray_instances_[hand]);
+            ray_instances_[hand] = nullptr;
+        }
+        filament_engine->destroy(ray_indices_);
+        ray_indices_ = nullptr;
+        filament_engine->destroy(ray_vertices_);
+        ray_vertices_ = nullptr;
+        // Cube next (its plan teardown order), while the
         // Scene it was added to is still alive.
         if (scene_ != nullptr && cube_entity_) {
             scene_->remove(cube_entity_);

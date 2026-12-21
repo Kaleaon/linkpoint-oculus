@@ -1131,6 +1131,26 @@ Proven against the mock only;
 UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 stand.
 
+## M19.35 — Controller aim rays (Dec 21, 2026)
+
+The Touch aim now renders in the Filament scene: a
+stretched-box ray per hand (filament_ray_plan, pure
+and harness-pinned — SL->XR conversion, locomotion-
+offset carry shared with the camera/teleport, named
+refusals), created out of scene sharing the cube
+material with per-hand instance colours, fed per
+converted frame before the eyes render, hidden on
+absent aim or a non-converted frame. Shown/hidden
+counts cover present-verified rendered frames only,
+and every frame-summary shape names the ray outcome.
+CI's filament-windows job is the compile/link proof
+for the scene wiring; no runtime on the runner draws
+a ray.
+
+18 new harness checks (stub 10003 / 0, SDK 10000 / 0).
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

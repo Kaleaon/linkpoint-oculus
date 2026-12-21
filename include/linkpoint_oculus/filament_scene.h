@@ -40,8 +40,14 @@
 // takes the frame coordinator's per-eye plan and puts
 // the located head pose (Camera::setModelMatrix) and
 // this frame's FOV frustum on the camera before
-// beginFrame. Scene creation/rendering has not been
-// exercised:
+// beginFrame. M19.35: create also creates the two
+// controller aim rays (filament_ray_plan.h — shared
+// cube material, own instance per hand, created out of
+// the scene); update_aim_rays feeds each frame's ray
+// plan in before the eyes render, adding/removing each
+// hand's entity as its aim appears/disappears and
+// setting its transform from the plan matrix. Scene
+// creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
@@ -68,6 +74,7 @@
 #include "linkpoint_oculus/filament_cube_plan.h"
 #include "linkpoint_oculus/filament_engine.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
+#include "linkpoint_oculus/filament_ray_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
 
 namespace lpoculus {
@@ -88,11 +95,24 @@ public:
     // and configure them from a ready plan. Any refusal
     // leaves no scene objects behind.
     // Also creates the M19.27 spike cube from the same
-    // SceneConfig the plan was built with; a cube-plan
-    // refusal fails creation by name (no half scene).
+    // SceneConfig the plan was built with and the
+    // M19.35 aim rays (out of scene until shown); a
+    // cube/ray-plan refusal fails creation by name
+    // (no half scene).
     FilamentSceneDecision create(XrFilamentEngine& engine,
                                  const FilamentScenePlan& plan,
                                  const SceneConfig& scene_config);
+
+    // M19.35: apply this frame's aim-ray plan before
+    // the eyes render (between frames, never mid-eye):
+    // a shown hand's entity joins the scene (first
+    // shown frame) with its transform set from the
+    // plan matrix; a hidden hand's entity leaves the
+    // scene, so no stale ray survives a lost aim.
+    // Refuses by name when the scene is not live.
+    FilamentSceneDecision update_aim_rays(
+        XrFilamentEngine& engine,
+        const FilamentRayFramePlan& rays);
 
     // Render one eye into its Filament swapchain from
     // the frame coordinator's plan: camera pose +
@@ -124,6 +144,13 @@ public:
         return lifecycle_.state();
     }
     bool cube_created() const { return cube_entity_.getId() != 0; }
+    bool aim_rays_created() const {
+        return ray_entities_[0].getId() != 0 &&
+               ray_entities_[1].getId() != 0;
+    }
+    bool aim_ray_in_scene(int hand) const {
+        return hand >= 0 && hand < 2 && ray_in_scene_[hand];
+    }
     bool live() const {
         return lifecycle_.state() !=
                FilamentSceneState::kIdle;
@@ -137,6 +164,14 @@ private:
     filament::VertexBuffer* cube_vertices_ = nullptr;
     filament::IndexBuffer* cube_indices_ = nullptr;
     utils::Entity cube_entity_{};
+    // M19.35 aim rays: shared cube material, own
+    // instance/entity per hand, own unit-box buffers.
+    std::array<filament::MaterialInstance*, 2>
+        ray_instances_{{nullptr, nullptr}};
+    filament::VertexBuffer* ray_vertices_ = nullptr;
+    filament::IndexBuffer* ray_indices_ = nullptr;
+    std::array<utils::Entity, 2> ray_entities_{};
+    std::array<bool, 2> ray_in_scene_{{false, false}};
     SceneConfig scene_config_{};
     filament::Renderer* renderer_ = nullptr;
     filament::Scene* scene_ = nullptr;

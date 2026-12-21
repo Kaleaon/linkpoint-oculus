@@ -1324,6 +1324,32 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
 
+- [x] M19.35 Controller aim rays rendered (Dec 21,
+  2026): the M3 laser pointer is visible in the
+  Filament scene — one thin stretched box per hand
+  (3 m, 1 cm, left cyan / right amber) from the Touch
+  aim pose along its forward. Pure filament_ray_plan:
+  SL aim converted to XR with the cube/teleport map,
+  then carried by the locomotion offset exactly as
+  the camera is (offset * located; the hand is part
+  of the rig, the cube stays world-fixed), basis +
+  scale matrix column-major, refusals named
+  (absent/invalid aim, non-finite, non-unit).
+  FilamentLocomotionState exposes the carry
+  (carry_reference_point/direction) so ray, camera,
+  and teleport share one composition. Scene creates
+  both rays out of scene (shared cube material, own
+  instance per hand); the frame leg builds the ray
+  plan per converted frame, feeds it before the eyes
+  render, hides both on a non-converted frame, and
+  counts shown/hidden only on present-verified
+  rendered frames. Summary names the ray outcome in
+  every shape. 18 new harness checks; stub 10003/0,
+  SDK 10000/0. No runtime here, so ray rendering not
+  exercised. Next is first hardware run.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
