@@ -32907,6 +32907,218 @@ int main(int argc, char** argv) {
         }
     }
 
+
+    // --- M17.6 friends panel mute toggle (app owns the details toggle) --
+    // The M8.3 deferred decision, landed as Option B:
+    // the friends click already opens the details panel
+    // (M13.2), so the toggle lives there — a u-zone
+    // split of the friends row would key off the
+    // release u/v the click event carries, not the
+    // press. VrApp::toggle_mute() / mute_avatar() drive
+    // the details subject and forward kMuted / kUnmuted
+    // as kAvatarMuted / kAvatarUnmuted (30 / 31).
+    {
+        auto presence = [](const char* id, const char* name, double x,
+                           double level) {
+            AvatarPresence p;
+            p.agent_id = id;
+            p.display_name = name;
+            p.position[0] = x;
+            p.voice_level = level;
+            return p;
+        };
+        const std::string kAda =
+            "00000000-0000-0000-0000-000000000001";
+        const std::string kBo =
+            "00000000-0000-0000-0000-000000000002";
+
+        // Toggle on / off through the app: roster state,
+        // forwarded event id + name, friends label, and
+        // the details mute-row label all follow. No
+        // session required, no clock moved.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      presence(kAda.c_str(), "Ada", 2.0, 0.0), 100.0),
+                  "appfriendsmute: Ada arrives");
+            check(roster.update_presence(
+                      presence(kBo.c_str(), "Bo", 5.0, 0.0), 100.0),
+                  "appfriendsmute: Bo arrives");
+            AvatarDetailsPanel details(&roster, &rig);
+            FriendsPanel friends(&roster, &rig);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, &details);
+            check(app.is_valid(), "appfriendsmute: app valid");
+            check(!app.toggle_mute(),
+                  "appfriendsmute: no subject refused");
+            check(details.open(kAda),
+                  "appfriendsmute: details opens for Ada");
+            check(friends.row_label(0).find("[muted]") ==
+                      std::string::npos,
+                  "appfriendsmute: label unmuted before toggle");
+            check(app.toggle_mute(),
+                  "appfriendsmute: toggle on runs, no session");
+            check(roster.is_muted(kAda),
+                  "appfriendsmute: Ada muted in the roster");
+            check(!roster.is_muted(kBo),
+                  "appfriendsmute: Bo untouched");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kAvatarMuted &&
+                      app.events()[0].agent_id == kAda &&
+                      app.events()[0].name == "Ada",
+                  "appfriendsmute: toggle forwards kAvatarMuted "
+                  "id + name");
+            check(friends.row_label(0).find("[muted]") !=
+                      std::string::npos,
+                  "appfriendsmute: friends label shows muted");
+            check(details.row_label(3) == "Unmute",
+                  "appfriendsmute: details row reads Unmute");
+            check(app.last_seen_s() == -1.0,
+                  "appfriendsmute: toggle moves no clock");
+            check(app.toggle_mute(),
+                  "appfriendsmute: toggle off runs");
+            check(!roster.is_muted(kAda),
+                  "appfriendsmute: Ada unmuted again");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kAvatarUnmuted &&
+                      app.events()[0].agent_id == kAda,
+                  "appfriendsmute: toggle forwards "
+                  "kAvatarUnmuted");
+            check(details.row_label(3) == "Mute",
+                  "appfriendsmute: details row reads Mute");
+        }
+
+        // mute_avatar: the mute direction by id, subject
+        // only; already-muted and non-subject refused,
+        // roster untouched.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      presence(kAda.c_str(), "Ada", 2.0, 0.0), 100.0),
+                  "appfriendsmute: mute Ada arrives");
+            check(roster.update_presence(
+                      presence(kBo.c_str(), "Bo", 5.0, 0.0), 100.0),
+                  "appfriendsmute: mute Bo arrives");
+            AvatarDetailsPanel details(&roster, &rig);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, &details);
+            check(!app.mute_avatar(kAda),
+                  "appfriendsmute: mute with no subject refused");
+            check(details.open(kAda),
+                  "appfriendsmute: mute details opens");
+            check(!app.mute_avatar(kBo),
+                  "appfriendsmute: non-subject mute refused");
+            check(!roster.is_muted(kBo),
+                  "appfriendsmute: refused mute leaves Bo alone");
+            check(app.mute_avatar(kAda),
+                  "appfriendsmute: subject mute runs");
+            check(roster.is_muted(kAda),
+                  "appfriendsmute: subject muted");
+            check(app.events().size() == 1 &&
+                      app.events()[0].kind ==
+                          VrAppEventKind::kAvatarMuted,
+                  "appfriendsmute: mute forwards kAvatarMuted");
+            check(!app.mute_avatar(kAda),
+                  "appfriendsmute: already-muted refused");
+            check(roster.is_muted(kAda),
+                  "appfriendsmute: refused re-mute keeps mute");
+        }
+
+        // Muting a speaking avatar stops its speaking —
+        // the label never shows both markers.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      presence(kAda.c_str(), "Ada", 2.0, 0.9), 100.0),
+                  "appfriendsmute: speaking Ada arrives");
+            AvatarPresence got;
+            check(roster.get(kAda, &got) && got.speaking,
+                  "appfriendsmute: Ada speaking before mute");
+            AvatarDetailsPanel details(&roster, &rig);
+            FriendsPanel friends(&roster, &rig);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, &details);
+            check(details.open(kAda),
+                  "appfriendsmute: speaking details opens");
+            check(app.toggle_mute(),
+                  "appfriendsmute: speaking toggle runs");
+            check(roster.get(kAda, &got) && !got.speaking,
+                  "appfriendsmute: mute stops speaking");
+            check(friends.row_label(0).find("[speaking]") ==
+                          std::string::npos &&
+                      friends.row_label(0).find("[muted]") !=
+                          std::string::npos,
+                  "appfriendsmute: label muted, not speaking");
+        }
+
+        // After the subject leaves the toggle still works
+        // (pre-mute sticks), and the mute set survives a
+        // stop / start — a stop never touches it.
+        {
+            SocialRoster roster;
+            AvatarRig rig;
+            check(roster.update_presence(
+                      presence(kAda.c_str(), "Ada", 2.0, 0.0), 100.0),
+                  "appfriendsmute: left Ada arrives");
+            AvatarDetailsPanel details(&roster, &rig);
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle, nullptr, nullptr, nullptr,
+                      VrAppHooks(), nullptr, &details);
+            check(app.start_session(100.0),
+                  "appfriendsmute: session start runs");
+            check(details.open(kAda),
+                  "appfriendsmute: left details opens");
+            check(roster.remove_presence(kAda),
+                  "appfriendsmute: Ada leaves");
+            check(app.toggle_mute(),
+                  "appfriendsmute: toggle after leave runs");
+            check(roster.is_muted(kAda),
+                  "appfriendsmute: pre-mute sticks after leave");
+            check(app.stop_session(200.0),
+                  "appfriendsmute: stop runs");
+            check(roster.is_muted(kAda),
+                  "appfriendsmute: mute survives logout");
+            check(app.start_session(300.0),
+                  "appfriendsmute: restart runs");
+            check(roster.is_muted(kAda),
+                  "appfriendsmute: mute survives restart");
+            check(app.toggle_mute(),
+                  "appfriendsmute: toggle in new session runs");
+            check(!roster.is_muted(kAda),
+                  "appfriendsmute: new session unmutes");
+        }
+
+        // No details panel wired: both calls refuse.
+        {
+            PlayTimeStore store;
+            PlayTimeSession session(&store);
+            IdleTracker idle(IdleConfig{30.0});
+            VrApp app(&session, &idle);
+            check(!app.toggle_mute(),
+                  "appfriendsmute: no-panel toggle refused");
+            check(!app.mute_avatar(kAda),
+                  "appfriendsmute: no-panel mute refused");
+            check(app.events().empty(),
+                  "appfriendsmute: refused calls emit nothing");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,

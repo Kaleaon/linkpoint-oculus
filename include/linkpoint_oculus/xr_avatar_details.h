@@ -207,6 +207,16 @@ public:
     // when a click ran.
     bool handle_ui_event(const UiEvent& event);
 
+    // Toggle the subject's local mute directly (M17.6):
+    // the mute row's action as a call, for the app's
+    // toggle_mute() — the M15.4 direct-action pattern.
+    // Works whether or not the panel is visible (the
+    // subject survives Close), and after the avatar
+    // left: pre-muting an absent id sticks, the M4
+    // rule. Emits kMuted / kUnmuted. Refuses an invalid
+    // panel or no subject open, roster untouched.
+    bool toggle_mute();
+
     void set_visible(bool visible) { visible_ = visible; }
     bool visible() const { return visible_; }
 

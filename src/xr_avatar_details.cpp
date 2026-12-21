@@ -329,6 +329,36 @@ bool AvatarDetailsPanel::handle_ui_event(const UiEvent& event) {
     return handle_click(event.u, event.v);
 }
 
+bool AvatarDetailsPanel::toggle_mute() {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "invalid panel";
+        return false;
+    }
+    if (agent_id_.empty()) {
+        last_error_ = "no subject open";
+        return false;
+    }
+    AvatarDetailsEvent event;
+    event.agent_id = agent_id_;
+    event.name = name_;
+    if (roster_->is_muted(agent_id_)) {
+        if (!roster_->unmute(agent_id_)) {
+            last_error_ = roster_->last_error();
+            return false;
+        }
+        event.kind = AvatarDetailsEventKind::kUnmuted;
+    } else {
+        if (!roster_->mute(agent_id_)) {
+            last_error_ = roster_->last_error();
+            return false;
+        }
+        event.kind = AvatarDetailsEventKind::kMuted;
+    }
+    events_.push_back(event);
+    return true;
+}
+
 std::string AvatarDetailsPanel::summary_line() const {
     if (!valid_) return "details: invalid";
     if (agent_id_.empty()) return "details: none";

@@ -65,9 +65,13 @@ passed trivially — the rig now starts turned away).
   core agent-update path, which does not exist in linkpoint-base
   yet (follow-up, not a blocker) — exactly the M3 rig's caveat,
   and the shell invents no movement protocol.
-- No mute toggle on the panel: the queue asked for the mute
-  *state* in the label and click-to-face; toggling mute from the
-  panel is a later decision, not smuggled in here.
+- No mute toggle on the friends panel itself (decided
+  M17.6, Dec 20, 2026): the toggle lives on the details
+  panel the friends click opens, owned by the app as
+  `toggle_mute()` / `mute_avatar()` — a u-zone split of
+  the friends row would key off the release u/v the
+  click event carries, not the press. See
+  docs/M17-FRIENDS-MUTE-TOGGLE.md.
 - The Filament leg that draws the panel and where it floats in
   the world are Windows-gated; where the panel lives is Joe's
   call when work reaches it.

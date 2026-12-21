@@ -517,9 +517,16 @@ deferred. Full queue in docs/M17-APP.md.
   `clear_events()`, so an identical repeat teleport
   still counts — harness 9427 checks, 0 failures
   (70 new) — see docs/M17-SUMMARY-TELEPORT-WATCH.md).
-- [ ] M17.6 friends panel mute toggle (the M8.3
-  deferred decision: a row action toggles the focused
-  avatar's local mute in the roster's mute set).
+- [x] M17.6 friends panel mute toggle (Dec 20, 2026
+  — the M8.3 deferred decision, landed on the details
+  panel the friends click opens, not a u-zone split
+  of the friends row: the click carries the release
+  u/v, not the press; `toggle_mute()` /
+  `mute_avatar()` drive the details subject and
+  forward `kAvatarMuted` / `kAvatarUnmuted` —
+  harness 9476 checks, 0 failures (49 new) — see
+  docs/M17-FRIENDS-MUTE-TOGGLE.md). **M17 is now
+  complete.**
 
 ## Explicitly NOT in M1
 

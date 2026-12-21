@@ -128,18 +128,28 @@ linkpoint-base.
   agent-update path. See
   docs/M17-SUMMARY-TELEPORT-WATCH.md. Harness 9427
   checks, 0 failures (70 new).
-- [ ] **M17.6 friends panel mute toggle**: the
-  decision the M8.3 doc deferred — "No mute toggle on
-  the panel: the queue asked for the mute *state* in
-  the label and click-to-face; toggling mute from the
-  panel is a later decision, not smuggled in here".
-  The decision is yes: a row action on the friends
-  panel toggles the focused avatar's local mute in the
-  roster's mute set — the label already shows the
-  state, the toggle is the action that goes with it —
-  on the M7.1 panel pattern, reusing the mute set the
-  M9.3 panel already owns. Grid-side block / mute
-  still waits on the `lp_*` presence surface.
+- [x] **M17.6 friends panel mute toggle** (Dec 20,
+  2026): the decision the M8.3 doc deferred — "No
+  mute toggle on the panel: the queue asked for the
+  mute *state* in the label and click-to-face;
+  toggling mute from the panel is a later decision,
+  not smuggled in here". The decision is yes, with
+  the queue text corrected the way M17.3/M17.4
+  corrected theirs: the toggle is on the details
+  panel the friends click opens (M13.2), not a
+  u-zone split of the friends row — the click event
+  carries the release u/v, not the press, so a zone
+  split would mute or face by where the trigger was
+  released. `VrApp::toggle_mute()` /
+  `mute_avatar()` drive the details subject (the
+  M15.4 pattern) and forward `kMuted` / `kUnmuted`
+  as `kAvatarMuted` / `kAvatarUnmuted` (30 / 31),
+  reusing the roster mute set the M9.3 panel owns.
+  Grid-side block / mute still waits on the `lp_*`
+  presence surface. See
+  docs/M17-FRIENDS-MUTE-TOGGLE.md. Harness 9476
+  checks, 0 failures (49 new). **The M17 queue is
+  now complete.**
 
 ## Not in M17
 

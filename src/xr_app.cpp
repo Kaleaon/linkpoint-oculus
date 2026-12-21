@@ -358,6 +358,30 @@ void VrApp::forward_mute_panel_events() {
     }
 }
 
+void VrApp::forward_details_events() {
+    if (details_ == nullptr) return;
+    for (const AvatarDetailsEvent& e : details_->events()) {
+        VrAppEvent forwarded;
+        switch (e.kind) {
+            case AvatarDetailsEventKind::kMuted:
+                forwarded.kind = VrAppEventKind::kAvatarMuted;
+                break;
+            case AvatarDetailsEventKind::kUnmuted:
+                forwarded.kind = VrAppEventKind::kAvatarUnmuted;
+                break;
+            case AvatarDetailsEventKind::kOpened:
+            case AvatarDetailsEventKind::kClosed:
+                // Open / close are panel clicks, not app
+                // toggle calls — never forwarded here
+                // (unreachable: toggle_mute emits neither).
+                continue;
+        }
+        forwarded.agent_id = e.agent_id;
+        forwarded.name = e.name;
+        events_.push_back(forwarded);
+    }
+}
+
 bool VrApp::register_panels() {
     if (panels_ == nullptr) return true;
     // Register one plain panel: skip it when it is not
@@ -1725,6 +1749,54 @@ bool VrApp::unmute_all() {
     return true;
 }
 
+bool VrApp::toggle_mute() {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (details_ == nullptr) {
+        last_error_ = "VrApp: no avatar details panel wired";
+        return false;
+    }
+    // No session required and no clock, like
+    // unmute_avatar — the mute set is local state that
+    // survives a drop, a reconnect, and logout.
+    if (!details_->toggle_mute()) {
+        last_error_ = details_->last_error();
+        return false;
+    }
+    forward_details_events();
+    return true;
+}
+
+bool VrApp::mute_avatar(const std::string& agent_id) {
+    events_.clear();
+    if (!valid_) {
+        last_error_ = "VrApp: invalid app (null play-time or idle, or mis-wired summary)";
+        return false;
+    }
+    if (details_ == nullptr) {
+        last_error_ = "VrApp: no avatar details panel wired";
+        return false;
+    }
+    if (agent_id.empty() || agent_id != details_->subject_id()) {
+        last_error_ = "VrApp: avatar is not the details subject";
+        return false;
+    }
+    if (details_->roster() != nullptr &&
+        details_->roster()->is_muted(agent_id)) {
+        last_error_ = "VrApp: avatar is already muted";
+        return false;
+    }
+    if (!details_->toggle_mute()) {
+        last_error_ = details_->last_error();
+        return false;
+    }
+    forward_details_events();
+    return true;
+}
+
 bool VrApp::feed_local_voice_level(double level, double now_s) {
     events_.clear();
     if (!valid_) {
@@ -1848,6 +1920,8 @@ const char* VrApp::event_name(VrAppEventKind kind) {
             return "custom-phrase-renamed";
         case VrAppEventKind::kCustomPhraseRemoved:
             return "custom-phrase-removed";
+        case VrAppEventKind::kAvatarMuted: return "avatar-muted";
+        case VrAppEventKind::kAvatarUnmuted: return "avatar-unmuted";
     }
     return "unknown";
 }

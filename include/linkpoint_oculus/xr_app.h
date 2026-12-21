@@ -449,6 +449,24 @@
 //     avatars past the display cap, who have no row to
 //     click. Grid-side block / mute still waits on the lp_*
 //     presence surface.
+//   * toggle_mute() / mute_avatar() — the app owns the
+//     details panel's mute toggle (M17.6, the M8.3
+//     deferred decision): the friends click already
+//     opens the details panel (M13.2), so the toggle
+//     lives there, not in a u-zone split of the friends
+//     row — the click event carries the release u/v,
+//     not the press, so a zone split would key off
+//     where the trigger was released. toggle_mute()
+//     toggles the details subject's local mute;
+//     mute_avatar(id) mutes the subject by id, refusing
+//     a non-subject or an already-muted subject. The
+//     panel's kMuted / kUnmuted forward as the app's
+//     kAvatarMuted / kAvatarUnmuted (id + name), so the
+//     mirror window can print "Muted Ada". Like the
+//     M15.4 unmutes, neither call requires a session
+//     and neither is a clock call; a stop never touches
+//     the mute set. Grid-side block / mute still waits
+//     on the lp_* presence surface.
 //   * feed_local_voice_level() — the app owns the M9.7
 //     voice level meter (M15.5): the wearer's mic level
 //     fed as an app call, so the frame loop feeds the
@@ -822,6 +840,8 @@ enum class VrAppEventKind : int {
     kCustomPhraseAdded = 27,
     kCustomPhraseRenamed = 28,
     kCustomPhraseRemoved = 29,
+    kAvatarMuted = 30,
+    kAvatarUnmuted = 31,
 };
 
 struct VrAppEvent {
@@ -838,13 +858,16 @@ struct VrAppEvent {
     // The whisper target id after the change, for
     // kChatScopeChanged / kChatScopeTargetChanged; the
     // avatar id for kTypingStarted / kTypingStopped /
-    // kTypingExpired (M15.1); empty for every other kind
-    // (and for a scope with no target).
+    // kTypingExpired (M15.1), for kMutePanelUnmuted
+    // (M15.4), and for kAvatarMuted / kAvatarUnmuted
+    // (M17.6); empty for every other kind (and for a
+    // scope with no target).
     std::string agent_id;
     // The whisper target name after the change, for
-    // kChatScopeChanged / kChatScopeTargetChanged; empty
-    // for every other kind (and for a scope with no
-    // target).
+    // kChatScopeChanged / kChatScopeTargetChanged; the
+    // avatar name for kMutePanelUnmuted and for
+    // kAvatarMuted / kAvatarUnmuted; empty for every
+    // other kind (and for a scope with no target).
     std::string name;
     // The gesture for kGestureStarted / kGestureStopped /
     // kGestureFinished; kInvalid for every other kind.
@@ -1918,6 +1941,35 @@ public:
     // mutes.
     bool unmute_all();
 
+    // Toggle the details subject's local mute (M17.6):
+    // the app owns the M9.2 details panel's mute row —
+    // the panel the friends click opens (M13.2) — so a
+    // Touch shortcut or the mirror window toggles
+    // through here instead of driving the panel by
+    // hand. The panel's own event is forwarded as the
+    // app's kAvatarMuted / kAvatarUnmuted, carrying the
+    // subject id + name. A direct action, not a row
+    // click: it works whether or not the panel is
+    // visible, and after the subject left (pre-muting
+    // an absent id sticks). Muting a speaking avatar
+    // stops its speaking (the roster rule). Refuses on
+    // an invalid app, with no details panel wired, or
+    // with no subject open — the roster untouched,
+    // last_error set. Does NOT require a session
+    // running and is not a clock call, like
+    // unmute_avatar.
+    bool toggle_mute();
+    // Mute the details subject by id (M17.6): the
+    // mute-direction half the M15.4 unmutes lacked.
+    // Refuses when agent_id is not the details subject
+    // (the toggle is the focused avatar's, the way the
+    // friends label shows it) or the subject is already
+    // muted — the roster untouched, last_error set.
+    // Otherwise toggle_mute()'s rules: forwarded as
+    // kAvatarMuted, no session required, not a clock
+    // call.
+    bool mute_avatar(const std::string& agent_id);
+
     // One line for the mirror window (M15.4): the panel's
     // own summary line ("Muted: Ada, Bo (2)" / "Muted:
     // none"), or "" when no panel is wired. A read-only
@@ -2454,6 +2506,16 @@ private:
     // unmute-all, in the panel's own order. No-op when
     // no panel is wired or the call changed nothing.
     void forward_mute_panel_events();
+
+    // Forward the details panel's events from the last
+    // app toggle call into events_, mapping kMuted /
+    // kUnmuted onto the app's kAvatarMuted /
+    // kAvatarUnmuted, carrying the subject id + name.
+    // No-op when no details panel is wired. A panel row
+    // click's own event is not forwarded — the leg
+    // reads the panel directly, the way it reads the
+    // friends panel's kFaced before answering it.
+    void forward_details_events();
 
     // Refresh the cached status block from the wired
     // MirrorStatus at now_s (M12.7). No-op when no status
