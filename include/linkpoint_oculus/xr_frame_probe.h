@@ -1,5 +1,7 @@
 // xr_frame_probe.h — M19.13: one bounded frame cycle;
-// M19.19: the same cycle as a bounded multi-frame loop.
+// M19.19: the same cycle as a bounded multi-frame loop;
+// M19.28: sustained VR run options (--vr / --vr-frames N)
+// so a first hardware test lasts long enough to see.
 //
 // M19.12 created one swapchain per eye inside the session and
 // destroyed them without ever beginning the session. This leg
@@ -64,8 +66,12 @@ constexpr int32_t kXrSessionStateExiting = 8;
 // Bounded waits: the event poll runs at most this many times
 // with this sleep between polls (500 ms total per phase), and
 // xrWaitSwapchainImage gets a finite 1 s timeout — never
-// XR_INFINITE_DURATION in a startup probe.
+// XR_INFINITE_DURATION in a startup probe. M19.28: a
+// sustained run's READY wait gets the longer bound below
+// (30 s to don the headset); the STOPPING wait and every
+// probe run keep the short bound.
 constexpr uint32_t kFrameProbeMaxEventPolls = 50;
+constexpr uint32_t kSustainedReadyMaxEventPolls = 3000;
 constexpr uint32_t kFrameProbeEventPollSleepMs = 10;
 constexpr int64_t kFrameProbeImageWaitTimeoutNs = 1000000000;
 
@@ -73,13 +79,60 @@ constexpr int64_t kFrameProbeImageWaitTimeoutNs = 1000000000;
 // never by wall-clock hope. 90 frames is about a second at
 // Rift refresh rates — long enough to prove the cycle
 // sustains (swapchain image rotation, repeated acquire/
-// release, state churn), short enough to stay a probe.
+// release, state churn), short enough to stay a probe. This
+// stays the probe bound: a target past it is a sustained
+// run (M19.28) and earns the longer READY wait above.
 constexpr uint32_t kFrameProbeMaxFrames = 90;
 
-// Pure guard for a loop target: 1..kFrameProbeMaxFrames.
+// M19.28 sustained VR run: --vr sustains the Filament frame
+// leg for about a minute at 90 Hz; --vr-frames N picks the
+// count explicitly, capped at ten minutes at 90 Hz. The
+// no-argument startup probe sustains kVrRunProbeFrames
+// (pinned equal to kXrLayerSubmitProbeFrames by the
+// harness) and is not a sustained run.
+constexpr uint32_t kVrRunProbeFrames = 30;
+constexpr uint32_t kSustainedVrDefaultFrames = 5400;
+constexpr uint32_t kSustainedVrMaxFrames = 54000;
+
+// Pure guard for a loop target: 1..kSustainedVrMaxFrames.
 // Returns every problem by name; empty = the loop may run.
 std::vector<std::string> validate_frame_loop_target(
     uint32_t max_frames);
+
+// READY-wait poll bound for a loop target: sustained
+// targets (past the probe bound) wait up to
+// kSustainedReadyMaxEventPolls so the wearer can don the
+// headset; probe targets keep kFrameProbeMaxEventPolls.
+uint32_t frame_ready_max_event_polls(uint32_t max_frames);
+
+// Parsed startup run options (M19.28). `sustained` means an
+// explicit --vr / --vr-frames was given: startup skips the
+// intermediate probe legs and runs only the Filament frame
+// leg for `frames`. On any parse error `error` names it and
+// the options fall back to the probe run (not sustained,
+// kVrRunProbeFrames) — a typo never silently long-runs.
+struct VrRunOptions {
+    bool sustained = false;
+    uint32_t frames = kVrRunProbeFrames;
+    std::string error;
+};
+
+// Pure parser over argv-style arguments (program name
+// excluded): no args = probe run; --vr = sustained at
+// kSustainedVrDefaultFrames; --vr-frames N = sustained at N
+// (1..kSustainedVrMaxFrames, even at or below the probe
+// bound — explicit means sustained). --vr and --vr-frames
+// may combine (the explicit count wins); a repeated flag,
+// an unknown argument, a missing/non-numeric/zero/over-cap
+// value is a named error with probe fallback.
+VrRunOptions parse_vr_run_args(
+    const std::vector<std::string>& args);
+
+// One human line naming the chosen mode, e.g. "VR run:
+// sustained, 5400 frames (--vr)", "VR run: probe, 30 frames
+// (no --vr)", or "VR run: probe, 30 frames (argument error:
+// <error>)".
+std::string vr_run_options_summary(const VrRunOptions& options);
 
 // Mirrors, spelled locally; size asserts pin the 64-bit ABI
 // (all sizes verified against the pinned 1.1.65 headers).
@@ -362,9 +415,9 @@ struct XrFrameSessionHooks {
 // Runs the whole leg: the M19.12 swapchain probe with an
 // observer that, while both swapchains are alive, runs the
 // bounded frame cycle `max_frames` times (M19.19; default 1
-// is the original single cycle, cap kFrameProbeMaxFrames —
-// an out-of-range target blocks by name before any session
-// work). Events are drained between frames; the loop stops
+// is the original single cycle, cap kSustainedVrMaxFrames
+// since M19.28 — an out-of-range target blocks by name
+// before any session work). Events are drained between frames; the loop stops
 // early, named, if the session leaves the running states or
 // a frame call fails. `frame_observer`, when set, runs inside
 // the begun frame before acquire/xrEndFrame (M19.14 locate

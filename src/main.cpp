@@ -20,6 +20,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "linkpoint_oculus/base_bridge.h"
 #include "linkpoint_oculus/diagnostics.h"
@@ -224,15 +225,100 @@ std::string filament_seam_text(
 // loop; without Filament linked (today) every frame
 // takes the clear fallback and the line names why. Gate
 // blockers still block by name, so today this prints
-// why no Filament frame was attempted.
+// why no Filament frame was attempted. M19.28: a
+// sustained run (--vr / --vr-frames N) passes its frame
+// count here instead of the probe count.
 std::string filament_frame_text(
     const lpoculus::ProbeResult& probe,
-    const lpoculus::VulkanLoaderProbe& loader) {
+    const lpoculus::VulkanLoaderProbe& loader,
+    uint32_t frames = lpoculus::kXrLayerSubmitProbeFrames) {
     return lpoculus::filament_frame_summary(
-        lpoculus::probe_filament_frame(
-            probe, loader, "",
-            lpoculus::kXrLayerSubmitProbeFrames));
+        lpoculus::probe_filament_frame(probe, loader, "",
+                                       frames));
 }
+
+// Startup lines in order (M19.28). Probe run: every leg,
+// exactly as before. Sustained run: probe + base + loader,
+// then the mode and skipped-legs lines, then only the
+// Filament frame leg for the requested frames — the
+// intermediate legs each create/destroy their own
+// OpenXR/Vulkan sessions, which on a real headset is churn
+// before the one leg the wearer is meant to see. A parse
+// error leads with its named line and runs the probe legs.
+std::vector<std::string> startup_lines(
+    const lpoculus::ProbeResult& probe,
+    const lpoculus::XrSession& session,
+    const lpoculus::BaseBridge& base,
+    const lpoculus::VulkanLoaderProbe& loader,
+    const lpoculus::VrRunOptions& options) {
+    std::vector<std::string> lines;
+    if (!options.error.empty())
+        lines.push_back(
+            lpoculus::vr_run_options_summary(options));
+    lines.push_back(probe_summary(probe, session));
+    lines.push_back(base_summary(base));
+    lines.push_back(lpoculus::vulkan_loader_summary(loader));
+    if (options.sustained) {
+        lines.push_back(
+            lpoculus::vr_run_options_summary(options));
+        lines.push_back(
+            "startup probe legs skipped for sustained VR "
+            "run (instance/device/session/swapchain/frame/"
+            "locate/projection/clear/submit/seam) — running "
+            "only the Filament frame leg");
+        lines.push_back(
+            filament_frame_text(probe, loader,
+                                options.frames));
+        return lines;
+    }
+    lines.push_back(instance_summary(probe, loader));
+    lines.push_back(device_summary(probe, loader));
+    lines.push_back(logical_device_summary(probe, loader));
+    lines.push_back(session_summary(probe, loader));
+    lines.push_back(swapchain_summary(probe, loader));
+    lines.push_back(frame_summary(probe, loader));
+    lines.push_back(locate_views_summary(probe, loader));
+    lines.push_back(projection_layer_summary(probe, loader));
+    lines.push_back(swapchain_clear_summary(probe, loader));
+    lines.push_back(layer_submit_summary(probe, loader));
+    lines.push_back(filament_seam_text(probe, loader));
+    lines.push_back(filament_frame_text(probe, loader));
+    return lines;
+}
+
+#if defined(_WIN32)
+// Splits the wWinMain command line into ASCII arguments for
+// parse_vr_run_args: whitespace-separated, double quotes
+// group, non-ASCII becomes '?' so it parses as an unknown
+// argument and is named, never silently dropped.
+std::vector<std::string> command_line_args(PWSTR command_line) {
+    std::vector<std::string> args;
+    if (!command_line) return args;
+    std::string current;
+    bool quoted = false;
+    bool in_arg = false;
+    for (const wchar_t* p = command_line;; ++p) {
+        const wchar_t c = *p;
+        if (c == L'\0' ||
+            (!quoted && (c == L' ' || c == L'\t'))) {
+            if (in_arg) args.push_back(current);
+            current.clear();
+            in_arg = false;
+            if (c == L'\0') break;
+        } else if (c == L'"') {
+            quoted = !quoted;
+            in_arg = true;
+        } else {
+            in_arg = true;
+            current.push_back(
+                c >= 0x20 && c < 0x7f
+                    ? static_cast<char>(c)
+                    : '?');
+        }
+    }
+    return args;
+}
+#endif
 
 // Flushes the report queue and deletes the files of the reports
 // that were accepted (2xx). Runs on a background thread at launch
@@ -285,11 +371,22 @@ std::unique_ptr<lpoculus::DiagnosticsReporter> init_diagnostics(
 }  // namespace
 
 #if defined(_WIN32)
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command_line,
+                    int) {
+    const lpoculus::VrRunOptions options =
+        lpoculus::parse_vr_run_args(
+            command_line_args(command_line));
     std::string report_dir;
     lpoculus::DiagnosticsPrefs prefs(
         lpoculus::DiagnosticsPrefs::default_diagnostics_prefs_path());
     auto reporter = init_diagnostics(&report_dir, &prefs);
+    // Mode line: startup_lines carries it for sustained and
+    // argument-error runs; log it here for a plain probe run
+    // so the log always names the chosen mode.
+    if (!options.sustained && options.error.empty())
+        lpoculus::LpLog::i(
+            "startup",
+            lpoculus::vr_run_options_summary(options));
     lpoculus::BaseBridge base;
     base.load("");
     lpoculus::XrSession session;
@@ -299,43 +396,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     const std::string base_text = base_summary(base);
     const lpoculus::VulkanLoaderProbe loader =
         lpoculus::probe_vulkan_loader();
-    const std::string loader_text =
-        lpoculus::vulkan_loader_summary(loader);
-    const std::string instance_text = instance_summary(probe, loader);
-    const std::string device_text = device_summary(probe, loader);
-    const std::string logical_device_text =
-        logical_device_summary(probe, loader);
-    const std::string session_text = session_summary(probe, loader);
-    const std::string swapchain_text =
-        swapchain_summary(probe, loader);
-    const std::string frame_text = frame_summary(probe, loader);
-    const std::string locate_text =
-        locate_views_summary(probe, loader);
-    const std::string projection_text =
-        projection_layer_summary(probe, loader);
-    const std::string clear_text =
-        swapchain_clear_summary(probe, loader);
-    const std::string submit_text =
-        layer_submit_summary(probe, loader);
-    const std::string filament_text =
-        filament_seam_text(probe, loader);
-    const std::string filament_frame_line =
-        filament_frame_text(probe, loader);
-    lpoculus::LpLog::i("startup", probe_text);
-    lpoculus::LpLog::i("startup", base_text);
-    lpoculus::LpLog::i("startup", loader_text);
-    lpoculus::LpLog::i("startup", instance_text);
-    lpoculus::LpLog::i("startup", device_text);
-    lpoculus::LpLog::i("startup", logical_device_text);
-    lpoculus::LpLog::i("startup", session_text);
-    lpoculus::LpLog::i("startup", swapchain_text);
-    lpoculus::LpLog::i("startup", frame_text);
-    lpoculus::LpLog::i("startup", locate_text);
-    lpoculus::LpLog::i("startup", projection_text);
-    lpoculus::LpLog::i("startup", clear_text);
-    lpoculus::LpLog::i("startup", submit_text);
-    lpoculus::LpLog::i("startup", filament_text);
-    lpoculus::LpLog::i("startup", filament_frame_line);
+    for (const std::string& line : startup_lines(
+             probe, session, base, loader, options))
+        lpoculus::LpLog::i("startup", line);
     // Flush at launch on a background thread: a crashed run's queue
     // goes out first, without blocking the mirror window.
     lpoculus::DiagnosticsReporter* reporter_ptr = reporter.get();
@@ -346,71 +409,39 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                        probe_text, base_text);
 }
 #else
-int main() {
+int main(int argc, char** argv) {
+    const lpoculus::VrRunOptions options =
+        lpoculus::parse_vr_run_args(
+            argc > 1 ? std::vector<std::string>(argv + 1,
+                                                argv + argc)
+                     : std::vector<std::string>{});
     std::string report_dir;
     lpoculus::DiagnosticsPrefs prefs(
         lpoculus::DiagnosticsPrefs::default_diagnostics_prefs_path());
     auto reporter = init_diagnostics(&report_dir, &prefs);
+    // Mode line: startup_lines carries it for sustained and
+    // argument-error runs; log it here for a plain probe run
+    // so the log always names the chosen mode.
+    if (!options.sustained && options.error.empty())
+        lpoculus::LpLog::i(
+            "startup",
+            lpoculus::vr_run_options_summary(options));
     lpoculus::BaseBridge base;
     base.load("");
     lpoculus::XrSession session;
     const lpoculus::ProbeResult probe = lpoculus::probe_openxr_runtime();
     session.probe_runtime(probe);
-    const std::string probe_text = probe_summary(probe, session);
-    const std::string base_text = base_summary(base);
     const lpoculus::VulkanLoaderProbe loader =
         lpoculus::probe_vulkan_loader();
-    const std::string loader_text =
-        lpoculus::vulkan_loader_summary(loader);
-    const std::string instance_text = instance_summary(probe, loader);
-    const std::string device_text = device_summary(probe, loader);
-    const std::string logical_device_text =
-        logical_device_summary(probe, loader);
-    const std::string session_text = session_summary(probe, loader);
-    const std::string swapchain_text =
-        swapchain_summary(probe, loader);
-    const std::string frame_text = frame_summary(probe, loader);
-    const std::string locate_text =
-        locate_views_summary(probe, loader);
-    const std::string projection_text =
-        projection_layer_summary(probe, loader);
-    const std::string clear_text =
-        swapchain_clear_summary(probe, loader);
-    const std::string submit_text =
-        layer_submit_summary(probe, loader);
-    const std::string filament_text =
-        filament_seam_text(probe, loader);
-    const std::string filament_frame_line =
-        filament_frame_text(probe, loader);
-    lpoculus::LpLog::i("startup", probe_text);
-    lpoculus::LpLog::i("startup", base_text);
-    lpoculus::LpLog::i("startup", loader_text);
-    lpoculus::LpLog::i("startup", instance_text);
-    lpoculus::LpLog::i("startup", device_text);
-    lpoculus::LpLog::i("startup", logical_device_text);
-    lpoculus::LpLog::i("startup", session_text);
-    lpoculus::LpLog::i("startup", swapchain_text);
-    lpoculus::LpLog::i("startup", frame_text);
-    lpoculus::LpLog::i("startup", locate_text);
-    lpoculus::LpLog::i("startup", projection_text);
-    lpoculus::LpLog::i("startup", clear_text);
-    lpoculus::LpLog::i("startup", submit_text);
-    lpoculus::LpLog::i("startup", filament_text);
-    lpoculus::LpLog::i("startup", filament_frame_line);
+    const std::vector<std::string> lines = startup_lines(
+        probe, session, base, loader, options);
+    for (const std::string& line : lines) {
+        lpoculus::LpLog::i("startup", line);
+        std::printf("%s\n", line.c_str());
+    }
     // Console build: no HTTP client, so this keeps everything
     // queued (and prints the count) instead of pretending to send.
     flush_and_prune(report_dir, reporter.get());
-    std::printf(
-        "%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n",
-                probe_text.c_str(), base_text.c_str(),
-                loader_text.c_str(), instance_text.c_str(),
-                device_text.c_str(), logical_device_text.c_str(),
-                session_text.c_str(), swapchain_text.c_str(),
-                frame_text.c_str(), locate_text.c_str(),
-                projection_text.c_str(),
-                clear_text.c_str(), submit_text.c_str(),
-                filament_text.c_str(),
-                filament_frame_line.c_str());
     std::printf("diagnostics: %zu queued report(s) in %s\n",
                 reporter->pending_count(), report_dir.c_str());
     return 0;

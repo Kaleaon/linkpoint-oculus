@@ -100,12 +100,108 @@ std::vector<std::string> validate_frame_loop_target(
     if (max_frames == 0)
         problems.push_back(
             "frame loop target is 0 frames — nothing to run");
-    if (max_frames > kFrameProbeMaxFrames)
+    if (max_frames > kSustainedVrMaxFrames)
         problems.push_back(
             "frame loop target " + std::to_string(max_frames) +
-            " exceeds the probe bound of " +
-            std::to_string(kFrameProbeMaxFrames) + " frames");
+            " exceeds the sustained-run cap of " +
+            std::to_string(kSustainedVrMaxFrames) + " frames");
     return problems;
+}
+
+uint32_t frame_ready_max_event_polls(uint32_t max_frames) {
+    return max_frames > kFrameProbeMaxFrames
+               ? kSustainedReadyMaxEventPolls
+               : kFrameProbeMaxEventPolls;
+}
+
+VrRunOptions parse_vr_run_args(
+    const std::vector<std::string>& args) {
+    VrRunOptions options;
+    bool saw_vr = false;
+    bool saw_frames = false;
+    uint32_t explicit_frames = 0;
+    const auto fail = [&options](const std::string& error) {
+        // Probe fallback: a typo never silently long-runs.
+        options.sustained = false;
+        options.frames = kVrRunProbeFrames;
+        options.error = error;
+        return options;
+    };
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string& arg = args[i];
+        if (arg == "--vr") {
+            if (saw_vr)
+                return fail("duplicate argument '--vr'");
+            saw_vr = true;
+        } else if (arg == "--vr-frames") {
+            if (saw_frames)
+                return fail(
+                    "duplicate argument '--vr-frames'");
+            saw_frames = true;
+            if (i + 1 >= args.size())
+                return fail(
+                    "argument '--vr-frames' needs a frame "
+                    "count (1.." +
+                    std::to_string(kSustainedVrMaxFrames) +
+                    ")");
+            const std::string& value = args[++i];
+            // Digits only, accumulated with an early cap
+            // stop so a huge literal cannot overflow.
+            uint64_t parsed = 0;
+            bool numeric = !value.empty();
+            for (const char c : value) {
+                if (c < '0' || c > '9') {
+                    numeric = false;
+                    break;
+                }
+                if (parsed <= kSustainedVrMaxFrames)
+                    parsed = parsed * 10 +
+                             static_cast<uint64_t>(c - '0');
+            }
+            if (!numeric)
+                return fail(
+                    "argument '--vr-frames' value '" + value +
+                    "' is not a frame count (1.." +
+                    std::to_string(kSustainedVrMaxFrames) +
+                    ")");
+            if (parsed == 0)
+                return fail(
+                    "argument '--vr-frames' value '0' is "
+                    "zero frames — nothing to run");
+            if (parsed > kSustainedVrMaxFrames)
+                return fail(
+                    "argument '--vr-frames' value '" + value +
+                    "' exceeds the sustained-run cap of " +
+                    std::to_string(kSustainedVrMaxFrames) +
+                    " frames");
+            explicit_frames = static_cast<uint32_t>(parsed);
+        } else {
+            return fail("unknown argument '" + arg +
+                        "' (expected --vr or "
+                        "--vr-frames N)");
+        }
+    }
+    if (saw_frames) {
+        options.sustained = true;
+        options.frames = explicit_frames;
+    } else if (saw_vr) {
+        options.sustained = true;
+        options.frames = kSustainedVrDefaultFrames;
+    }
+    return options;
+}
+
+std::string vr_run_options_summary(
+    const VrRunOptions& options) {
+    std::string out =
+        std::string("VR run: ") +
+        (options.sustained ? "sustained, " : "probe, ") +
+        std::to_string(options.frames) + " frames";
+    if (!options.error.empty())
+        out += " (argument error: " + options.error + ")";
+    else if (!options.sustained)
+        out += " (no --vr)";
+    return out;
 }
 
 std::vector<std::string> validate_frame_end_layers(
@@ -227,9 +323,10 @@ bool drain_events(XrInstance instance, XrSession session,
 FrameProbeAction wait_for_action(XrInstance instance,
                                  XrSession session, bool begun,
                                  XrFrameProbe* out,
-                                 const char* phase) {
-    for (uint32_t poll = 0; poll < kFrameProbeMaxEventPolls;
-         ++poll) {
+                                 const char* phase,
+                                 uint32_t max_polls =
+                                     kFrameProbeMaxEventPolls) {
+    for (uint32_t poll = 0; poll < max_polls; ++poll) {
         if (!drain_events(instance, session, out)) {
             out->reason = std::string("xrPollEvent failed while ") +
                           phase;
@@ -304,10 +401,13 @@ XrFrameProbe probe_xr_frame_cycle(
             }
         } session_hooks_guard{session_hooks};
 
-        // READY gate, bounded: no wearer, no hang.
+        // READY gate, bounded: no wearer, no hang. A
+        // sustained target (M19.28) waits up to 30 s so the
+        // wearer can don the headset; a probe keeps 500 ms.
         const FrameProbeAction ready_action = wait_for_action(
             instance, session, false, &out,
-            "waiting for READY");
+            "waiting for READY",
+            frame_ready_max_event_polls(max_frames));
         if (ready_action != FrameProbeAction::kBeginSession) {
             if (out.reason.empty())
                 out.reason =

@@ -856,6 +856,43 @@ it to the Scene; teardown removes it first. 10 new
 harness checks. Cube creation/rendering remain
 unexercised without a runtime.
 
+## M19.28 — sustained VR run option (Dec 21, 2026)
+
+First-hardware-test ergonomics. Plain startup runs ~14
+probe legs, each creating/destroying its own OpenXR/Vulkan
+session, and the final Filament leg sustains only 30
+frames — about a third of a second at 90 Hz, no time to
+don the headset and see the M19.27 spike cube. Now:
+
+- `linkpoint-oculus.exe --vr` runs sustained: 5400 frames
+  (about a minute at 90 Hz).
+- `linkpoint-oculus.exe --vr-frames N` sustains N frames
+  (1..54000, ten minutes at 90 Hz; explicit means
+  sustained even below the 90-frame probe bound).
+- A sustained run skips the intermediate probe legs
+  (instance/device/session/swapchain/frame/locate/
+  projection/clear/submit/seam, named in one skipped-legs
+  line) and runs only probe + base + Vulkan loader + the
+  Filament frame leg for the requested frames. Its READY
+  wait is bounded at 3000 polls x 10 ms (30 s to don the
+  headset) instead of the probe's 50 x 10 ms; the STOPPING
+  wait is unchanged.
+- No arguments is the probe run exactly as before. An
+  unknown argument, a missing/non-numeric/zero/over-cap
+  `--vr-frames` value, or a duplicate flag is a named
+  argument error and falls back to the 30-frame probe run
+  — a typo never silently long-runs. The chosen mode and
+  frame count are logged at startup either way.
+- `validate_frame_loop_target` now accepts 1..54000
+  (still rejecting 0 and over-cap by name); 90 remains the
+  probe bound that decides the READY-wait length.
+
+Parser, cap boundaries, and poll bound are pure and
+harness-pinned (13 new checks; stub 9902 checks / 0
+failures, SDK 9900 / 0). UNVERIFIED-ON-HEADSET
+stands: no sustained run has happened on a Rift yet —
+that first `--vr` run is the point of the option.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

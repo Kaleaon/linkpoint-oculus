@@ -3603,11 +3603,17 @@ int main(int argc, char** argv) {
                   validate_frame_loop_target(
                       kFrameProbeMaxFrames)
                       .empty() &&
-                  validate_frame_loop_target(0).size() == 1 &&
                   validate_frame_loop_target(
                       kFrameProbeMaxFrames + 1)
+                      .empty() &&
+                  validate_frame_loop_target(
+                      kSustainedVrMaxFrames)
+                      .empty() &&
+                  validate_frame_loop_target(0).size() == 1 &&
+                  validate_frame_loop_target(
+                      kSustainedVrMaxFrames + 1)
                           .size() == 1,
-              "xrloop: target bounded 1..90 by name");
+              "xrloop: target bounded 1..54000 by name");
         check(kXrLayerSubmitProbeFrames == 30 &&
                   validate_frame_loop_target(
                       kXrLayerSubmitProbeFrames)
@@ -3668,11 +3674,11 @@ int main(int argc, char** argv) {
         const ProbeResult absent;
         const XrLayerSubmitProbe over =
             probe_xr_layer_submit(absent, loader, "",
-                                  kFrameProbeMaxFrames + 1);
+                                  kSustainedVrMaxFrames + 1);
         check(!over.attempted && !over.layer_submitted &&
                   over.layers_submitted == 0 &&
                   over.frames_target ==
-                      kFrameProbeMaxFrames + 1 &&
+                      kSustainedVrMaxFrames + 1 &&
                   (!over.blockers.empty() ||
                    !over.reason.empty()),
               "xrloop: over-bound target blocks by name");
@@ -3688,6 +3694,116 @@ int main(int argc, char** argv) {
                   (!absent_loop.blockers.empty() ||
                    !absent_loop.reason.empty()),
               "xrloop: absent probe never reaches the loop");
+    }
+    // --- M19.28: sustained VR run options ---------------------------
+    {
+        const VrRunOptions none = parse_vr_run_args({});
+        check(!none.sustained && none.error.empty() &&
+                  none.frames == kVrRunProbeFrames &&
+                  none.frames == kXrLayerSubmitProbeFrames &&
+                  vr_run_options_summary(none) ==
+                      "VR run: probe, 30 frames (no --vr)",
+              "vrrun: no args is the probe run");
+        const VrRunOptions vr = parse_vr_run_args({"--vr"});
+        check(vr.sustained && vr.error.empty() &&
+                  vr.frames == kSustainedVrDefaultFrames &&
+                  vr.frames == 5400 &&
+                  vr_run_options_summary(vr) ==
+                      "VR run: sustained, 5400 frames",
+              "vrrun: --vr sustains the default minute");
+        const VrRunOptions explicit_frames =
+            parse_vr_run_args({"--vr-frames", "9000"});
+        check(explicit_frames.sustained &&
+                  explicit_frames.error.empty() &&
+                  explicit_frames.frames == 9000,
+              "vrrun: --vr-frames N sustains N");
+        check(parse_vr_run_args({"--vr-frames", "1"})
+                      .sustained &&
+                  parse_vr_run_args({"--vr-frames", "1"})
+                          .frames == 1 &&
+                  parse_vr_run_args({"--vr-frames", "54000"})
+                          .frames == kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"--vr-frames", "54000"})
+                      .error.empty(),
+              "vrrun: explicit bounds 1 and cap accepted");
+        check(parse_vr_run_args({"--vr", "--vr-frames", "60"})
+                      .frames == 60 &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "60", "--vr"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr", "--vr-frames", "60"})
+                      .sustained,
+              "vrrun: --vr with --vr-frames, count wins");
+        // Every error names itself and falls back to the
+        // probe run — never a silent long run on a typo.
+        const auto falls_back = [](const VrRunOptions& o) {
+            return !o.sustained && !o.error.empty() &&
+                   o.frames == kVrRunProbeFrames;
+        };
+        check(falls_back(
+                  parse_vr_run_args({"--vr-frames", "0"})) &&
+                  parse_vr_run_args({"--vr-frames", "0"})
+                          .error.find("zero") !=
+                      std::string::npos,
+              "vrrun: zero frames named, probe fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames", "54001"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames",
+                       "99999999999999999999"})) &&
+                  parse_vr_run_args({"--vr-frames", "54001"})
+                          .error.find("cap") !=
+                      std::string::npos,
+              "vrrun: over-cap named, probe fallback");
+        check(falls_back(
+                  parse_vr_run_args({"--vr-frames", "abc"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames", "12x"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames", "-5"})),
+              "vrrun: non-numeric named, probe fallback");
+        check(falls_back(parse_vr_run_args({"--vr-frames"})) &&
+                  parse_vr_run_args({"--vr-frames"})
+                          .error.find("needs a frame count") !=
+                      std::string::npos,
+              "vrrun: missing value named, probe fallback");
+        check(falls_back(parse_vr_run_args({"--vrr"})) &&
+                  parse_vr_run_args({"--vrr"})
+                          .error.find("unknown argument") !=
+                      std::string::npos,
+              "vrrun: unknown argument named, probe fallback");
+        check(falls_back(
+                  parse_vr_run_args({"--vr", "--vr"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames", "60", "--vr-frames",
+                       "60"})) &&
+                  parse_vr_run_args({"--vr", "--vr"})
+                          .error.find("duplicate") !=
+                      std::string::npos,
+              "vrrun: duplicates named, probe fallback");
+        check(vr_run_options_summary(
+                  parse_vr_run_args({"--vrr"}))
+                      .find("VR run: probe, 30 frames "
+                            "(argument error: unknown "
+                            "argument '--vrr'") == 0,
+              "vrrun: error summary names the fallback");
+        // READY wait: probe targets keep 500 ms, sustained
+        // targets get 30 s to don the headset.
+        check(frame_ready_max_event_polls(30) ==
+                      kFrameProbeMaxEventPolls &&
+                  frame_ready_max_event_polls(
+                      kFrameProbeMaxFrames) ==
+                      kFrameProbeMaxEventPolls &&
+                  frame_ready_max_event_polls(
+                      kFrameProbeMaxFrames + 1) ==
+                      kSustainedReadyMaxEventPolls &&
+                  frame_ready_max_event_polls(
+                      kSustainedVrDefaultFrames) ==
+                      kSustainedReadyMaxEventPolls &&
+                  kSustainedReadyMaxEventPolls *
+                          kFrameProbeEventPollSleepMs ==
+                      30000,
+              "vrrun: READY poll 50 probe, 3000 sustained");
     }
     // --- M19.20: Filament seam plan ---------------------------------
     {
