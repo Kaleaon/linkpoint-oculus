@@ -238,6 +238,7 @@
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
+#include "linkpoint_oculus/filament_seam_probe.h"
 #include "linkpoint_oculus/xr_layer_submit_probe.h"
 #include "linkpoint_oculus/xr_locate_views_probe.h"
 #include "linkpoint_oculus/xr_projection_layer_probe.h"
@@ -3674,6 +3675,137 @@ int main(int argc, char** argv) {
                    !absent_loop.reason.empty()),
               "xrloop: absent probe never reaches the loop");
     }
+    // --- M19.20: Filament seam plan ---------------------------------
+    {
+        int instance_storage = 0, physical_storage = 0,
+            device_storage = 0;
+        int image_storage[6] = {};
+        const std::vector<SwapchainEyeInputs> eyes = {
+            {2064, 2208, 1}, {2064, 2208, 1}};
+        const std::vector<std::vector<void*>> images = {
+            {&image_storage[0], &image_storage[1],
+             &image_storage[2]},
+            {&image_storage[3], &image_storage[4],
+             &image_storage[5]}};
+        const uint64_t usage =
+            kSwapchainUsageColorAttachmentBit |
+            kSwapchainUsageTransferDstBit;
+        const FilamentSeamPlan ready = build_filament_seam_plan(
+            &instance_storage, &physical_storage,
+            &device_storage, 0, 4, 43, usage, eyes, images,
+            true);
+        check(ready.ready() &&
+                  ready.filament_queue_index == 1 &&
+                  !ready.filament_queue_shared &&
+                  ready.shell_queue_index == 0 &&
+                  ready.depth_strategy ==
+                      FilamentDepthStrategy::
+                          kPlatformOwnedDepthImage,
+              "filament: ready plan gives Filament queue 1");
+        const FilamentSeamPlan single =
+            build_filament_seam_plan(
+                &instance_storage, &physical_storage,
+                &device_storage, 0, 1, 43, usage, eyes,
+                images, true);
+        check(single.ready() &&
+                  single.filament_queue_index == 0 &&
+                  single.filament_queue_shared,
+              "filament: single-queue family shares queue 0");
+        const FilamentSeamPlan unlinked =
+            build_filament_seam_plan(
+                &instance_storage, &physical_storage,
+                &device_storage, 0, 4, 43, usage, eyes,
+                images, false);
+        check(!unlinked.ready() &&
+                  unlinked.blockers.size() == 1 &&
+                  unlinked.blockers[0].find(
+                      "not linked") != std::string::npos,
+              "filament: unlinked build blocks by name");
+        const FilamentSeamPlan empty =
+            build_filament_seam_plan(nullptr, nullptr,
+                                     nullptr,
+                                     kNoQueueFamily, 0,
+                                     kNoFormat, 0, {}, {},
+                                     false);
+        check(!empty.ready() && empty.blockers.size() >= 8,
+              "filament: empty inputs name every blocker");
+        std::vector<SwapchainEyeInputs> msaa_eyes = eyes;
+        msaa_eyes[1].sample_count = 4;
+        const FilamentSeamPlan msaa =
+            build_filament_seam_plan(
+                &instance_storage, &physical_storage,
+                &device_storage, 0, 4, 43, usage, msaa_eyes,
+                images, true);
+        check(!msaa.ready() &&
+                  msaa.blockers[0].find("sample count") !=
+                      std::string::npos,
+              "filament: MSAA swapchain blocks by name");
+        std::vector<std::vector<void*>> repeated = images;
+        repeated[1][0] = repeated[0][0];
+        const FilamentSeamPlan dup =
+            build_filament_seam_plan(
+                &instance_storage, &physical_storage,
+                &device_storage, 0, 4, 43, usage, eyes,
+                repeated, true);
+        check(!dup.ready(),
+              "filament: repeated image handle blocks");
+
+        const FilamentEyeBundle bundle =
+            build_filament_eye_bundle(ready, 1);
+        check(bundle.ready() && bundle.colors.size() == 3 &&
+                  bundle.colors[0] == &image_storage[3] &&
+                  bundle.depth == nullptr &&
+                  bundle.color_format == 43 &&
+                  bundle.width == 2064 &&
+                  bundle.height == 2208 &&
+                  bundle.layer_count == 1 &&
+                  !bundle.is_protected,
+              "filament: eye bundle mirrors SwapChainBundle");
+        check(!build_filament_eye_bundle(ready, 2).ready() &&
+                  !build_filament_eye_bundle(unlinked, 0)
+                       .ready(),
+              "filament: bad eye / blocked plan, no bundle");
+        check(evaluate_filament_acquire(bundle, 2).ok() &&
+                  !evaluate_filament_acquire(bundle, 3).ok(),
+              "filament: acquire index bounded by bundle");
+
+        FilamentSeamProbe seam;
+        seam.attempted = seam.plan_ready = true;
+        seam.graphics_queue_family = 0;
+        seam.filament_queue_index = 1;
+        seam.filament_queue_shared = false;
+        seam.format = 43;
+        seam.eyes = eyes;
+        seam.images_per_eye = {3, 3};
+        check(filament_seam_summary(seam) ==
+                  "Filament seam plan ready (probe): shared "
+                  "VkDevice, queue family 0 (Filament queue "
+                  "1), format 43, 2064x2208, images 3/3, "
+                  "platform-owned depth",
+              "filament: ready summary is exact");
+        seam.plan_ready = false;
+        seam.blockers = unlinked.blockers;
+        check(filament_seam_summary(seam).find(
+                  "Filament seam plan blocked (probe): "
+                  "Filament is not linked") == 0,
+              "filament: blocked summary names the blocker");
+
+        // Live honesty: no runtime, no plan attempted.
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        const ProbeResult absent;
+        const FilamentSeamProbe absent_seam =
+            probe_filament_seam(absent, loader);
+        check(!absent_seam.attempted &&
+                  !absent_seam.plan_ready &&
+                  (!absent_seam.blockers.empty() ||
+                   !absent_seam.reason.empty()) &&
+                  filament_seam_summary(absent_seam).find(
+                      "Filament seam not attempted:") == 0,
+              "filament: absent probe never reaches the plan");
+    }
+
     // --- Base bridge honesty + login request shape -------------------
     {
         BaseBridge base;

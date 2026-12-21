@@ -905,6 +905,29 @@ for it. Full queue in docs/M19-CI.md.
   scene content over the clear) and the `lp_*` surfaces.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
+- [x] M19.20 Filament seam plan (Dec 21, 2026): the
+  least-proven seam settled against the pinned Filament
+  1.81 headers. Texture import is OpenGL/Metal only (no
+  VkImage import); the route is a custom
+  VulkanPlatform subclass + VulkanSharedContext on the
+  shell's VkDevice, one Filament swapchain per eye over
+  the OpenXR images, acquire returning the shell-acquired
+  index, present a no-op (xrEndFrame presents),
+  platform-owned depth. New filament_seam_probe builds/
+  validates that plan from the live handles inside the
+  begun frame (VkInstance/VkPhysicalDevice/queue count
+  now thread through the live-handle chain); the platform
+  subclass shape is pinned in filament_platform.h
+  (compiled only when Filament is linked; the 1.81
+  release tarballs lack bluevk/BlueVK.h, so subclassing
+  needs a Filament source build — named, not assumed).
+  No Engine is created yet: Filament not linked blocks
+  by name. Startup reports the seam line. 12 new harness
+  checks; stub 9791/0, SDK 9789/0. Next is linking
+  Filament (source build in CI) + Engine creation on the
+  shared context, then scene content over the clear and
+  the `lp_*` surfaces. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

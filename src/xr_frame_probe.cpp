@@ -395,6 +395,11 @@ XrFrameProbe probe_xr_frame_cycle(
                     live.images_per_eye;
                 live_frame.vk_device = live.vk_device;
                 live_frame.vk_queue = live.vk_queue;
+                live_frame.vk_instance = live.vk_instance;
+                live_frame.vk_physical_device =
+                    live.vk_physical_device;
+                live_frame.graphics_queue_count =
+                    live.graphics_queue_count;
                 live_frame.graphics_queue_family =
                     live.graphics_queue_family;
                 live_frame.usage_flags = live.usage_flags;

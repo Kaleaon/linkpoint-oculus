@@ -31,6 +31,7 @@
 #include "linkpoint_oculus/xr_frame_probe.h"
 #include "linkpoint_oculus/xr_locate_views_probe.h"
 #include "linkpoint_oculus/xr_projection_layer_probe.h"
+#include "linkpoint_oculus/filament_seam_probe.h"
 #include "linkpoint_oculus/xr_layer_submit_probe.h"
 #include "linkpoint_oculus/xr_swapchain_clear_probe.h"
 #include "linkpoint_oculus/xr_swapchain_probe.h"
@@ -204,6 +205,19 @@ std::string layer_submit_summary(
             lpoculus::kXrLayerSubmitProbeFrames));
 }
 
+// M19.20: the Filament seam plan built from the live
+// handles inside the begun frame (shared VkDevice, per-eye
+// bundles, queue assignment). Filament is not linked yet,
+// so today this prints why no Engine was created; on a
+// headset PC the plan leg still names that blocker until
+// the Engine leg lands.
+std::string filament_seam_text(
+    const lpoculus::ProbeResult& probe,
+    const lpoculus::VulkanLoaderProbe& loader) {
+    return lpoculus::filament_seam_summary(
+        lpoculus::probe_filament_seam(probe, loader));
+}
+
 // Flushes the report queue and deletes the files of the reports
 // that were accepted (2xx). Runs on a background thread at launch
 // and after login, never on the UI thread or the crash path.
@@ -287,6 +301,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         swapchain_clear_summary(probe, loader);
     const std::string submit_text =
         layer_submit_summary(probe, loader);
+    const std::string filament_text =
+        filament_seam_text(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
@@ -300,6 +316,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     lpoculus::LpLog::i("startup", projection_text);
     lpoculus::LpLog::i("startup", clear_text);
     lpoculus::LpLog::i("startup", submit_text);
+    lpoculus::LpLog::i("startup", filament_text);
     // Flush at launch on a background thread: a crashed run's queue
     // goes out first, without blocking the mirror window.
     lpoculus::DiagnosticsReporter* reporter_ptr = reporter.get();
@@ -342,6 +359,8 @@ int main() {
         swapchain_clear_summary(probe, loader);
     const std::string submit_text =
         layer_submit_summary(probe, loader);
+    const std::string filament_text =
+        filament_seam_text(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
@@ -355,18 +374,20 @@ int main() {
     lpoculus::LpLog::i("startup", projection_text);
     lpoculus::LpLog::i("startup", clear_text);
     lpoculus::LpLog::i("startup", submit_text);
+    lpoculus::LpLog::i("startup", filament_text);
     // Console build: no HTTP client, so this keeps everything
     // queued (and prints the count) instead of pretending to send.
     flush_and_prune(report_dir, reporter.get());
     std::printf(
-        "%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n",
+        "%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n",
                 probe_text.c_str(), base_text.c_str(),
                 loader_text.c_str(), instance_text.c_str(),
                 device_text.c_str(), logical_device_text.c_str(),
                 session_text.c_str(), swapchain_text.c_str(),
                 frame_text.c_str(), locate_text.c_str(),
                 projection_text.c_str(),
-                clear_text.c_str(), submit_text.c_str());
+                clear_text.c_str(), submit_text.c_str(),
+                filament_text.c_str());
     std::printf("diagnostics: %zu queued report(s) in %s\n",
                 reporter->pending_count(), report_dir.c_str());
     return 0;

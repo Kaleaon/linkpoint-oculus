@@ -284,6 +284,11 @@ struct XrFrameLiveHandles {
     void* vk_device = nullptr;  // VkDevice
     void* vk_queue = nullptr;   // VkQueue
     int32_t graphics_queue_family = kNoQueueFamily;
+    // Filament shared-context handles (M19.20), forwarded
+    // from the session leg.
+    void* vk_instance = nullptr;         // VkInstance
+    void* vk_physical_device = nullptr;  // VkPhysicalDevice
+    uint32_t graphics_queue_count = 0;
     uint64_t usage_flags = 0;
     int64_t format = kNoFormat;
     std::vector<std::vector<void*>> images;  // VkImage, per eye

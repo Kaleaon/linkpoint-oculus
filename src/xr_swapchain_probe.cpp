@@ -299,6 +299,11 @@ XrSwapchainProbe probe_create_xr_swapchains(
             live_swapchains.session = live.session;
             live_swapchains.vk_device = live.vk_device;
             live_swapchains.vk_queue = live.vk_queue;
+            live_swapchains.vk_instance = live.vk_instance;
+            live_swapchains.vk_physical_device =
+                live.vk_physical_device;
+            live_swapchains.graphics_queue_count =
+                live.graphics_queue_count;
             live_swapchains.graphics_queue_family =
                 live.graphics_queue_family;
             live_swapchains.usage_flags = inputs.usage_flags;

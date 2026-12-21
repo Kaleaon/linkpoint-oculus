@@ -396,6 +396,19 @@ XrVulkanSessionProbe probe_create_xr_vulkan_session(
             live.vk_queue = handles.queue;
             live.graphics_queue_family =
                 handles.graphics_queue_family;
+            live.vk_instance = handles.vk_instance;
+            live.vk_physical_device =
+                handles.physical_device;
+            if (selected &&
+                handles.graphics_queue_family >= 0 &&
+                static_cast<size_t>(
+                    handles.graphics_queue_family) <
+                    selected->queue_families.size())
+                live.graphics_queue_count =
+                    selected
+                        ->queue_families[static_cast<size_t>(
+                            handles.graphics_queue_family)]
+                        .queue_count;
             live.plan = &plan;
             live.probe = &probe;
             session_observer(live);

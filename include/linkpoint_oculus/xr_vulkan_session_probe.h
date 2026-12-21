@@ -156,6 +156,12 @@ struct XrSessionLiveHandles {
     void* vk_device = nullptr;  // VkDevice
     void* vk_queue = nullptr;   // VkQueue
     int32_t graphics_queue_family = kNoQueueFamily;
+    // VkInstance + VkPhysicalDevice + the graphics family's
+    // queue count (M19.20): Filament's VulkanSharedContext
+    // needs all three alongside the device.
+    void* vk_instance = nullptr;         // VkInstance
+    void* vk_physical_device = nullptr;  // VkPhysicalDevice
+    uint32_t graphics_queue_count = 0;
     const VulkanSessionPlan* plan = nullptr;
     const ProbeResult* probe = nullptr;
 };

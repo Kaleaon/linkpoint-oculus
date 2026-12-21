@@ -591,6 +591,47 @@ harness checks; stub 9779 checks / 0 failures, SDK
 9777 / 0. UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.20 — Filament seam plan (Dec 21, 2026)
+
+The Filament seam route, settled by reading the pinned
+Filament 1.81 headers: `Texture::Builder::import` takes
+only OpenGL texture ids and Metal textures, so an OpenXR
+VkImage cannot be imported as a Filament texture. The
+supported route is a custom
+`filament::backend::VulkanPlatform` subclass whose
+`createSwapChain`/`getSwapChainBundle`/`acquire`/
+`present` are virtual, with `VulkanSharedContext`
+(VkInstance, VkPhysicalDevice, VkDevice, graphics queue
+family + index) passed via `Engine::Builder::sharedContext`
+— the header calls this specifically necessary for
+overriding the swapchain API. One Filament swapchain per
+eye over that eye's OpenXR images; acquire returns the
+index the shell already acquired from OpenXR; present is
+a no-op towards the runtime (`xrEndFrame` presents); the
+bundle depth image is platform-owned (OpenXR is
+colour-only); Filament gets queue index 1 when the family
+has it, else shares queue 0 serialized.
+
+`filament_seam_probe` builds and validates that plan from
+the live handles inside the begun frame (VkInstance,
+VkPhysicalDevice, and the graphics queue count now thread
+through the session/swapchain/frame live handles), with
+pure per-eye bundle and acquire-index builders. The
+platform subclass shape is pinned in
+`filament_platform.h`, compiled only under
+`LINKPOINT_OCULUS_HAVE_FILAMENT`; it was syntax-checked
+against the 1.81 headers locally. Verified finding: the
+1.81 release tarballs do not ship `bluevk/BlueVK.h`, which
+`VulkanPlatform.h` includes — subclassing needs a
+Filament source build, not just release headers. No
+Engine is created yet; Filament not linked is a named
+blocker in the plan. Startup reports the seam line
+(today not attempted: no runtime). 12 new harness
+checks; stub 9791 checks / 0 failures, SDK 9789 / 0.
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+stand. Next: Filament source build in CI + Engine
+creation on the shared context.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
