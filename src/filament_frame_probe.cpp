@@ -233,15 +233,30 @@ static std::string panel_segment(
         probe.panel_presses == 0 &&
         probe.panel_clicks == 0)
         return ", panel not hovered";
-    return ", panel hover left " +
-           std::to_string(probe.panel_left_hover_frames) +
-           " frame(s), right " +
-           std::to_string(probe.panel_right_hover_frames) +
-           " frame(s), " +
-           std::to_string(probe.panel_presses) +
-           " press(es), " +
-           std::to_string(probe.panel_clicks) +
-           " click(s)";
+    std::string out =
+        ", panel hover left " +
+        std::to_string(probe.panel_left_hover_frames) +
+        " frame(s), right " +
+        std::to_string(probe.panel_right_hover_frames) +
+        " frame(s), " +
+        std::to_string(probe.panel_presses) +
+        " press(es), " +
+        std::to_string(probe.panel_clicks) + " click(s)";
+    // M19.37: button clicks + final toggles, named
+    // whenever the panel was touched at all.
+    out += ", buttons spin " +
+           std::to_string(probe.panel_button_clicks[0]) +
+           "/rays " +
+           std::to_string(probe.panel_button_clicks[1]) +
+           "/cube " +
+           std::to_string(probe.panel_button_clicks[2]) +
+           " click(s), spin " +
+           (probe.panel_toggles[0] ? "on" : "off") +
+           ", rays " +
+           (probe.panel_toggles[1] ? "on" : "off") +
+           ", cube " +
+           (probe.panel_toggles[2] ? "on" : "off");
+    return out;
 }
 
 // M19.30: the joined Touch outcome as a summary
@@ -700,8 +715,21 @@ FilamentFrameProbe probe_filament_frame(
         // scene state the plan did not predict: mark
         // broken and let the clear write the frame (no
         // GPU work queued yet, so the fallback is safe).
+        // M19.37 rays toggle: panel interaction above
+        // used the real rays; the scene gets hidden
+        // rays while the toggle is off (pointer still
+        // works, so it can be clicked back on).
+        FilamentRayFramePlan scene_rays = ray_frame;
+        if (!panel_outcome.toggles[static_cast<size_t>(
+                FilamentPanelButton::kAimRays)]) {
+            for (int hand = 0; hand < 2; ++hand) {
+                scene_rays.hands[hand].visible = false;
+                scene_rays.hands[hand].blocker =
+                    "aim rays toggled off on the panel";
+            }
+        }
         const FilamentSceneDecision rays_updated =
-            scene->update_aim_rays(*engine, ray_frame);
+            scene->update_aim_rays(*engine, scene_rays);
         if (!rays_updated.ok()) {
             out.engine_broken = true;
             note_reason("Filament aim-ray update refused: " +
@@ -712,7 +740,7 @@ FilamentFrameProbe probe_filament_frame(
         // M19.36: panel colour state beside the rays,
         // before the eyes render; same refusal shape.
         const FilamentSceneDecision panel_updated =
-            scene->update_panel(panel_outcome.state);
+            scene->update_panel(panel_outcome);
         if (!panel_updated.ok()) {
             out.engine_broken = true;
             note_reason("Filament panel update refused: " +
@@ -856,11 +884,11 @@ FilamentFrameProbe probe_filament_frame(
         // M19.35: count the ray decision only now — a
         // rendered, present-verified frame is the only
         // one where "shown" is true.
-        if (ray_frame.hands[kLeftHand].visible)
+        if (scene_rays.hands[kLeftHand].visible)
             ++out.aim_ray_left_shown_frames;
         else
             ++out.aim_ray_left_hidden_frames;
-        if (ray_frame.hands[kRightHand].visible)
+        if (scene_rays.hands[kRightHand].visible)
             ++out.aim_ray_right_shown_frames;
         else
             ++out.aim_ray_right_hidden_frames;
@@ -874,6 +902,14 @@ FilamentFrameProbe probe_filament_frame(
             static_cast<uint32_t>(panel_outcome.presses);
         out.panel_clicks +=
             static_cast<uint32_t>(panel_outcome.clicks);
+        for (size_t button = 0;
+             button < kFilamentPanelButtonCount; ++button) {
+            out.panel_button_clicks[button] +=
+                static_cast<uint32_t>(
+                    panel_outcome.button_clicks[button]);
+            out.panel_toggles[button] =
+                panel_outcome.toggles[button];
+        }
 #endif
     };
 

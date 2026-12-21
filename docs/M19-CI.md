@@ -1173,6 +1173,22 @@ runtime on the runner draws or hovers the panel.
 UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 stand.
 
+## M19.37 panel buttons
+
+Three toggle buttons on the panel front (spin /
+rays / cube, all default on): shared quad buffers,
+own instance/entity per button in the scene,
+teardown before the panel and cube material. The
+frame leg applies toggles per frame — spin frame
+advances only while on, scene rays hide while off
+(pointer unaffected), cube entity leaves/joins.
+CI's filament-windows job is the compile/link
+proof; no runtime draws or clicks them.
+
+11 new harness checks (stub 10035 / 0, SDK
+10032 / 0). UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

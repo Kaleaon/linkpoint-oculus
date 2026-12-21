@@ -24,6 +24,60 @@ constexpr double kPanelCorners[4][3] = {
 
 }  // namespace
 
+const char* filament_panel_button_name(
+    FilamentPanelButton button) {
+    switch (button) {
+        case FilamentPanelButton::kCubeSpin:
+            return "spin";
+        case FilamentPanelButton::kAimRays:
+            return "rays";
+        case FilamentPanelButton::kCubeVisible:
+            return "cube";
+    }
+    return "unknown";
+}
+
+int filament_panel_button_at(double u, double v) {
+    if (!std::isfinite(u) || !std::isfinite(v)) return -1;
+    // Button v span: centred, height ratio of panel.
+    const double v_half =
+        kFilamentPanelButtonHeightM /
+        kFilamentPanelHeightM / 2.0;
+    if (v < 0.5 - v_half || v > 0.5 + v_half) return -1;
+    const double u_half = kFilamentPanelButtonWidthM /
+                          kFilamentPanelWidthM / 2.0;
+    for (size_t button = 0;
+         button < kFilamentPanelButtonCount; ++button) {
+        const double u_center =
+            0.5 + kFilamentPanelButtonCenterXM[button] /
+                      kFilamentPanelWidthM;
+        if (u >= u_center - u_half &&
+            u <= u_center + u_half)
+            return static_cast<int>(button);
+    }
+    return -1;  // gap between buttons toggles nothing
+}
+
+void filament_panel_button_color(
+    FilamentPanelButton button, bool on, bool hovered,
+    bool pressed, double out[4]) {
+    if (!out) return;
+    if (pressed) {
+        for (int axis = 0; axis < 4; ++axis)
+            out[axis] = kFilamentPanelPressedColor[axis];
+        return;
+    }
+    const double* hue = kFilamentPanelButtonOnColors
+        [static_cast<size_t>(button) %
+         kFilamentPanelButtonCount];
+    for (int axis = 0; axis < 3; ++axis) {
+        double value = on ? hue[axis] : hue[axis] * 0.22;
+        if (hovered) value += (1.0 - value) * 0.45;
+        out[axis] = value;
+    }
+    out[3] = 1.0;
+}
+
 const char* filament_panel_state_name(
     FilamentPanelState state) {
     switch (state) {
@@ -107,6 +161,39 @@ FilamentPanelPlan build_filament_panel_plan(
     const uint32_t local[6] = {0, 1, 2, 0, 2, 3};
     for (size_t k = 0; k < kFilamentPanelIndexCount; ++k)
         plan.indices[k] = local[k];
+    // M19.37 buttons: centred quad, same winding,
+    // white vertices (uColor carries the state);
+    // per-button translation-only world matrix at
+    // panel centre + column offset, in front (+z).
+    const double bw = kFilamentPanelButtonWidthM / 2;
+    const double bh = kFilamentPanelButtonHeightM / 2;
+    const double button_corners[4][2] = {
+        {-bw, -bh}, {bw, -bh}, {bw, bh}, {-bw, bh}};
+    for (size_t vertex = 0;
+         vertex < kFilamentPanelVertexCount; ++vertex) {
+        plan.button_vertices[vertex].position[0] =
+            static_cast<float>(button_corners[vertex][0]);
+        plan.button_vertices[vertex].position[1] =
+            static_cast<float>(button_corners[vertex][1]);
+        plan.button_vertices[vertex].position[2] = 0.0f;
+        for (int axis = 0; axis < 4; ++axis)
+            plan.button_vertices[vertex].color[axis] =
+                1.0f;
+    }
+    for (size_t k = 0; k < kFilamentPanelIndexCount; ++k)
+        plan.button_indices[k] = local[k];
+    for (size_t button = 0;
+         button < kFilamentPanelButtonCount; ++button) {
+        double* m = plan.button_world_matrices[button];
+        m[0] = m[5] = m[10] = m[15] = 1.0;
+        m[12] = kFilamentPanelCenterXr[0] +
+                kFilamentPanelButtonCenterXM[button];
+        m[13] = kFilamentPanelCenterXr[1];
+        m[14] = kFilamentPanelCenterXr[2] +
+                kFilamentPanelButtonFrontZM;
+    }
+    plan.button_bounding_half_extent[0] = bw;
+    plan.button_bounding_half_extent[1] = bh;
     return plan;
 }
 
@@ -123,7 +210,8 @@ std::string filament_panel_plan_summary(
                     : "");
     }
     return "Filament panel plan ready: one world-fixed "
-           "quad, shared cube material, own instance, "
+           "quad with three toggle buttons (spin/rays/"
+           "cube), shared cube material, own instances, "
            "idle/hover/pressed colours, created in scene";
 }
 
@@ -166,17 +254,36 @@ FilamentPanelInteraction::collect() {
         outcome.hover[hand] =
             pointers_[hand].hover().panel_id ==
             kFilamentPanelId;
+        if (outcome.hover[hand])
+            outcome.hover_button[hand] =
+                filament_panel_button_at(
+                    pointers_[hand].hover().u,
+                    pointers_[hand].hover().v);
         for (const UiEvent& event :
              pointers_[hand].events()) {
             if (event.kind == UiEventKind::kPress) {
                 press_outstanding_[hand] = true;
+                pressed_button_[hand] =
+                    filament_panel_button_at(event.u,
+                                             event.v);
                 ++outcome.presses;
             } else if (event.kind ==
                        UiEventKind::kRelease) {
                 press_outstanding_[hand] = false;
+                pressed_button_[hand] = -1;
             } else if (event.kind ==
                        UiEventKind::kClick) {
                 ++outcome.clicks;
+                // M19.37: a click on a button flips
+                // its toggle; a gap click flips
+                // nothing (button -1).
+                const int button =
+                    filament_panel_button_at(event.u,
+                                             event.v);
+                if (button >= 0) {
+                    toggles_[button] = !toggles_[button];
+                    ++outcome.button_clicks[button];
+                }
             }
         }
     }
@@ -189,6 +296,25 @@ FilamentPanelInteraction::collect() {
     else
         state_ = FilamentPanelState::kIdle;
     outcome.state = state_;
+    outcome.pressed_button =
+        pressed_button_[kLeftHand] >= 0
+            ? pressed_button_[kLeftHand]
+            : pressed_button_[kRightHand];
+    for (size_t button = 0;
+         button < kFilamentPanelButtonCount; ++button) {
+        outcome.toggles[button] = toggles_[button];
+        const bool hovered =
+            outcome.hover_button[kLeftHand] ==
+                static_cast<int>(button) ||
+            outcome.hover_button[kRightHand] ==
+                static_cast<int>(button);
+        filament_panel_button_color(
+            static_cast<FilamentPanelButton>(button),
+            toggles_[button], hovered,
+            outcome.pressed_button ==
+                static_cast<int>(button),
+            outcome.button_colors[button]);
+    }
     return outcome;
 }
 
@@ -241,6 +367,14 @@ std::string filament_panel_outcome_summary(
                " press(es), " +
                std::to_string(outcome.clicks) +
                " click(s)";
+    out += ", buttons";
+    for (size_t button = 0;
+         button < kFilamentPanelButtonCount; ++button) {
+        out += button == 0 ? " " : ", ";
+        out += filament_panel_button_name(
+            static_cast<FilamentPanelButton>(button));
+        out += outcome.toggles[button] ? " on" : " off";
+    }
     return out;
 }
 

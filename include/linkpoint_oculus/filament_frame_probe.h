@@ -203,6 +203,10 @@ struct FilamentFrameProbe {
     uint32_t panel_right_hover_frames = 0;
     uint32_t panel_presses = 0;
     uint32_t panel_clicks = 0;
+    // M19.37: per-button clicks (spin/rays/cube) on
+    // rendered frames + final toggle truth.
+    uint32_t panel_button_clicks[3] = {0, 0, 0};
+    bool panel_toggles[3] = {true, true, true};
     std::vector<std::string> decision_blockers;
     XrSwapchainClearProbe clear_probe;
     std::vector<std::string> blockers;

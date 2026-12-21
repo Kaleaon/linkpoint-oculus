@@ -59,7 +59,37 @@ filament::math::mat4 to_mat4(const double m[16]) {
 void XrFilamentScene::rollback_create(
     filament::Engine* engine) {
     if (engine != nullptr) {
-        // Panel first (created after the rays; its
+        // Buttons first (created last; instances
+        // borrow the cube material).
+        for (size_t button = kFilamentPanelButtonCount;
+             button-- > 0;) {
+            if (scene_ != nullptr &&
+                button_entities_[button]) {
+                scene_->remove(button_entities_[button]);
+            }
+            if (button_entities_[button]) {
+                engine->getRenderableManager().destroy(
+                    button_entities_[button]);
+                engine->getTransformManager().destroy(
+                    button_entities_[button]);
+                utils::EntityManager::get().destroy(
+                    button_entities_[button]);
+                button_entities_[button] = utils::Entity{};
+            }
+            if (button_instances_[button] != nullptr) {
+                engine->destroy(button_instances_[button]);
+                button_instances_[button] = nullptr;
+            }
+        }
+        if (button_indices_ != nullptr) {
+            engine->destroy(button_indices_);
+            button_indices_ = nullptr;
+        }
+        if (button_vertices_ != nullptr) {
+            engine->destroy(button_vertices_);
+            button_vertices_ = nullptr;
+        }
+        // Panel next (created after the rays; its
         // instance borrows the cube material).
         if (scene_ != nullptr && panel_entity_) {
             scene_->remove(panel_entity_);
@@ -114,8 +144,10 @@ void XrFilamentScene::rollback_create(
             engine->destroy(ray_vertices_);
             ray_vertices_ = nullptr;
         }
-        if (scene_ != nullptr && cube_entity_) {
+        if (scene_ != nullptr && cube_entity_ &&
+            cube_in_scene_) {
             scene_->remove(cube_entity_);
+            cube_in_scene_ = false;
         }
         if (cube_entity_) {
             engine->getRenderableManager().destroy(cube_entity_);
@@ -315,6 +347,7 @@ FilamentSceneDecision XrFilamentScene::create(
         .receiveShadows(false)
         .build(*filament_engine, cube_entity_);
     scene_->addEntity(cube_entity_);
+    cube_in_scene_ = true;
 
     // M19.35 aim rays, in plan order: unit-box buffers,
     // then per hand an instance of the cube's material
@@ -466,6 +499,83 @@ FilamentSceneDecision XrFilamentScene::create(
         .receiveShadows(false)
         .build(*filament_engine, panel_entity_);
     scene_->addEntity(panel_entity_);
+
+    // M19.37 buttons on the panel front: shared quad
+    // buffers, per button an instance (on-hue), entity
+    // + translation transform, renderable, in scene.
+    button_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(static_cast<uint32_t>(
+                kFilamentPanelVertexCount))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    button_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            panel_plan.button_vertices.data(),
+            sizeof(panel_plan.button_vertices)));
+    button_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(static_cast<uint32_t>(
+                kFilamentPanelIndexCount))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    button_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            panel_plan.button_indices.data(),
+            sizeof(panel_plan.button_indices)));
+    for (size_t button = 0;
+         button < kFilamentPanelButtonCount; ++button) {
+        button_instances_[button] =
+            cube_material_->createInstance();
+        const double* hue =
+            kFilamentPanelButtonOnColors[button];
+        button_instances_[button]->setParameter(
+            "uColor",
+            filament::math::float4(
+                static_cast<float>(hue[0]),
+                static_cast<float>(hue[1]),
+                static_cast<float>(hue[2]),
+                static_cast<float>(hue[3])));
+        button_entities_[button] =
+            utils::EntityManager::get().create();
+        filament_engine->getTransformManager().create(
+            button_entities_[button],
+            filament::TransformManager::Instance{},
+            to_mat4(panel_plan
+                        .button_world_matrices[button]));
+        filament::RenderableManager::Builder(1)
+            .boundingBox(
+                {{0.0f, 0.0f, 0.0f},
+                 {static_cast<float>(
+                      panel_plan
+                          .button_bounding_half_extent[0]),
+                  static_cast<float>(
+                      panel_plan
+                          .button_bounding_half_extent[1]),
+                  static_cast<float>(
+                      panel_plan
+                          .button_bounding_half_extent[2])}})
+            .material(0, button_instances_[button])
+            .geometry(0,
+                      filament::RenderableManager::
+                          PrimitiveType::TRIANGLES,
+                      button_vertices_, button_indices_)
+            .castShadows(false)
+            .receiveShadows(false)
+            .build(*filament_engine,
+                   button_entities_[button]);
+        scene_->addEntity(button_entities_[button]);
+    }
     return begun;
 }
 
@@ -510,7 +620,7 @@ FilamentSceneDecision XrFilamentScene::update_aim_rays(
 }
 
 FilamentSceneDecision XrFilamentScene::update_panel(
-    FilamentPanelState state) {
+    const FilamentPanelFrameOutcome& outcome) {
     if (!live() || scene_ == nullptr ||
         panel_instance_ == nullptr || !panel_created()) {
         return failed(lifecycle_,
@@ -524,7 +634,7 @@ FilamentSceneDecision XrFilamentScene::update_panel(
                       "feed it before the eyes render");
     }
     const double* color =
-        filament_panel_state_color(state);
+        filament_panel_state_color(outcome.state);
     panel_instance_->setParameter(
         "uColor",
         filament::math::float4(
@@ -532,6 +642,32 @@ FilamentSceneDecision XrFilamentScene::update_panel(
             static_cast<float>(color[1]),
             static_cast<float>(color[2]),
             static_cast<float>(color[3])));
+    // M19.37: button colours + spin/cube toggles.
+    for (size_t button = 0;
+         button < kFilamentPanelButtonCount; ++button) {
+        const double* button_color =
+            outcome.button_colors[button];
+        button_instances_[button]->setParameter(
+            "uColor",
+            filament::math::float4(
+                static_cast<float>(button_color[0]),
+                static_cast<float>(button_color[1]),
+                static_cast<float>(button_color[2]),
+                static_cast<float>(button_color[3])));
+    }
+    cube_spin_enabled_ = outcome.toggles[static_cast<
+        size_t>(FilamentPanelButton::kCubeSpin)];
+    if (cube_spin_enabled_) ++cube_spin_frame_;
+    const bool cube_visible = outcome.toggles[static_cast<
+        size_t>(FilamentPanelButton::kCubeVisible)];
+    if (cube_visible && !cube_in_scene_ && cube_entity_) {
+        scene_->addEntity(cube_entity_);
+        cube_in_scene_ = true;
+    } else if (!cube_visible && cube_in_scene_ &&
+               cube_entity_) {
+        scene_->remove(cube_entity_);
+        cube_in_scene_ = false;
+    }
     FilamentSceneDecision decision;
     decision.state = lifecycle_.state();
     decision.generation = lifecycle_.generation();
@@ -588,13 +724,14 @@ FilamentSceneDecision XrFilamentScene::render_eye(
     options.discard = plan_.renderer_discard;
     renderer_->setClearOptions(options);
 
-    // M19.27 cube spin: frame index = completed frames,
-    // so both eyes see the same cube this frame.
+    // M19.27 cube spin, M19.37 panel toggle: the spin
+    // frame advances in update_panel only while spin
+    // is on, so both eyes agree and off freezes the
+    // angle instead of jumping on resume.
     if (cube_entity_) {
         double world[16];
         if (filament_cube_world_matrix(
-                scene_config_,
-                lifecycle_.frames_completed(), world)) {
+                scene_config_, cube_spin_frame_, world)) {
             auto& transforms =
                 engine.engine()->getTransformManager();
             transforms.setTransform(
@@ -639,9 +776,32 @@ FilamentSceneDecision XrFilamentScene::destroy(
     // Scene, Renderer — before swapchains/Engine.
     filament::Engine* filament_engine = engine.engine();
     if (filament_engine != nullptr) {
-        // Panel first (its plan teardown order) — its
-        // instance borrows the cube material, so it
-        // dies before it.
+        // Buttons first (created last), then panel —
+        // instances borrow the cube material, so they
+        // die before it.
+        for (size_t button = kFilamentPanelButtonCount;
+             button-- > 0;) {
+            if (scene_ != nullptr &&
+                button_entities_[button]) {
+                scene_->remove(button_entities_[button]);
+            }
+            if (button_entities_[button]) {
+                filament_engine->getRenderableManager()
+                    .destroy(button_entities_[button]);
+                filament_engine->getTransformManager()
+                    .destroy(button_entities_[button]);
+                utils::EntityManager::get().destroy(
+                    button_entities_[button]);
+                button_entities_[button] = utils::Entity{};
+            }
+            filament_engine->destroy(
+                button_instances_[button]);
+            button_instances_[button] = nullptr;
+        }
+        filament_engine->destroy(button_indices_);
+        button_indices_ = nullptr;
+        filament_engine->destroy(button_vertices_);
+        button_vertices_ = nullptr;
         if (scene_ != nullptr && panel_entity_) {
             scene_->remove(panel_entity_);
         }
@@ -687,8 +847,10 @@ FilamentSceneDecision XrFilamentScene::destroy(
         ray_vertices_ = nullptr;
         // Cube next (its plan teardown order), while the
         // Scene it was added to is still alive.
-        if (scene_ != nullptr && cube_entity_) {
+        if (scene_ != nullptr && cube_entity_ &&
+            cube_in_scene_) {
             scene_->remove(cube_entity_);
+            cube_in_scene_ = false;
         }
         if (cube_entity_) {
             filament_engine->getRenderableManager().destroy(

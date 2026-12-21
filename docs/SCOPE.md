@@ -1381,6 +1381,31 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.37 Panel buttons (Dec 21, 2026): the
+  panel gets content — three toggle buttons on its
+  front (columns left-to-right: cube spin teal, aim
+  rays amber, cube visible orange; 0.24 x 0.36 m
+  quads 1 cm in front of the face, shared buffers,
+  own instance/entity each, created in scene, torn
+  down before the panel). All default on; a click
+  on a button flips its toggle, a gap click flips
+  nothing. Button colour: full hue on, dark off,
+  brightened hover, green pressed. Applied per
+  frame: spin frame advances only while spin is on
+  (cube freezes at its angle), rays hide in the
+  scene while off (pointer still works, so they
+  click back on; shown/hidden counts follow the
+  scene truth), cube entity leaves/joins the scene.
+  No text yet — position, colour, and the summary
+  line name them. Frame summary names per-button
+  clicks + final toggles on rendered frames. 11 new
+  harness checks; stub 10035/0, SDK 10032/0. No
+  runtime here, so button rendering/click feel not
+  exercised. Next is first hardware run / panel
+  text. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

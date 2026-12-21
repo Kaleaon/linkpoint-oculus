@@ -55,6 +55,21 @@
 //     eyes render; vertex colours are white, shared
 //     cube material, own instance — as the rays.
 //
+// M19.37 panel content: three toggle buttons on the
+// panel front (z = +0.01, toward the user), columns
+// left-to-right: cube spin, aim rays, cube visible —
+// all default ON, each click on a button flips its
+// toggle and the frame leg applies it (spin freezes
+// at its angle, rays hide while the pointer still
+// works, cube leaves/joins the scene). A click in a
+// gap between buttons (or above/below them) is a
+// panel click that toggles nothing, by design.
+// Button colour: per-button hue (teal/amber/orange),
+// full when on, dark when off, brightened on hover,
+// green while pressed. No text yet — position +
+// colour + the summary line name them; a text atlas
+// is its own leg.
+//
 // The panel entity is created IN the scene at scene
 // create (always visible, idle colour); teardown
 // removes/destroys it before the cube material dies
@@ -106,6 +121,39 @@ constexpr double kFilamentPanelHoverColor[4] = {0.35, 0.45,
 constexpr double kFilamentPanelPressedColor[4] = {
     0.25, 0.85, 0.40, 1.0};
 
+// M19.37 buttons, left to right. Geometry: one
+// centred quad (0.24 x 0.36 m) instanced three
+// times; centres at panel-local x -0.3/0/+0.3,
+// y 0, z +0.01 in front of the panel face.
+enum class FilamentPanelButton {
+    kCubeSpin = 0,
+    kAimRays = 1,
+    kCubeVisible = 2,
+};
+constexpr size_t kFilamentPanelButtonCount = 3;
+constexpr double kFilamentPanelButtonWidthM = 0.24;
+constexpr double kFilamentPanelButtonHeightM = 0.36;
+constexpr double kFilamentPanelButtonCenterXM[3] = {
+    -0.3, 0.0, 0.3};
+constexpr double kFilamentPanelButtonFrontZM = 0.01;
+// On-state hues: teal spin, amber rays, orange cube.
+constexpr double kFilamentPanelButtonOnColors[3][4] = {
+    {0.10, 0.75, 0.70, 1.0},
+    {0.95, 0.65, 0.15, 1.0},
+    {0.95, 0.40, 0.15, 1.0}};
+
+const char* filament_panel_button_name(
+    FilamentPanelButton button);
+// Button under panel u/v, or -1 in a gap / above /
+// below / non-finite. u/v are UiHit coordinates.
+int filament_panel_button_at(double u, double v);
+// One button's uColor this frame into out[4]:
+// pressed green beats hover-brightened beats
+// on-hue / dark-off.
+void filament_panel_button_color(
+    FilamentPanelButton button, bool on, bool hovered,
+    bool pressed, double out[4]);
+
 const char* filament_panel_state_name(
     FilamentPanelState state);
 
@@ -153,6 +201,17 @@ struct FilamentPanelPlan {
                                0, 0, 1, 0, 0, 0, 0, 1};
     double bounding_center[3] = {0.0, 0.0, 0.0};
     double bounding_half_extent[3] = {0.45, 0.3, 0.001};
+    // M19.37 buttons: shared centred quad buffers,
+    // one world matrix (translation only) per button.
+    std::array<FilamentCubeVertex,
+               kFilamentPanelVertexCount>
+        button_vertices{};
+    std::array<uint32_t, kFilamentPanelIndexCount>
+        button_indices{};
+    double button_world_matrices
+        [kFilamentPanelButtonCount][16] = {};
+    double button_bounding_half_extent[3] = {0.12, 0.18,
+                                             0.001};
     std::vector<FilamentPanelCreateStep> creation_order;
     std::vector<FilamentPanelTeardownStep> teardown_order;
     std::vector<std::string> blockers;
@@ -188,6 +247,18 @@ struct FilamentPanelFrameOutcome {
     int presses = 0;
     int clicks = 0;
     FilamentPanelState state = FilamentPanelState::kIdle;
+    // M19.37: button under each hand's hover (-1
+    // none), button pressed by either hand (-1
+    // none), button clicks this frame, the toggle
+    // truth after them, and each button's uColor.
+    int hover_button[2] = {-1, -1};
+    int pressed_button = -1;
+    int button_clicks[kFilamentPanelButtonCount] = {0, 0,
+                                                    0};
+    bool toggles[kFilamentPanelButtonCount] = {true, true,
+                                               true};
+    double button_colors[kFilamentPanelButtonCount][4] =
+        {};
 };
 
 // Both hands' pointers against the one panel. Owns
@@ -214,6 +285,9 @@ public:
     FilamentPanelFrameOutcome update_no_ray();
 
     FilamentPanelState state() const { return state_; }
+    bool toggle(FilamentPanelButton button) const {
+        return toggles_[static_cast<size_t>(button)];
+    }
     // Current hover hit for a hand (panel_id -1 when
     // not hovering) — u/v for diagnostics/harness.
     const UiHit& hover(int hand) const {
@@ -227,13 +301,16 @@ private:
 
     std::array<UiPointer, 2> pointers_;
     bool press_outstanding_[2] = {false, false};
+    int pressed_button_[2] = {-1, -1};
+    bool toggles_[kFilamentPanelButtonCount] = {true, true,
+                                                true};
     FilamentPanelState state_ = FilamentPanelState::kIdle;
 };
 
 // One human line for an outcome, e.g. "panel hover
-// left, state hover", "panel pressed, state pressed,
-// 1 press(es), 0 click(s)", "panel not hovered,
-// state idle".
+// left, state hover, buttons spin on, rays on, cube
+// on", "panel not hovered, state idle, buttons spin
+// off, rays on, cube on".
 std::string filament_panel_outcome_summary(
     const FilamentPanelFrameOutcome& outcome);
 

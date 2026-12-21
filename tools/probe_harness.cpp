@@ -6091,6 +6091,160 @@ int main(int argc, char** argv) {
                           .find("panel not hovered") !=
                       std::string::npos,
                   "panel: untouched summary not hovered");
+            // --- M19.37: panel buttons -------------
+            // Geometry: shared centred quad in front of
+            // the panel, columns -0.3/0/+0.3.
+            const double* bm0 =
+                panel_plan.button_world_matrices[0];
+            const double* bm1 =
+                panel_plan.button_world_matrices[1];
+            const double* bm2 =
+                panel_plan.button_world_matrices[2];
+            check(near3(&bm0[12], -1.5, 1.5, -1.99) &&
+                      near3(&bm1[12], -1.2, 1.5, -1.99) &&
+                      near3(&bm2[12], -0.9, 1.5, -1.99) &&
+                      std::fabs(panel_plan.button_vertices[2]
+                                        .position[0] -
+                                    0.12) < 1e-6 &&
+                      std::fabs(panel_plan.button_vertices[2]
+                                        .position[1] -
+                                    0.18) < 1e-6 &&
+                      panel_plan.button_indices[2] == 2 &&
+                      near3(panel_plan
+                                .button_bounding_half_extent,
+                            0.12, 0.18, 0.001),
+                  "panel buttons: quad + column matrices "
+                  "pinned");
+            // Hit map: centres hit, gaps/above/below/
+            // NaN miss.
+            check(filament_panel_button_at(1.0 / 6, 0.5) ==
+                          0 &&
+                      filament_panel_button_at(0.5, 0.5) ==
+                          1 &&
+                      filament_panel_button_at(5.0 / 6,
+                                               0.5) == 2 &&
+                      filament_panel_button_at(1.0 / 3,
+                                               0.5) == -1 &&
+                      filament_panel_button_at(0.5, 0.9) ==
+                          -1 &&
+                      filament_panel_button_at(0.5, 0.1) ==
+                          -1 &&
+                      filament_panel_button_at(
+                          std::numeric_limits<double>::
+                              quiet_NaN(),
+                          0.5) == -1 &&
+                      std::string(filament_panel_button_name(
+                          FilamentPanelButton::kAimRays)) ==
+                          "rays",
+                  "panel buttons: u/v hit map, gaps miss");
+            // Colours: on hue, off dark, hover bright,
+            // pressed green.
+            double c_on[4], c_off[4], c_hover[4],
+                c_pressed[4];
+            filament_panel_button_color(
+                FilamentPanelButton::kCubeSpin, true, false,
+                false, c_on);
+            filament_panel_button_color(
+                FilamentPanelButton::kCubeSpin, false,
+                false, false, c_off);
+            filament_panel_button_color(
+                FilamentPanelButton::kCubeSpin, true, true,
+                false, c_hover);
+            filament_panel_button_color(
+                FilamentPanelButton::kCubeSpin, true, true,
+                true, c_pressed);
+            check(near(c_on[1], 0.75) &&
+                      c_off[1] < c_on[1] * 0.3 &&
+                      c_hover[1] > c_on[1] &&
+                      near(c_pressed[1],
+                           kFilamentPanelPressedColor[1]) &&
+                      near(c_on[3], 1.0),
+                  "panel buttons: on/off/hover/pressed "
+                  "colours");
+            // Centre click toggles rays off, again on;
+            // hover/pressed button named.
+            FilamentPanelInteraction buttons;
+            outcome = buttons.update(
+                at_centre, panel_session(false, false));
+            check(outcome.hover_button[kLeftHand] == 1 &&
+                      outcome.toggles[0] &&
+                      outcome.toggles[1] &&
+                      outcome.toggles[2],
+                  "panel buttons: centre hover is rays, "
+                  "all on");
+            outcome = buttons.update(
+                at_centre, panel_session(true, false));
+            check(outcome.pressed_button == 1,
+                  "panel buttons: press names rays");
+            outcome = buttons.update(
+                at_centre, panel_session(false, false));
+            check(outcome.button_clicks[1] == 1 &&
+                      !outcome.toggles[1] &&
+                      outcome.toggles[0] &&
+                      outcome.toggles[2] &&
+                      !buttons.toggle(
+                          FilamentPanelButton::kAimRays) &&
+                      filament_panel_outcome_summary(outcome)
+                              .find("buttons spin on, rays "
+                                    "off, cube on") !=
+                          std::string::npos,
+                  "panel buttons: centre click rays off");
+            buttons.update(at_centre,
+                           panel_session(true, false));
+            outcome = buttons.update(
+                at_centre, panel_session(false, false));
+            check(outcome.toggles[1],
+                  "panel buttons: second click rays on");
+            // Left button toggles spin; gap click
+            // toggles nothing.
+            const FilamentRayFramePlan at_spin =
+                aim_at(kLeftHand, -1.5, 1.5, -2.0);
+            FilamentPanelInteraction spinner;
+            spinner.update(at_spin,
+                           panel_session(false, false));
+            spinner.update(at_spin,
+                           panel_session(true, false));
+            outcome = spinner.update(
+                at_spin, panel_session(false, false));
+            check(outcome.button_clicks[0] == 1 &&
+                      !outcome.toggles[0] &&
+                      outcome.toggles[1] &&
+                      outcome.toggles[2],
+                  "panel buttons: left click spin off");
+            const FilamentRayFramePlan at_gap =
+                aim_at(kLeftHand, -1.35, 1.5, -2.0);
+            FilamentPanelInteraction gapper;
+            outcome = gapper.update(
+                at_gap, panel_session(false, false));
+            check(outcome.hover[kLeftHand] &&
+                      outcome.hover_button[kLeftHand] == -1,
+                  "panel buttons: gap hovers no button");
+            gapper.update(at_gap,
+                          panel_session(true, false));
+            outcome = gapper.update(
+                at_gap, panel_session(false, false));
+            check(outcome.clicks == 1 &&
+                      outcome.button_clicks[0] == 0 &&
+                      outcome.button_clicks[1] == 0 &&
+                      outcome.button_clicks[2] == 0 &&
+                      outcome.toggles[0] &&
+                      outcome.toggles[1] &&
+                      outcome.toggles[2],
+                  "panel buttons: gap click toggles "
+                  "nothing");
+            // Frame summary names button clicks +
+            // final toggles.
+            FilamentFrameProbe button_probe;
+            button_probe.panel_left_hover_frames = 9;
+            button_probe.panel_clicks = 2;
+            button_probe.panel_button_clicks[1] = 1;
+            button_probe.panel_toggles[1] = false;
+            check(filament_frame_summary(button_probe)
+                          .find("buttons spin 0/rays 1/cube "
+                                "0 click(s), spin on, rays "
+                                "off, cube on") !=
+                      std::string::npos,
+                  "panel buttons: summary clicks+toggles");
         }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;

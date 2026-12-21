@@ -116,14 +116,17 @@ public:
         XrFilamentEngine& engine,
         const FilamentRayFramePlan& rays);
 
-    // M19.36: set the panel's instance uColor from
-    // the interaction state before the eyes render
-    // (between frames, never mid-eye). The panel is
-    // world-fixed and always in the scene; only its
-    // colour moves. Refuses by name when the scene
-    // is not live with the panel created.
+    // M19.36/37: apply the panel outcome before the
+    // eyes render (between frames, never mid-eye):
+    // panel + button uColors, cube spin toggle
+    // (spin frame advances only while on, so the
+    // cube freezes at its angle), cube visibility
+    // toggle (entity leaves/joins the scene). The
+    // aim-rays toggle is the frame leg's (it owns
+    // the ray plan). Refuses by name when the scene
+    // is not live with panel + buttons created.
     FilamentSceneDecision update_panel(
-        FilamentPanelState state);
+        const FilamentPanelFrameOutcome& outcome);
 
     // Render one eye into its Filament swapchain from
     // the frame coordinator's plan: camera pose +
@@ -163,7 +166,14 @@ public:
         return hand >= 0 && hand < 2 && ray_in_scene_[hand];
     }
     bool panel_created() const {
-        return panel_entity_.getId() != 0;
+        return panel_entity_.getId() != 0 &&
+               button_entities_[0].getId() != 0 &&
+               button_entities_[1].getId() != 0 &&
+               button_entities_[2].getId() != 0;
+    }
+    bool cube_in_scene() const { return cube_in_scene_; }
+    bool cube_spin_enabled() const {
+        return cube_spin_enabled_;
     }
     bool live() const {
         return lifecycle_.state() !=
@@ -193,6 +203,19 @@ private:
     filament::VertexBuffer* panel_vertices_ = nullptr;
     filament::IndexBuffer* panel_indices_ = nullptr;
     utils::Entity panel_entity_{};
+    // M19.37 buttons: shared quad buffers, own
+    // instance/entity per button, in scene from
+    // creation (die before the panel/material).
+    std::array<filament::MaterialInstance*,
+               kFilamentPanelButtonCount>
+        button_instances_{{nullptr, nullptr, nullptr}};
+    filament::VertexBuffer* button_vertices_ = nullptr;
+    filament::IndexBuffer* button_indices_ = nullptr;
+    std::array<utils::Entity, kFilamentPanelButtonCount>
+        button_entities_{};
+    bool cube_in_scene_ = false;
+    bool cube_spin_enabled_ = true;
+    uint64_t cube_spin_frame_ = 0;
     SceneConfig scene_config_{};
     filament::Renderer* renderer_ = nullptr;
     filament::Scene* scene_ = nullptr;
