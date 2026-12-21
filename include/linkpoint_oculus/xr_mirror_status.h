@@ -7,7 +7,7 @@
 // caller hands it non-owning pointers to the subsystems that
 // already exist (any of them may be null: a subsystem that is
 // not wired yet reads as "no data" instead of crashing the
-// block, so the block keeps its six-line shape while the shell
+// block, so the block keeps its seven-line shape while the shell
 // grows), and block() assembles the lines:
 //
 //   login: <session line>          — the SessionResumer's line
@@ -29,6 +29,10 @@
 //     now ("2 speaking" — the roster only; the wearer's own mic
 //     is the mic half). "voice: no data" when none of the three
 //     is wired; each unwired part reads "no data" on its own.
+//   play: <session clock line>     — the M18.1 play-time line:
+//     "in-world 1:23:45, total 5:01:03" from the SessionClock;
+//     "play: no data" with no clock wired. Play time is never
+//     a warning.
 //
 // warning_active() is the mirror window's highlight signal:
 // true while the boundary guard is warning, the wearer is
@@ -57,13 +61,14 @@
 #include "linkpoint_oculus/xr_frame_timing.h"
 #include "linkpoint_oculus/xr_idle.h"
 #include "linkpoint_oculus/xr_mic.h"
+#include "linkpoint_oculus/xr_session_clock.h"
 #include "linkpoint_oculus/xr_session_resume.h"
 #include "linkpoint_oculus/xr_social.h"
 
 namespace lpoculus {
 
 // --- Mirror status block ----------------------------------------------
-// Assembles the mirror window's six-line status block from the
+// Assembles the mirror window's seven-line status block from the
 // subsystems it is handed. Every pointer is non-owning and may be
 // null; a null subsystem reads as "no data" (login reads "no
 // session" when both the resumer and the controller are null).
@@ -80,7 +85,8 @@ public:
                  SessionResumer* resumer = nullptr,
                  MicState* mic = nullptr,
                  ChatScopeSelector* scope = nullptr,
-                 SocialRoster* roster = nullptr)
+                 SocialRoster* roster = nullptr,
+                 SessionClock* clock = nullptr)
         : controller_(controller),
           timing_(timing),
           boundary_(boundary),
@@ -89,7 +95,8 @@ public:
           resumer_(resumer),
           mic_(mic),
           scope_(scope),
-          roster_(roster) {}
+          roster_(roster),
+          clock_(clock) {}
 
     // The login line: "login: <line>". Prefers the resumer's
     // status_line(now_s) when a resumer is wired; when it comes
@@ -137,7 +144,15 @@ public:
     // purpose — so the voice line never lights warning_active().
     std::string voice_line() const;
 
-    // The whole block: the six lines in order, joined with
+    // The play-time line (M18.1): "play: in-world 1:23:45,
+    // total 5:01:03" from the wired SessionClock's
+    // status_line(now_s), or "play: no data" with no clock
+    // wired. Play time is never a warning — a long session
+    // is the wearer's business — so the line never lights
+    // warning_active().
+    std::string play_line(double now_s) const;
+
+    // The whole block: the seven lines in order, joined with
     // '\n', no trailing newline. Refuses a non-finite or
     // negative now_s (returns "" and sets last_error).
     std::string block(double now_s);
@@ -157,6 +172,7 @@ public:
     MicState* mic() const { return mic_; }
     ChatScopeSelector* scope() const { return scope_; }
     SocialRoster* roster() const { return roster_; }
+    SessionClock* clock() const { return clock_; }
     const std::string& last_error() const { return last_error_; }
 
 private:
@@ -169,6 +185,7 @@ private:
     MicState* mic_ = nullptr;
     ChatScopeSelector* scope_ = nullptr;
     SocialRoster* roster_ = nullptr;
+    SessionClock* clock_ = nullptr;
     mutable std::string last_error_;
 };
 

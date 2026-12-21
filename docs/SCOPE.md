@@ -528,6 +528,22 @@ deferred. Full queue in docs/M17-APP.md.
   docs/M17-FRIENDS-MUTE-TOGGLE.md). **M17 is now
   complete.**
 
+## In scope for M18 (the last app-ownable gap)
+
+M17 is complete. The M18 survey found the
+named-follow-up well nearly dry — everything left is
+base-gated, Windows/leg-gated, or Joe's call — so M18
+is one item long, stated plainly. Full queue in
+docs/M18-APP.md.
+
+- [x] M18.1 play-time line on the mirror status
+  block (Dec 20, 2026): `MirrorStatus` takes an
+  optional trailing `SessionClock*`; `block()` gains
+  a seventh line, last after voice (`play: in-world
+  1:23:45, total 5:01:03`, `play: no data` unwired),
+  never a warning — harness 9483 checks, 0 failures
+  (7 new) — see docs/M18-PLAY-TIME-LINE.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

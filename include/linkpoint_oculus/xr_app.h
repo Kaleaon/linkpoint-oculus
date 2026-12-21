@@ -1312,7 +1312,7 @@ public:
     bool tick(double now_s, bool had_input);
 
     // The mirror window's status block at now_s, read live
-    // from the wired MirrorStatus — the six lines in
+    // from the wired MirrorStatus — the seven lines in
     // order, joined with '\n'. "" when no status is wired
     // or the block refuses the clock (last_error set from
     // the status's own error). A read-only call: it never

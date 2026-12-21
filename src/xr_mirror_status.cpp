@@ -118,6 +118,11 @@ std::string MirrorStatus::voice_line() const {
     return "voice: " + mic + " | " + scope + " | " + speaking;
 }
 
+std::string MirrorStatus::play_line(double now_s) const {
+    if (clock_ == nullptr) return "play: no data";
+    return "play: " + clock_->status_line(now_s);
+}
+
 std::string MirrorStatus::block(double now_s) {
     if (!std::isfinite(now_s) || now_s < 0.0) {
         last_error_ = "bad clock";
@@ -125,7 +130,8 @@ std::string MirrorStatus::block(double now_s) {
     }
     return login_line(now_s) + "\n" + frame_line() + "\n" +
            boundary_line() + "\n" + idle_line(now_s) + "\n" +
-           comfort_line() + "\n" + voice_line();
+           comfort_line() + "\n" + voice_line() + "\n" +
+           play_line(now_s);
 }
 
 bool MirrorStatus::warning_active() const {

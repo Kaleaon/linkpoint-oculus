@@ -7859,7 +7859,7 @@ int main(int argc, char** argv) {
     // --- M7.3 mirror-window status consolidation ------------------
     {
         // All-null: every line is a placeholder, the block keeps
-        // its six-line shape, and nothing warns.
+        // its seven-line shape, and nothing warns.
         MirrorStatus empty(nullptr, nullptr, nullptr, nullptr,
                            nullptr);
         check(empty.login_line(0.0) == "login: no session",
@@ -7874,13 +7874,15 @@ int main(int argc, char** argv) {
               "status-null: comfort placeholder");
         check(empty.voice_line() == "voice: no data",
               "status-null: voice placeholder");
+        check(empty.play_line(0.0) == "play: no data",
+              "status-null: play placeholder");
         check(!empty.warning_active(), "status-null: no warning");
         const std::string empty_block = empty.block(0.0);
         check(empty_block ==
                   "login: no session\nframe: no data\nboundary: no "
                   "data\nidle: no data\ncomfort: no data\nvoice: no "
-                  "data",
-              "status-null: block is six placeholders");
+                  "data\nplay: no data",
+              "status-null: block is seven placeholders");
         // A bad clock is refused, not rendered.
         check(empty.block(-1.0).empty() &&
                   !empty.last_error().empty(),
@@ -7891,11 +7893,11 @@ int main(int argc, char** argv) {
         check(empty.block(0.0) ==
                   "login: no session\nframe: no data\nboundary: no "
                   "data\nidle: no data\ncomfort: no data\nvoice: no "
-                  "data",
+                  "data\nplay: no data",
               "status-null: refused block leaves state usable");
     }
     {
-        // Fully wired, all defaults: the exact six lines.
+        // Fully wired, all defaults: the exact seven lines.
         BaseBridge bridge;
         LoginController ctl(bridge);
         FrameTiming timing;
@@ -7921,7 +7923,7 @@ int main(int argc, char** argv) {
                   "login: idle\nno frames yet\nno bounds yet\nidle: "
                   "active, idle 0 s\ncomfort: snap 45°, smooth, "
                   "standing, eye 1.70 m, walk 3.0 m/s, vignette off\n"
-                  "voice: no data",
+                  "voice: no data\nplay: no data",
               "status-default: block exact");
         check(!status.warning_active(),
               "status-default: no warning at defaults");
@@ -8259,7 +8261,7 @@ int main(int argc, char** argv) {
     }
     {
         // Fully wired: the exact sixth line and the exact
-        // six-line block.
+        // seven-line block.
         BaseBridge bridge;
         LoginController ctl(bridge);
         FrameTiming timing;
@@ -8297,10 +8299,44 @@ int main(int argc, char** argv) {
                   "active, idle 0 s\ncomfort: snap 45°, smooth, "
                   "standing, eye 1.70 m, walk 3.0 m/s, vignette off\n"
                   "voice: live (open mic) | nearby (20 m) | "
-                  "2 speaking",
+                  "2 speaking\nplay: no data",
               "voiceline: fully wired block");
         check(!status.warning_active(),
               "voiceline: wired block is no warning");
+    }
+    {
+        // M18.1 wired clock: the seventh line reads the
+        // SessionClock live. The login line is
+        // time-independent here only because the resumer
+        // is null; the idle and play lines move with
+        // now_s. Play time is never a warning.
+        BaseBridge bridge;
+        LoginController ctl(bridge);
+        FrameTiming timing;
+        BoundaryGuard guard;
+        IdleTracker idle;
+        ComfortSettings comfort;
+        SessionClock clock;
+        check(clock.set_total_play_s(3600.0),
+              "playline: seed total runs");
+        check(clock.start(10.0), "playline: clock start runs");
+        MirrorStatus status(&ctl, &timing, &guard, &idle, &comfort,
+                            nullptr, nullptr, nullptr, nullptr,
+                            &clock);
+        check(status.clock() == &clock,
+              "playline: clock kept");
+        check(status.play_line(17.0) ==
+                  "play: in-world 0:00:07, total 1:00:07",
+              "playline: wired play line");
+        check(status.block(17.0) ==
+                  "login: idle\nno frames yet\nno bounds yet\nidle: "
+                  "active, idle 17 s\ncomfort: snap 45°, smooth, "
+                  "standing, eye 1.70 m, walk 3.0 m/s, vignette off\n"
+                  "voice: no data\nplay: in-world 0:00:07, total "
+                  "1:00:07",
+              "playline: wired block exact");
+        check(!status.warning_active(),
+              "playline: play time is no warning");
     }
 
     // --- M11.7 teleport panel history rows --------------------------

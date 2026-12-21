@@ -40,9 +40,10 @@ by hand.
   learn what this frame did. A resumer tick refusal (its
   own clock) never fails a frame.
 - **The mirror block, live.** `status_block(now)` reads the
-  wired MirrorStatus's six-line block (login + frame
+  wired MirrorStatus's seven-line block (login + frame
   timing + boundary + idle + comfort + the M11.6 voice
-  line) at the time asked; "" when no status is wired. A
+  line + the M18.1 play line) at the time asked; "" when
+  no status is wired. A
   read-only call — it never moves the app's clock floor.
 - **The clock is absolute seconds**, like the chat log,
   the toast queue, and the gesture player: every mutating

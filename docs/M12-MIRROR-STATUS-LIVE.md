@@ -52,9 +52,10 @@ floor and never re-read the subsystems.
 
 ## What this does not do
 
-- It does not change what the block contains — the six
+- It does not change what the block contains — the seven
   lines are still the M7.3 assembly with the M11.6 voice
-  line; this item only decides *when* the assembly runs.
+  line and the M18.1 play line; this item only decides
+  *when* the assembly runs.
 - It does not add a thread or a timer: the refresh rides
   the tick the frame loop already calls once per frame.
 - It does not touch the Win32 leg: painting the cached
