@@ -297,7 +297,8 @@ XrSwapchainClearProbe probe_xr_swapchain_clear(
     const XrFrameEndLayerProvider& frame_end_provider =
         XrFrameEndLayerProvider{},
     bool keep_reference_space_alive = false,
-    XrSwapchainClearLiveState* live_state = nullptr);
+    XrSwapchainClearLiveState* live_state = nullptr,
+    uint32_t max_frames = 1);
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR swapchain clear completed (probe): 2 images cleared

@@ -1,4 +1,5 @@
-// xr_frame_probe.h — M19.13: one bounded frame cycle.
+// xr_frame_probe.h — M19.13: one bounded frame cycle;
+// M19.19: the same cycle as a bounded multi-frame loop.
 //
 // M19.12 created one swapchain per eye inside the session and
 // destroyed them without ever beginning the session. This leg
@@ -67,6 +68,18 @@ constexpr int32_t kXrSessionStateExiting = 8;
 constexpr uint32_t kFrameProbeMaxEventPolls = 50;
 constexpr uint32_t kFrameProbeEventPollSleepMs = 10;
 constexpr int64_t kFrameProbeImageWaitTimeoutNs = 1000000000;
+
+// M19.19: a startup probe loop is bounded by frame count,
+// never by wall-clock hope. 90 frames is about a second at
+// Rift refresh rates — long enough to prove the cycle
+// sustains (swapchain image rotation, repeated acquire/
+// release, state churn), short enough to stay a probe.
+constexpr uint32_t kFrameProbeMaxFrames = 90;
+
+// Pure guard for a loop target: 1..kFrameProbeMaxFrames.
+// Returns every problem by name; empty = the loop may run.
+std::vector<std::string> validate_frame_loop_target(
+    uint32_t max_frames);
 
 // Mirrors, spelled locally; size asserts pin the 64-bit ABI
 // (all sizes verified against the pinned 1.1.65 headers).
@@ -218,9 +231,25 @@ struct XrFrameProbe {
     uint32_t images_released = 0;
     std::vector<uint32_t> acquired_image_indices;
     bool frame_ended = false;
+    // M19.19 loop aggregates. frames_target is what was
+    // asked for (1 = the original single cycle); the rest
+    // count what actually happened across the loop, while
+    // the booleans above describe the last frame attempted
+    // and images_* accumulate over every frame.
+    // acquired_image_indices holds the last frame's indices.
+    uint32_t frames_target = 1;
+    uint32_t frames_waited = 0;
+    uint32_t frames_begun = 0;
+    uint32_t frames_ended = 0;
+    uint32_t frames_should_render = 0;
+    // Why the loop stopped before its target (session state
+    // left the running set, a frame call failed); empty when
+    // the target was reached.
+    std::string loop_stop_reason;
     // Layers actually passed to a successful xrEndFrame
-    // (M19.18). Zero on every earlier leg and on any blocked
-    // or failed submission — never counted on intent alone.
+    // (M19.18), totalled across the loop (M19.19). Zero on
+    // every earlier leg and on any blocked or failed
+    // submission — never counted on intent alone.
     uint32_t layers_submitted = 0;
     // XrResult from the call that stopped the leg, when one did.
     bool xr_result_reported = false;
@@ -290,9 +319,10 @@ struct XrFrameEndSubmission {
 
 // Called after acquire/wait/write/release (or immediately
 // when shouldRender is false), just before xrEndFrame, with
-// the acquired indices and how many images were actually
-// released. Returning zero layers keeps the empty frame;
-// cleanup still runs.
+// this frame's acquired indices and how many of this frame's
+// images were actually released (per-frame, not cumulative
+// across a loop). Returning zero layers keeps the empty
+// frame; cleanup still runs.
 using XrFrameEndLayerProvider =
     std::function<XrFrameEndSubmission(
         const XrFrameLiveHandles&,
@@ -308,8 +338,13 @@ std::vector<std::string> validate_frame_end_layers(
     const std::vector<const void*>& layers);
 
 // Runs the whole leg: the M19.12 swapchain probe with an
-// observer that, while both swapchains are alive, runs the one
-// bounded frame cycle. `frame_observer`, when set, runs inside
+// observer that, while both swapchains are alive, runs the
+// bounded frame cycle `max_frames` times (M19.19; default 1
+// is the original single cycle, cap kFrameProbeMaxFrames —
+// an out-of-range target blocks by name before any session
+// work). Events are drained between frames; the loop stops
+// early, named, if the session leaves the running states or
+// a frame call fails. `frame_observer`, when set, runs inside
 // the begun frame before acquire/xrEndFrame (M19.14 locate
 // views); `acquired_observer`, when set, runs after both eyes
 // are acquired+waited and before release (M19.17 clear write);
@@ -327,7 +362,8 @@ XrFrameProbe probe_xr_frame_cycle(
     const XrAcquiredImagesObserver& acquired_observer =
         XrAcquiredImagesObserver{},
     const XrFrameEndLayerProvider& frame_end_provider =
-        XrFrameEndLayerProvider{});
+        XrFrameEndLayerProvider{},
+    uint32_t max_frames = 1);
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR frame cycle completed (probe): session begun, frame

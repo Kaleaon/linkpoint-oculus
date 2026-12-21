@@ -195,12 +195,19 @@ XrLocateViewsProbe probe_xr_locate_views(
     const XrLocatedViewsObserver& located_observer,
     const XrAcquiredImagesObserver& acquired_observer,
     const XrFrameEndLayerProvider& frame_end_provider,
-    bool keep_reference_space_alive) {
+    bool keep_reference_space_alive, uint32_t max_frames) {
     XrLocateViewsProbe out;
     XrFrameObserver observer =
         [&](const XrFrameLiveHandles& live) {
         const XrSession session =
             static_cast<XrSession>(live.session);
+        // M19.19 loop: per-frame truth resets, so a later
+        // frame can never inherit an earlier frame's
+        // validated views or kept-alive space.
+        out.views_validated = false;
+        out.reference_space = nullptr;
+        out.reference_space_kept_alive = false;
+        out.reference_space_destroyed = false;
 
         // Bounded two-call enumeration.
         std::vector<int32_t> enumerated;
@@ -326,7 +333,7 @@ XrLocateViewsProbe probe_xr_locate_views(
     };
     out.frame_probe = probe_xr_frame_cycle(
         probe, loader, path, observer, acquired_observer,
-        frame_end_provider);
+        frame_end_provider, max_frames);
     if (!out.attempted && out.blockers.empty() &&
         out.reason.empty()) {
         // The frame leg stopped before the observer ran; its
@@ -345,13 +352,16 @@ XrLocateViewsProbe probe_xr_locate_views(
     const XrLocatedViewsObserver& located_observer,
     const XrAcquiredImagesObserver& acquired_observer,
     const XrFrameEndLayerProvider& frame_end_provider,
-    bool keep_reference_space_alive) {
+    bool keep_reference_space_alive, uint32_t max_frames) {
     (void)located_observer;  // no SDK: never any live views
     (void)acquired_observer;  // no SDK: never any live images
     (void)frame_end_provider;  // no SDK: never a begun frame
     (void)keep_reference_space_alive;  // no SDK: no space
     XrLocateViewsProbe out;
-    out.frame_probe = probe_xr_frame_cycle(probe, loader, path);
+    out.frame_probe = probe_xr_frame_cycle(
+        probe, loader, path, XrFrameObserver{},
+        XrAcquiredImagesObserver{},
+        XrFrameEndLayerProvider{}, max_frames);
     out.blockers = out.frame_probe.blockers;
     out.reason = out.frame_probe.reason;
     if (out.blockers.empty() && out.reason.empty())

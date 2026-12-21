@@ -94,6 +94,20 @@ XrFrameInputs build_xr_frame_inputs(
     return inputs;
 }
 
+std::vector<std::string> validate_frame_loop_target(
+    uint32_t max_frames) {
+    std::vector<std::string> problems;
+    if (max_frames == 0)
+        problems.push_back(
+            "frame loop target is 0 frames — nothing to run");
+    if (max_frames > kFrameProbeMaxFrames)
+        problems.push_back(
+            "frame loop target " + std::to_string(max_frames) +
+            " exceeds the probe bound of " +
+            std::to_string(kFrameProbeMaxFrames) + " frames");
+    return problems;
+}
+
 std::vector<std::string> validate_frame_end_layers(
     const std::vector<const void*>& layers) {
     std::vector<std::string> problems;
@@ -106,6 +120,28 @@ std::vector<std::string> validate_frame_end_layers(
 }
 
 std::string xr_frame_summary(const XrFrameProbe& probe) {
+    if (probe.frames_target > 1 && probe.frames_ended > 0) {
+        std::string out =
+            "OpenXR frame loop completed (probe): " +
+            std::to_string(probe.frames_ended) + " of " +
+            std::to_string(probe.frames_target) +
+            " frames ended (" +
+            std::to_string(probe.frames_should_render) +
+            " shouldRender, last period " +
+            std::to_string(probe.predicted_display_period) +
+            " ns), images acquired/waited/released " +
+            std::to_string(probe.images_acquired) + "/" +
+            std::to_string(probe.images_waited) + "/" +
+            std::to_string(probe.images_released) + ", " +
+            std::to_string(probe.layers_submitted) +
+            (probe.layers_submitted == 1 ? " layer" : " layers") +
+            " submitted, session " +
+            (probe.session_ended ? "ended" : "not ended");
+        if (!probe.loop_stop_reason.empty())
+            out += "; stopped early: " + probe.loop_stop_reason;
+        if (!probe.reason.empty()) out += "; " + probe.reason;
+        return out;
+    }
     if (probe.frame_ended) {
         std::string out =
             "OpenXR frame cycle completed (probe): session "
@@ -228,8 +264,16 @@ XrFrameProbe probe_xr_frame_cycle(
     const std::string& path,
     const XrFrameObserver& frame_observer,
     const XrAcquiredImagesObserver& acquired_observer,
-    const XrFrameEndLayerProvider& frame_end_provider) {
+    const XrFrameEndLayerProvider& frame_end_provider,
+    uint32_t max_frames) {
     XrFrameProbe out;
+    out.frames_target = max_frames;
+    const std::vector<std::string> target_problems =
+        validate_frame_loop_target(max_frames);
+    if (!target_problems.empty()) {
+        out.blockers = target_problems;
+        return out;
+    }
     XrSwapchainObserver observer =
         [&](const XrSwapchainLiveHandles& live) {
         const XrInstance instance =
@@ -274,8 +318,45 @@ XrFrameProbe probe_xr_frame_cycle(
         }
         out.session_begun = true;
 
-        // One frame cycle. After xrBeginFrame, xrEndFrame runs
-        // on every path — an un-ended frame wedges the runtime.
+        // Bounded frame loop (M19.19; max_frames 1 is the
+        // original single cycle). After xrBeginFrame,
+        // xrEndFrame runs on every path — an un-ended frame
+        // wedges the runtime. Between frames, events are
+        // drained and the loop stops, named, if the session
+        // leaves the running states; any frame failure also
+        // stops the loop rather than repeating a broken cycle.
+        for (uint32_t frame_index = 0;
+             frame_index < max_frames; ++frame_index) {
+        if (frame_index > 0) {
+            if (!drain_events(instance, session, &out)) {
+                out.loop_stop_reason =
+                    "xrPollEvent failed between frames";
+                if (out.reason.empty())
+                    out.reason = out.loop_stop_reason;
+                break;
+            }
+            if (frame_probe_action_for_state(
+                    out.last_session_state, true) !=
+                FrameProbeAction::kRunFrame) {
+                out.loop_stop_reason =
+                    "session state " +
+                    xr_session_state_name(
+                        out.last_session_state) +
+                    " after " +
+                    std::to_string(out.frames_ended) +
+                    " frames";
+                break;
+            }
+        }
+        // Per-frame truth resets; aggregates accumulate.
+        out.frame_waited = false;
+        out.should_render_reported = false;
+        out.should_render = false;
+        out.frame_begun = false;
+        out.frame_ended = false;
+        out.acquired_image_indices.clear();
+        uint32_t frame_images_released = 0;
+        uint32_t frame_images_waited = 0;
         const FrameWaitInfoMirror wait_info;
         FrameStateMirror frame_state;
         rc = xrWaitFrame(
@@ -284,8 +365,10 @@ XrFrameProbe probe_xr_frame_cycle(
             reinterpret_cast<XrFrameState*>(&frame_state));
         if (XR_SUCCEEDED(rc)) {
             out.frame_waited = true;
+            ++out.frames_waited;
             out.should_render_reported = true;
             out.should_render = frame_state.should_render != 0;
+            if (out.should_render) ++out.frames_should_render;
             out.predicted_display_time =
                 frame_state.predicted_display_time;
             out.predicted_display_period =
@@ -297,6 +380,7 @@ XrFrameProbe probe_xr_frame_cycle(
                     &frame_begin));
             if (XR_SUCCEEDED(rc)) {
                 out.frame_begun = true;
+                ++out.frames_begun;
                 XrFrameLiveHandles live_frame;
                 live_frame.instance = instance;
                 live_frame.session = session;
@@ -357,6 +441,7 @@ XrFrameProbe probe_xr_frame_cycle(
                             break;
                         }
                         ++out.images_waited;
+                        ++frame_images_waited;
                     }
                     // M19.17: both eyes acquired and waited —
                     // the only valid write window. A partial
@@ -366,7 +451,7 @@ XrFrameProbe probe_xr_frame_cycle(
                     if (acquired_observer &&
                         acquired.size() ==
                             live.swapchains.size() &&
-                        out.images_waited ==
+                        frame_images_waited ==
                             live.swapchains.size())
                         acquired_observer(
                             live_frame,
@@ -385,6 +470,7 @@ XrFrameProbe probe_xr_frame_cycle(
                                     &release_info));
                         if (XR_SUCCEEDED(release_rc)) {
                             ++out.images_released;
+                            ++frame_images_released;
                         } else if (out.reason.empty()) {
                             fail(&out, release_rc,
                                  "xrReleaseSwapchainImage failed");
@@ -401,7 +487,7 @@ XrFrameProbe probe_xr_frame_cycle(
                 if (frame_end_provider)
                     submission = frame_end_provider(
                         live_frame, out.acquired_image_indices,
-                        out.images_released);
+                        frame_images_released);
                 const std::vector<std::string> layer_problems =
                     validate_frame_end_layers(submission.layers);
                 FrameEndInfoMirror frame_end;
@@ -426,7 +512,9 @@ XrFrameProbe probe_xr_frame_cycle(
                         &frame_end));
                 if (XR_SUCCEEDED(rc)) {
                     out.frame_ended = true;
-                    out.layers_submitted = frame_end.layer_count;
+                    ++out.frames_ended;
+                    out.layers_submitted +=
+                        frame_end.layer_count;
                 } else if (out.reason.empty()) {
                     fail(&out, rc, "xrEndFrame failed");
                 }
@@ -439,6 +527,15 @@ XrFrameProbe probe_xr_frame_cycle(
         } else {
             fail(&out, rc, "xrWaitFrame failed");
         }
+        if (!out.frame_ended || !out.reason.empty()) {
+            if (frame_index + 1 < max_frames)
+                out.loop_stop_reason =
+                    out.reason.empty()
+                        ? "frame did not end"
+                        : out.reason;
+            break;
+        }
+        }  // bounded frame loop
 
         // Orderly exit, bounded: STOPPING makes xrEndSession
         // legal; without it the session is destroyed begun and
@@ -489,8 +586,15 @@ XrFrameProbe probe_xr_frame_cycle(
     const std::string& path,
     const XrFrameObserver&,
     const XrAcquiredImagesObserver&,
-    const XrFrameEndLayerProvider&) {
+    const XrFrameEndLayerProvider&, uint32_t max_frames) {
     XrFrameProbe out;
+    out.frames_target = max_frames;
+    const std::vector<std::string> target_problems =
+        validate_frame_loop_target(max_frames);
+    if (!target_problems.empty()) {
+        out.blockers = target_problems;
+        return out;
+    }
     out.swapchain_probe =
         probe_create_xr_swapchains(probe, loader, path);
     out.blockers = out.swapchain_probe.blockers;

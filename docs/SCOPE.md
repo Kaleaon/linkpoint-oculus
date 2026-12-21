@@ -887,6 +887,24 @@ for it. Full queue in docs/M19-CI.md.
   Filament seam (real scene content over the clear) and
   the `lp_*` surfaces. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
+- [x] M19.19 bounded multi-frame submitted loop (Dec 21,
+  2026): the M19.18 joined leg sustained. The frame leg
+  takes a bounded loop target (1..90, pure-validated;
+  default 1 keeps every earlier leg single-frame), drains
+  events between frames, and stops early by name if the
+  session leaves the running states or a frame call fails;
+  aggregates count frames waited/begun/ended, shouldRender
+  frames, images, and layers across the loop, while the
+  provider now receives per-frame (not cumulative) release
+  counts. Locate/clear/submit thread the target through
+  with per-frame state resets, so no frame can inherit an
+  earlier frame's validated views, clear fence, layer, or
+  dead reference space. Startup sustains the submitted
+  clear for 30 frames. 7 new harness checks; stub
+  9779/0, SDK 9777/0. Next is the Filament seam (real
+  scene content over the clear) and the `lp_*` surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

@@ -190,13 +190,18 @@ std::string swapchain_clear_summary(
 // M19.18: the joined leg — layer built from located views,
 // both acquired images cleared and released, then the layer
 // submitted in xrEndFrame only on a clear decision, space
-// destroyed after. Gate blockers still block by name, so
-// today this prints why no submission was attempted.
+// destroyed after. M19.19 sustains it over a bounded loop
+// (kXrLayerSubmitProbeFrames) so swapchain rotation and
+// repeated acquire/clear/release are proven, not one frame.
+// Gate blockers still block by name, so today this prints
+// why no submission was attempted.
 std::string layer_submit_summary(
     const lpoculus::ProbeResult& probe,
     const lpoculus::VulkanLoaderProbe& loader) {
     return lpoculus::xr_layer_submit_summary(
-        lpoculus::probe_xr_layer_submit(probe, loader));
+        lpoculus::probe_xr_layer_submit(
+            probe, loader, "",
+            lpoculus::kXrLayerSubmitProbeFrames));
 }
 
 // Flushes the report queue and deletes the files of the reports

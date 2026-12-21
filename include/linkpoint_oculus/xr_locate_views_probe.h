@@ -245,7 +245,8 @@ XrLocateViewsProbe probe_xr_locate_views(
         XrAcquiredImagesObserver{},
     const XrFrameEndLayerProvider& frame_end_provider =
         XrFrameEndLayerProvider{},
-    bool keep_reference_space_alive = false);
+    bool keep_reference_space_alive = false,
+    uint32_t max_frames = 1);
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR located views (probe): LOCAL reference space created

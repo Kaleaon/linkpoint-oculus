@@ -536,7 +536,8 @@ XrSwapchainClearProbe probe_xr_swapchain_clear(
     const XrLocatedViewsObserver& extra_located_observer,
     const XrFrameEndLayerProvider& frame_end_provider,
     bool keep_reference_space_alive,
-    XrSwapchainClearLiveState* live_state) {
+    XrSwapchainClearLiveState* live_state,
+    uint32_t max_frames) {
     XrSwapchainClearProbe out;
     // Inputs validated pre-acquire (M19.16) are kept for the
     // acquired-images observer; both observers run inside the
@@ -547,6 +548,16 @@ XrSwapchainClearProbe probe_xr_swapchain_clear(
         [&](const XrFrameLiveHandles& live, void* space,
             const std::vector<ViewMirror>& views) {
         out.attempted = true;
+        // M19.19 loop: per-frame truth resets — the submit
+        // decision must read this frame's clear, never an
+        // earlier frame's fence.
+        inputs_built = false;
+        out.inputs_ready = false;
+        out.images_per_eye.clear();
+        out.write_attempted = false;
+        out.images_cleared = 0;
+        out.fence_signalled = false;
+        if (live_state) *live_state = XrSwapchainClearLiveState{};
         inputs = build_xr_swapchain_clear_inputs(
             live.vk_device, live.vk_queue,
             live.graphics_queue_family, live.usage_flags,
@@ -635,7 +646,8 @@ XrSwapchainClearProbe probe_xr_swapchain_clear(
     };
     out.locate_probe = probe_xr_locate_views(
         probe, loader, path, observer, acquired_observer,
-        frame_end_provider, keep_reference_space_alive);
+        frame_end_provider, keep_reference_space_alive,
+        max_frames);
     if (!out.attempted && out.blockers.empty() &&
         out.reason.empty()) {
         // The locate leg stopped before either observer ran;

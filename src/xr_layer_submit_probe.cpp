@@ -43,6 +43,26 @@ XrLayerSubmitDecision build_xr_layer_submit_decision(
 
 std::string xr_layer_submit_summary(
     const XrLayerSubmitProbe& probe) {
+    if (probe.layer_submitted && probe.frames_target > 1) {
+        std::string out =
+            "OpenXR projection layer submitted (probe): " +
+            std::to_string(probe.layers_submitted) +
+            (probe.layers_submitted == 1 ? " layer" : " layers") +
+            " over " +
+            std::to_string(probe.clear_probe.locate_probe
+                               .frame_probe.frames_ended) +
+            " of " + std::to_string(probe.frames_target) +
+            " frames, " + std::to_string(probe.view_count) +
+            " views, " +
+            std::to_string(probe.reference_spaces_destroyed) +
+            " reference spaces destroyed after xrEndFrame";
+        const std::string& stop = probe.clear_probe.locate_probe
+                                      .frame_probe
+                                      .loop_stop_reason;
+        if (!stop.empty()) out += "; stopped early: " + stop;
+        if (!probe.reason.empty()) out += "; " + probe.reason;
+        return out;
+    }
     if (probe.layer_submitted) {
         std::string out =
             "OpenXR projection layer submitted (probe): " +
@@ -98,8 +118,9 @@ std::string xr_layer_submit_summary(
 
 XrLayerSubmitProbe probe_xr_layer_submit(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path) {
+    const std::string& path, uint32_t max_frames) {
     XrLayerSubmitProbe out;
+    out.frames_target = max_frames;
     // Layer state captured across the observers. `inputs` and
     // `layer` never move after the layer is materialised, so
     // layer.views keeps naming inputs.views at its final
@@ -113,6 +134,13 @@ XrLayerSubmitProbe probe_xr_layer_submit(
         [&](const XrFrameLiveHandles& live, void* live_space,
             const std::vector<ViewMirror>& views) {
         out.attempted = true;
+        // M19.19 loop: per-frame truth resets — a frame
+        // whose layer fails to build must not submit the
+        // previous frame's layer or name its dead space.
+        out.layer_built = false;
+        out.decision_ready = false;
+        out.decision_blockers.clear();
+        out.reference_space_destroyed = false;
         space = live_space;
         out.reference_space_kept_alive = live_space != nullptr;
         inputs = build_xr_projection_layer_inputs(
@@ -138,6 +166,7 @@ XrLayerSubmitProbe probe_xr_layer_submit(
             return;
         }
         out.layer_built = true;
+        ++out.frames_layer_built;
         out.view_count = layer.view_count;
         out.eyes = live.eyes;
     };
@@ -155,6 +184,7 @@ XrLayerSubmitProbe probe_xr_layer_submit(
                 live.should_render, clear_state.images_cleared,
                 clear_state.fence_signalled, images_released);
         out.decision_ready = decision.submit();
+        if (out.decision_ready) ++out.frames_decision_ready;
         out.decision_blockers = decision.blockers;
         XrFrameEndSubmission submission;
         if (decision.submit())
@@ -164,6 +194,7 @@ XrLayerSubmitProbe probe_xr_layer_submit(
         // it. Captured by value: cleanup must not read state
         // the probe could have moved on from.
         void* space_to_destroy = space;
+        space = nullptr;  // consumed by this frame's cleanup
         submission.cleanup = [&out, space_to_destroy]() {
             if (space_to_destroy == nullptr) return;
 #if defined(LINKPOINT_OCULUS_HAVE_OPENXR)
@@ -171,6 +202,7 @@ XrLayerSubmitProbe probe_xr_layer_submit(
                 static_cast<XrSpace>(space_to_destroy));
             if (XR_SUCCEEDED(rc)) {
                 out.reference_space_destroyed = true;
+                ++out.reference_spaces_destroyed;
             } else if (out.reason.empty()) {
                 out.reason = "xrDestroySpace failed after "
                              "xrEndFrame (result " +
@@ -192,14 +224,14 @@ XrLayerSubmitProbe probe_xr_layer_submit(
     out.clear_probe = probe_xr_swapchain_clear(
         probe, loader, path, located_observer,
         frame_end_provider, /*keep_reference_space_alive=*/true,
-        &clear_state);
+        &clear_state, max_frames);
     // The frame leg's own count is the submission truth.
     const XrFrameProbe& frame =
         out.clear_probe.locate_probe.frame_probe;
     out.layers_submitted = frame.layers_submitted;
-    out.layer_submitted = frame.layers_submitted == 1 &&
-                          out.decision_ready;
-    if (out.decision_ready && !out.layer_submitted &&
+    out.layer_submitted = frame.layers_submitted > 0 &&
+                          out.frames_decision_ready > 0;
+    if (out.frames_decision_ready > 0 && !out.layer_submitted &&
         out.reason.empty())
         out.reason = frame.reason.empty()
                          ? "xrEndFrame did not submit the layer"

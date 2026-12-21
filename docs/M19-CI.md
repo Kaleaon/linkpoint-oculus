@@ -573,6 +573,24 @@ it honestly reports not attempted. 12 new harness checks;
 stub 9772 checks / 0 failures, SDK 9770 / 0.
 UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.19 — bounded multi-frame submitted loop (Dec 21, 2026)
+
+The M19.18 joined leg, sustained: the frame leg runs its
+cycle up to a pure-validated bound (1..90 frames, default
+1), draining session events between frames and stopping
+early by name on a non-running state or any frame failure.
+Aggregates count frames waited/begun/ended, shouldRender
+frames, images acquired/waited/released, and layers
+submitted across the loop; the frame-end provider receives
+per-frame release counts. Locate, clear, and submit thread
+the target through with per-frame resets (validated views,
+clear fence/live state, built layer, kept-alive space), so
+a later frame never submits on an earlier frame's truth.
+Startup sustains the submitted clear for 30 frames. 7 new
+harness checks; stub 9779 checks / 0 failures, SDK
+9777 / 0. UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

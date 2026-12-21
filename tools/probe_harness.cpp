@@ -3582,6 +3582,98 @@ int main(int argc, char** argv) {
                    !bogus.reason.empty()),
               "xrsubmit: ready probe without runtime is honest");
     }
+    // --- M19.19: bounded multi-frame submitted loop ------------------
+    {
+        check(validate_frame_loop_target(1).empty() &&
+                  validate_frame_loop_target(
+                      kFrameProbeMaxFrames)
+                      .empty() &&
+                  validate_frame_loop_target(0).size() == 1 &&
+                  validate_frame_loop_target(
+                      kFrameProbeMaxFrames + 1)
+                          .size() == 1,
+              "xrloop: target bounded 1..90 by name");
+        check(kXrLayerSubmitProbeFrames == 30 &&
+                  validate_frame_loop_target(
+                      kXrLayerSubmitProbeFrames)
+                      .empty(),
+              "xrloop: startup loop target inside the bound");
+
+        XrFrameProbe loop;
+        loop.frames_target = 30;
+        loop.frames_waited = loop.frames_begun =
+            loop.frames_ended = 30;
+        loop.frames_should_render = 30;
+        loop.frame_ended = true;
+        loop.predicted_display_period = 12500000;
+        loop.images_acquired = loop.images_waited =
+            loop.images_released = 60;
+        loop.layers_submitted = 30;
+        loop.session_ended = true;
+        check(xr_frame_summary(loop) ==
+                  "OpenXR frame loop completed (probe): 30 of "
+                  "30 frames ended (30 shouldRender, last "
+                  "period 12500000 ns), images "
+                  "acquired/waited/released 60/60/60, 30 "
+                  "layers submitted, session ended",
+              "xrloop: loop summary aggregates every frame");
+        loop.frames_ended = 7;
+        loop.loop_stop_reason =
+            "session state STOPPING after 7 frames";
+        check(xr_frame_summary(loop).find(
+                  "stopped early: session state STOPPING "
+                  "after 7 frames") != std::string::npos,
+              "xrloop: early stop is named, not hidden");
+
+        XrLayerSubmitProbe sustained;
+        sustained.attempted = sustained.layer_built = true;
+        sustained.view_count = 2;
+        sustained.decision_ready = true;
+        sustained.layer_submitted = true;
+        sustained.layers_submitted = 30;
+        sustained.frames_target = 30;
+        sustained.frames_layer_built = 30;
+        sustained.frames_decision_ready = 30;
+        sustained.reference_spaces_destroyed = 30;
+        sustained.clear_probe.locate_probe.frame_probe
+            .frames_ended = 30;
+        check(xr_layer_submit_summary(sustained) ==
+                  "OpenXR projection layer submitted (probe): "
+                  "30 layers over 30 of 30 frames, 2 views, "
+                  "30 reference spaces destroyed after "
+                  "xrEndFrame",
+              "xrloop: sustained submission summary is exact");
+
+        // Live honesty: an out-of-range target blocks before
+        // any session work; a valid loop target without a
+        // runtime is still named not-attempted, never faked.
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        const ProbeResult absent;
+        const XrLayerSubmitProbe over =
+            probe_xr_layer_submit(absent, loader, "",
+                                  kFrameProbeMaxFrames + 1);
+        check(!over.attempted && !over.layer_submitted &&
+                  over.layers_submitted == 0 &&
+                  over.frames_target ==
+                      kFrameProbeMaxFrames + 1 &&
+                  (!over.blockers.empty() ||
+                   !over.reason.empty()),
+              "xrloop: over-bound target blocks by name");
+        const XrLayerSubmitProbe absent_loop =
+            probe_xr_layer_submit(
+                absent, loader, "",
+                kXrLayerSubmitProbeFrames);
+        check(!absent_loop.attempted &&
+                  !absent_loop.layer_submitted &&
+                  absent_loop.layers_submitted == 0 &&
+                  absent_loop.frames_target ==
+                      kXrLayerSubmitProbeFrames &&
+                  (!absent_loop.blockers.empty() ||
+                   !absent_loop.reason.empty()),
+              "xrloop: absent probe never reaches the loop");
+    }
     // --- Base bridge honesty + login request shape -------------------
     {
         BaseBridge base;

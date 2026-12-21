@@ -1,5 +1,6 @@
 // xr_layer_submit_probe.h — M19.18: submit the projection
-// layer in xrEndFrame over the cleared swapchain images.
+// layer in xrEndFrame over the cleared swapchain images;
+// M19.19: sustain that submission over a bounded frame loop.
 //
 // M19.15 built the layer and did not submit it (unwritten
 // images); M19.17 cleared both acquired images and still
@@ -38,6 +39,11 @@
 #include "linkpoint_oculus/xr_swapchain_clear_probe.h"
 
 namespace lpoculus {
+
+// Frames the startup probe sustains the submitted clear
+// for (M19.19): about a third of a second at Rift rates —
+// enough to rotate every swapchain image more than once.
+constexpr uint32_t kXrLayerSubmitProbeFrames = 30;
 
 // The pure submit decision. `blockers` is every reason the
 // layer must not go to xrEndFrame; empty = submit.
@@ -80,6 +86,14 @@ struct XrLayerSubmitProbe {
     std::vector<std::string> decision_blockers;
     bool layer_submitted = false;
     uint32_t layers_submitted = 0;
+    // M19.19 loop aggregates: frames asked for, frames whose
+    // layer was built, frames whose decision allowed
+    // submission, and reference spaces destroyed after
+    // xrEndFrame. The booleans above describe the last frame.
+    uint32_t frames_target = 1;
+    uint32_t frames_layer_built = 0;
+    uint32_t frames_decision_ready = 0;
+    uint32_t reference_spaces_destroyed = 0;
     XrSwapchainClearProbe clear_probe;
     std::vector<std::string> blockers;
     std::string reason;
@@ -96,7 +110,7 @@ struct XrLayerSubmitProbe {
 // submission.
 XrLayerSubmitProbe probe_xr_layer_submit(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path = "");
+    const std::string& path = "", uint32_t max_frames = 1);
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR projection layer submitted (probe): 1 layer, 2
