@@ -48,6 +48,19 @@ cannot prove.
   0 failures, with all seven mock-backed blocks
   reporting their skips instead of crashing.
 
+The first CI run (Dec 20, 2026) proved the point:
+ubuntu-latest green, windows-latest failed compiling
+`src/mirror_window.cpp` — the Win32 half had never
+compiled anywhere. Three errors, all in the WM_CREATE
+control layout, fixed in the follow-up commit:
+`ES_AUTOHIDESEL` is not a real edit-control style
+(the username field now uses `ES_AUTOHSCROLL`), and
+the Password and Grid labels were each missing their
+x coordinate, so `add_control` got 8 arguments
+instead of 9. Everything else — the whole core
+library, `main.cpp`, `http_winhttp.cpp`, the harness
+executable — compiled under MSVC on that first run.
+
 ## What CI does not prove
 
 - No OpenXR SDK on the runner: the probe builds its

@@ -323,13 +323,13 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) 
                         0, 16, 12, 460, 20, 0);
             add_control(hwnd, L"STATIC", L"Username:", 0, 16, 48, 80, 20, 0);
             g_username = add_control(hwnd, L"EDIT", L"",
-                                     WS_BORDER | ES_AUTOHIDESEL, 100, 46,
+                                     WS_BORDER | ES_AUTOHSCROLL, 100, 46,
                                      260, 22, kIdUsername);
-            add_control(hwnd, L"STATIC", L"Password:", 0, 76, 80, 20, 0);
+            add_control(hwnd, L"STATIC", L"Password:", 0, 16, 76, 80, 20, 0);
             g_password = add_control(hwnd, L"EDIT", L"",
                                      WS_BORDER | ES_PASSWORD, 100, 74,
                                      260, 22, kIdPassword);
-            add_control(hwnd, L"STATIC", L"Grid:", 0, 104, 80, 20, 0);
+            add_control(hwnd, L"STATIC", L"Grid:", 0, 16, 104, 80, 20, 0);
             g_grid = add_control(hwnd, L"COMBOBOX", L"",
                                  CBS_DROPDOWNLIST | WS_VSCROLL, 100, 102, 260,
                                  120, kIdGrid);
