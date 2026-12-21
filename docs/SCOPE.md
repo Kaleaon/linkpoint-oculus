@@ -1201,6 +1201,35 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
 
+- [x] M19.30 Touch joined into the Filament frame leg
+  (Dec 21, 2026): sustained `--vr` now syncs/reads Touch
+  in its own session instead of skipping it. The M19.29
+  live leg is refactored into a reusable `XrTouchSession`
+  component (pimpl handles, SDK-free header; setup /
+  sync_frame / teardown, state + InputSession exposed;
+  stub build methods are named no-ops, and the standalone
+  Touch probe leg keeps identical behaviour/summary by
+  wiring the same component into its frame cycle). The
+  Filament frame leg owns one: setup attaches pre-READY
+  unconditionally (input syncs even on the clear
+  fallback), the located-views observer syncs/reads
+  inside each begun frame at the predicted display time,
+  and teardown runs first in the teardown hook — Touch
+  spaces/actions die before the session ends and no
+  Filament leak-by-name path can skip it. Converted
+  frames with non-zero locomotion intent (move, snap
+  turn, teleport fired) are counted and named in the
+  Filament summary, which now names the Touch outcome
+  in every shape; intent is recorded, NOT yet applied
+  to camera or cube. The sustained skipped-legs line no
+  longer lists touch. 8 new harness checks stub / 7 SDK;
+  stub 9928/0, SDK 9925/0. No runtime here, so attach/
+  sync/reads in the joined session not exercised. Next
+  is applying locomotion intent to camera/content /
+  first hardware run.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

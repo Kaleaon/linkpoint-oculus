@@ -4018,6 +4018,41 @@ int main(int argc, char** argv) {
                   (!absent_touch.blockers.empty() ||
                    !absent_touch.reason.empty()),
               "touch: absent probe never creates actions");
+        // M19.30: the reusable session component. A fresh
+        // session is honestly empty, and sync/teardown
+        // before setup are no-ops in both builds (never
+        // a faked sync, never a torn-down claim).
+        XrTouchSession touch_session;
+        check(!touch_session.state().attempted &&
+                  !touch_session.state().attached &&
+                  touch_session.state().frames_synced == 0 &&
+                  touch_session.state()
+                          .frames_with_locomotion_intent == 0 &&
+                  touch_session.input().frame_index() == 0 &&
+                  touch_session.input()
+                          .locomotion()
+                          .move_forward == 0.0,
+              "touch: fresh XrTouchSession is empty");
+        check(!touch_session.sync_frame(
+                  XrFrameLiveHandles{}) &&
+                  touch_session.state().frames_synced == 0 &&
+                  touch_session.input().frame_index() == 0,
+              "touch: sync before setup converts nothing");
+        touch_session.teardown();
+        check(!touch_session.state().attempted &&
+                  !touch_session.state().torn_down,
+              "touch: teardown before setup is a no-op");
+#if !defined(LINKPOINT_OCULUS_HAVE_OPENXR)
+        // Stub build: setup is a named no-op.
+        touch_session.setup(XrSwapchainLiveHandles{});
+        check(!touch_session.state().attempted &&
+                  touch_session.state().reason.find(
+                      "without the OpenXR SDK") !=
+                      std::string::npos &&
+                  !touch_session.sync_frame(
+                      XrFrameLiveHandles{}),
+              "touch: stub setup is named not-attempted");
+#endif
     }
     // --- M19.20: Filament seam plan ---------------------------------
     {
@@ -4922,8 +4957,48 @@ int main(int argc, char** argv) {
         check(filament_frame_summary(fallback_probe) ==
                   "Filament frame fallback (probe): clear "
                   "content submitted over 30 of 30 "
-                  "frames; Filament is not linked",
+                  "frames, Touch not attempted: no Touch "
+                  "setup ran; Filament is not linked",
               "filamentframe: fallback summary is exact");
+        // M19.30: every summary shape names the joined
+        // Touch outcome.
+        FilamentFrameProbe joined_probe;
+        joined_probe.layer_submitted = true;
+        joined_probe.frames_target = 30;
+        joined_probe.frames_filament_rendered = 30;
+        joined_probe.engine_destroyed = true;
+        joined_probe.touch.attempted = true;
+        joined_probe.touch.attached = true;
+        joined_probe.touch.torn_down = true;
+        joined_probe.touch.frames_synced = 30;
+        joined_probe.touch.frames_converted = 30;
+        joined_probe.touch.frames_with_locomotion_intent = 4;
+        joined_probe.touch_locomotion_frames = 4;
+        check(filament_frame_summary(joined_probe)
+                      .find("Touch synced 30 frame(s), "
+                            "converted 30, locomotion "
+                            "intent 4 frame(s), Touch torn "
+                            "down") != std::string::npos,
+              "filamentframe: summary counts joined Touch");
+        FilamentFrameProbe touch_failed_probe =
+            fallback_probe;
+        touch_failed_probe.touch.attempted = true;
+        touch_failed_probe.touch.reason =
+            "xrAttachSessionActionSets failed";
+        touch_failed_probe.touch.xr_result_reported = true;
+        touch_failed_probe.touch.xr_result = -6;
+        check(filament_frame_summary(touch_failed_probe)
+                      .find(", Touch failed: "
+                            "xrAttachSessionActionSets "
+                            "failed (result -6)") !=
+                  std::string::npos,
+              "filamentframe: summary names Touch failure");
+        FilamentFrameProbe blocked_probe;
+        blocked_probe.blockers = {"no runtime"};
+        check(filament_frame_summary(blocked_probe) ==
+                  "Filament frame not attempted: no "
+                  "runtime, Touch not attempted",
+              "filamentframe: blocked summary names Touch");
         const ProbeResult absent;
         const VulkanLoaderProbe loader;
         const FilamentFrameProbe live =
@@ -4938,6 +5013,17 @@ int main(int argc, char** argv) {
                    !live.reason.empty()),
               "filamentframe: no runtime is honest, "
               "nothing faked");
+        check(!live.touch.attempted &&
+                  !live.touch.attached &&
+                  live.touch.frames_synced == 0 &&
+                  live.touch_locomotion_frames == 0 &&
+                  (!live.touch.blockers.empty() ||
+                   !live.touch.reason.empty()) &&
+                  filament_frame_summary(live).find(
+                      "Touch not attempted") !=
+                      std::string::npos,
+              "filamentframe: joined Touch not attempted "
+              "is named, nothing faked");
     }
 
     // --- M19.26: platform-owned depth image --------------------------

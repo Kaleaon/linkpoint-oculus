@@ -512,442 +512,530 @@ void copy_name(char* dst, size_t cap, const std::string& src) {
     dst[cap - 1] = '\0';
 }
 
+int action_index(const TouchActionPlan& plan,
+                 const char* name) {
+    for (size_t i = 0; i < plan.actions.size(); ++i)
+        if (plan.actions[i].name == name)
+            return static_cast<int>(i);
+    return -1;
+}
+
 }  // namespace
 
-XrTouchActionsProbe probe_xr_touch_actions(
-    const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path, uint32_t max_frames) {
-    XrTouchActionsProbe out;
-    const TouchActionPlan plan = build_touch_action_plan();
-
-    // Live handles, owned here; setup fills, teardown (or a
-    // setup rollback) empties in reverse creation order.
+// Live handles, owned here; setup fills, teardown (or a
+// setup rollback) empties in reverse creation order.
+struct XrTouchSession::Impl {
+    TouchActionPlan plan = build_touch_action_plan();
     XrInstance instance = XR_NULL_HANDLE;
     XrSession session = XR_NULL_HANDLE;
     XrActionSet action_set = XR_NULL_HANDLE;
-    std::vector<XrAction> actions(plan.actions.size(),
-                                  XR_NULL_HANDLE);
+    std::vector<XrAction> actions;
     XrPath hand_paths[2] = {XR_NULL_PATH, XR_NULL_PATH};
     XrSpace aim_spaces[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
     XrSpace reference_space = XR_NULL_HANDLE;
     bool setup_ok = false;
     bool sync_failed = false;
-    InputSession input;
 
-    const auto action_index = [&](const char* name) {
-        for (size_t i = 0; i < plan.actions.size(); ++i)
-            if (plan.actions[i].name == name)
-                return static_cast<int>(i);
-        return -1;
-    };
+    Impl() : actions(plan.actions.size(), XR_NULL_HANDLE) {}
+};
 
-    std::function<bool()> destroy_all = [&]() {
-        bool clean = true;
-        if (reference_space != XR_NULL_HANDLE) {
-            clean &= XR_SUCCEEDED(xrDestroySpace(reference_space));
-            reference_space = XR_NULL_HANDLE;
-        }
-        for (int hand = 1; hand >= 0; --hand) {
-            if (aim_spaces[hand] != XR_NULL_HANDLE) {
-                clean &=
-                    XR_SUCCEEDED(xrDestroySpace(aim_spaces[hand]));
-                aim_spaces[hand] = XR_NULL_HANDLE;
-            }
-        }
-        for (size_t i = actions.size(); i-- > 0;) {
-            if (actions[i] != XR_NULL_HANDLE) {
-                clean &= XR_SUCCEEDED(xrDestroyAction(actions[i]));
-                actions[i] = XR_NULL_HANDLE;
-            }
-        }
-        if (action_set != XR_NULL_HANDLE) {
-            clean &= XR_SUCCEEDED(xrDestroyActionSet(action_set));
-            action_set = XR_NULL_HANDLE;
-        }
-        if (clean) out.torn_down = true;
-        setup_ok = false;
-        return clean;
-    };
+void XrTouchSession::setup(
+    const XrSwapchainLiveHandles& live) {
+    Impl& impl = *impl_;
+    XrTouchActionsProbe& out = state_;
+    const TouchActionPlan& plan = impl.plan;
+    XrInstance& instance = impl.instance;
+    XrSession& session = impl.session;
+    XrActionSet& action_set = impl.action_set;
+    std::vector<XrAction>& actions = impl.actions;
+    XrPath (&hand_paths)[2] = impl.hand_paths;
+    XrSpace (&aim_spaces)[2] = impl.aim_spaces;
+    XrSpace& reference_space = impl.reference_space;
+    bool& setup_ok = impl.setup_ok;
+    if (setup_ok) return;  // already attached
+    instance = static_cast<XrInstance>(live.instance);
+    session = static_cast<XrSession>(live.session);
+    if (!plan.ready()) {
+        out.blockers = plan.blockers;
+        return;
+    }
+    out.attempted = true;
+    XrResult rc = xrStringToPath(instance, kLeftHandPath,
+                                 &hand_paths[kLeftHand]);
+    if (XR_SUCCEEDED(rc))
+        rc = xrStringToPath(instance, kRightHandPath,
+                            &hand_paths[kRightHand]);
+    if (XR_FAILED(rc)) {
+        fail(&out, rc, "xrStringToPath hand path failed");
+        return;
+    }
 
-    XrFrameSessionHooks hooks;
-    hooks.setup = [&](const XrSwapchainLiveHandles& live) {
-        instance = static_cast<XrInstance>(live.instance);
-        session = static_cast<XrSession>(live.session);
-        if (!plan.ready()) {
-            out.blockers = plan.blockers;
+    ActionSetCreateInfoMirror set_info;
+    copy_name(set_info.action_set_name,
+              sizeof(set_info.action_set_name),
+              plan.action_set_name);
+    copy_name(set_info.localized_action_set_name,
+              sizeof(set_info.localized_action_set_name),
+              plan.localized_action_set_name);
+    set_info.priority = plan.priority;
+    rc = xrCreateActionSet(
+        instance,
+        reinterpret_cast<const XrActionSetCreateInfo*>(
+            &set_info),
+        &action_set);
+    if (XR_FAILED(rc) || action_set == XR_NULL_HANDLE) {
+        if (XR_SUCCEEDED(rc)) rc = XR_ERROR_RUNTIME_FAILURE;
+        fail(&out, rc, "xrCreateActionSet failed");
+        return;
+    }
+    out.action_set_created = true;
+
+    for (size_t i = 0; i < plan.actions.size(); ++i) {
+        const TouchActionDef& def = plan.actions[i];
+        std::vector<XrPath> subactions;
+        if (def.hand_mask & kHandMaskLeft)
+            subactions.push_back(hand_paths[kLeftHand]);
+        if (def.hand_mask & kHandMaskRight)
+            subactions.push_back(hand_paths[kRightHand]);
+        ActionCreateInfoMirror info;
+        copy_name(info.action_name,
+                  sizeof(info.action_name), def.name);
+        copy_name(info.localized_action_name,
+                  sizeof(info.localized_action_name),
+                  def.localized_name);
+        info.action_type = def.action_type;
+        info.count_subaction_paths =
+            static_cast<uint32_t>(subactions.size());
+        info.subaction_paths =
+            reinterpret_cast<const uint64_t*>(
+                subactions.data());
+        rc = xrCreateAction(
+            action_set,
+            reinterpret_cast<const XrActionCreateInfo*>(
+                &info),
+            &actions[i]);
+        if (XR_FAILED(rc) ||
+            actions[i] == XR_NULL_HANDLE) {
+            if (XR_SUCCEEDED(rc))
+                rc = XR_ERROR_RUNTIME_FAILURE;
+            fail(&out, rc, "xrCreateAction failed");
+            teardown();
             return;
         }
-        out.attempted = true;
-        XrResult rc = xrStringToPath(instance, kLeftHandPath,
-                                     &hand_paths[kLeftHand]);
-        if (XR_SUCCEEDED(rc))
-            rc = xrStringToPath(instance, kRightHandPath,
-                                &hand_paths[kRightHand]);
-        if (XR_FAILED(rc)) {
-            fail(&out, rc, "xrStringToPath hand path failed");
-            return;
-        }
+        ++out.actions_created;
+    }
 
-        ActionSetCreateInfoMirror set_info;
-        copy_name(set_info.action_set_name,
-                  sizeof(set_info.action_set_name),
-                  plan.action_set_name);
-        copy_name(set_info.localized_action_set_name,
-                  sizeof(set_info.localized_action_set_name),
-                  plan.localized_action_set_name);
-        set_info.priority = plan.priority;
-        rc = xrCreateActionSet(
-            instance,
-            reinterpret_cast<const XrActionSetCreateInfo*>(
-                &set_info),
-            &action_set);
-        if (XR_FAILED(rc) || action_set == XR_NULL_HANDLE) {
-            if (XR_SUCCEEDED(rc)) rc = XR_ERROR_RUNTIME_FAILURE;
-            fail(&out, rc, "xrCreateActionSet failed");
-            return;
-        }
-        out.action_set_created = true;
-
-        for (size_t i = 0; i < plan.actions.size(); ++i) {
-            const TouchActionDef& def = plan.actions[i];
-            std::vector<XrPath> subactions;
-            if (def.hand_mask & kHandMaskLeft)
-                subactions.push_back(hand_paths[kLeftHand]);
-            if (def.hand_mask & kHandMaskRight)
-                subactions.push_back(hand_paths[kRightHand]);
-            ActionCreateInfoMirror info;
-            copy_name(info.action_name,
-                      sizeof(info.action_name), def.name);
-            copy_name(info.localized_action_name,
-                      sizeof(info.localized_action_name),
-                      def.localized_name);
-            info.action_type = def.action_type;
-            info.count_subaction_paths =
-                static_cast<uint32_t>(subactions.size());
-            info.subaction_paths =
-                reinterpret_cast<const uint64_t*>(
-                    subactions.data());
-            rc = xrCreateAction(
-                action_set,
-                reinterpret_cast<const XrActionCreateInfo*>(
-                    &info),
-                &actions[i]);
-            if (XR_FAILED(rc) ||
-                actions[i] == XR_NULL_HANDLE) {
-                if (XR_SUCCEEDED(rc))
-                    rc = XR_ERROR_RUNTIME_FAILURE;
-                fail(&out, rc, "xrCreateAction failed");
-                destroy_all();
+    std::vector<ActionSuggestedBindingMirror> bindings;
+    for (size_t i = 0; i < plan.actions.size(); ++i) {
+        for (const std::string& b :
+             plan.actions[i].bindings) {
+            XrPath binding_path = XR_NULL_PATH;
+            rc = xrStringToPath(instance, b.c_str(),
+                                &binding_path);
+            if (XR_FAILED(rc)) {
+                fail(&out, rc,
+                     "xrStringToPath binding failed");
+                teardown();
                 return;
             }
-            ++out.actions_created;
+            ActionSuggestedBindingMirror binding;
+            binding.action = actions[i];
+            binding.binding = binding_path;
+            bindings.push_back(binding);
         }
+    }
+    XrPath profile_path = XR_NULL_PATH;
+    rc = xrStringToPath(instance,
+                        plan.interaction_profile.c_str(),
+                        &profile_path);
+    if (XR_FAILED(rc)) {
+        fail(&out, rc,
+             "xrStringToPath interaction profile failed");
+        teardown();
+        return;
+    }
+    InteractionProfileSuggestedBindingMirror suggest;
+    suggest.interaction_profile = profile_path;
+    suggest.count_suggested_bindings =
+        static_cast<uint32_t>(bindings.size());
+    suggest.suggested_bindings = bindings.data();
+    out.bindings_suggested =
+        static_cast<uint32_t>(bindings.size());
+    rc = xrSuggestInteractionProfileBindings(
+        instance,
+        reinterpret_cast<
+            const XrInteractionProfileSuggestedBinding*>(
+            &suggest));
+    if (XR_FAILED(rc)) {
+        fail(&out, rc,
+             "xrSuggestInteractionProfileBindings failed");
+        teardown();
+        return;
+    }
+    out.bindings_accepted = true;
 
-        std::vector<ActionSuggestedBindingMirror> bindings;
-        for (size_t i = 0; i < plan.actions.size(); ++i) {
-            for (const std::string& b :
-                 plan.actions[i].bindings) {
-                XrPath binding_path = XR_NULL_PATH;
-                rc = xrStringToPath(instance, b.c_str(),
-                                    &binding_path);
-                if (XR_FAILED(rc)) {
-                    fail(&out, rc,
-                         "xrStringToPath binding failed");
-                    destroy_all();
-                    return;
-                }
-                ActionSuggestedBindingMirror binding;
-                binding.action = actions[i];
-                binding.binding = binding_path;
-                bindings.push_back(binding);
-            }
-        }
-        XrPath profile_path = XR_NULL_PATH;
-        rc = xrStringToPath(instance,
-                            plan.interaction_profile.c_str(),
-                            &profile_path);
-        if (XR_FAILED(rc)) {
-            fail(&out, rc,
-                 "xrStringToPath interaction profile failed");
-            destroy_all();
-            return;
-        }
-        InteractionProfileSuggestedBindingMirror suggest;
-        suggest.interaction_profile = profile_path;
-        suggest.count_suggested_bindings =
-            static_cast<uint32_t>(bindings.size());
-        suggest.suggested_bindings = bindings.data();
-        out.bindings_suggested =
-            static_cast<uint32_t>(bindings.size());
-        rc = xrSuggestInteractionProfileBindings(
-            instance,
-            reinterpret_cast<
-                const XrInteractionProfileSuggestedBinding*>(
-                &suggest));
-        if (XR_FAILED(rc)) {
-            fail(&out, rc,
-                 "xrSuggestInteractionProfileBindings failed");
-            destroy_all();
-            return;
-        }
-        out.bindings_accepted = true;
+    const XrActionSet sets[1] = {action_set};
+    SessionActionSetsAttachInfoMirror attach;
+    attach.count_action_sets = 1;
+    attach.action_sets =
+        reinterpret_cast<const void* const*>(sets);
+    rc = xrAttachSessionActionSets(
+        session,
+        reinterpret_cast<
+            const XrSessionActionSetsAttachInfo*>(&attach));
+    if (XR_FAILED(rc)) {
+        fail(&out, rc, "xrAttachSessionActionSets failed");
+        teardown();
+        return;
+    }
+    out.attached = true;
 
-        const XrActionSet sets[1] = {action_set};
-        SessionActionSetsAttachInfoMirror attach;
-        attach.count_action_sets = 1;
-        attach.action_sets =
-            reinterpret_cast<const void* const*>(sets);
-        rc = xrAttachSessionActionSets(
+    const int aim = action_index(plan, "aim_pose");
+    for (int hand = 0; hand < 2; ++hand) {
+        ActionSpaceCreateInfoMirror space_info;
+        space_info.action = actions[aim];
+        space_info.subaction_path = hand_paths[hand];
+        rc = xrCreateActionSpace(
             session,
             reinterpret_cast<
-                const XrSessionActionSetsAttachInfo*>(&attach));
-        if (XR_FAILED(rc)) {
-            fail(&out, rc, "xrAttachSessionActionSets failed");
-            destroy_all();
+                const XrActionSpaceCreateInfo*>(&space_info),
+            &aim_spaces[hand]);
+        if (XR_FAILED(rc) ||
+            aim_spaces[hand] == XR_NULL_HANDLE) {
+            if (XR_SUCCEEDED(rc))
+                rc = XR_ERROR_RUNTIME_FAILURE;
+            fail(&out, rc, "xrCreateActionSpace failed");
+            teardown();
             return;
         }
-        out.attached = true;
+        ++out.aim_spaces_created;
+    }
 
-        const int aim = action_index("aim_pose");
-        for (int hand = 0; hand < 2; ++hand) {
-            ActionSpaceCreateInfoMirror space_info;
-            space_info.action = actions[aim];
-            space_info.subaction_path = hand_paths[hand];
-            rc = xrCreateActionSpace(
+    // Reference space for locating aim poses, M19.14
+    // policy (LOCAL preferred, VIEW fallback).
+    std::vector<int32_t> enumerated;
+    uint32_t count = 0;
+    rc = xrEnumerateReferenceSpaces(session, 0, &count,
+                                    nullptr);
+    if (XR_SUCCEEDED(rc) &&
+        count <= kLocateViewsMaxReferenceSpaces) {
+        enumerated.resize(count);
+        uint32_t written = 0;
+        rc = xrEnumerateReferenceSpaces(
+            session, count, &written,
+            reinterpret_cast<XrReferenceSpaceType*>(
+                enumerated.data()));
+        if (XR_SUCCEEDED(rc)) enumerated.resize(written);
+    }
+    if (XR_FAILED(rc)) {
+        fail(&out, rc,
+             "xrEnumerateReferenceSpaces failed");
+        teardown();
+        return;
+    }
+    if (count > kLocateViewsMaxReferenceSpaces) {
+        out.reason =
+            "runtime reported " + std::to_string(count) +
+            " reference spaces, above the bounded cap " +
+            std::to_string(kLocateViewsMaxReferenceSpaces);
+        teardown();
+        return;
+    }
+    std::vector<std::string> blockers;
+    out.reference_space_type = choose_touch_reference_space(
+        enumerated, true, &blockers);
+    if (out.reference_space_type == kNoReferenceSpace) {
+        out.blockers = blockers;
+        teardown();
+        return;
+    }
+    ReferenceSpaceCreateInfoMirror ref_info;
+    ref_info.reference_space_type =
+        out.reference_space_type;
+    rc = xrCreateReferenceSpace(
+        session,
+        reinterpret_cast<
+            const XrReferenceSpaceCreateInfo*>(&ref_info),
+        &reference_space);
+    if (XR_FAILED(rc) ||
+        reference_space == XR_NULL_HANDLE) {
+        if (XR_SUCCEEDED(rc)) rc = XR_ERROR_RUNTIME_FAILURE;
+        fail(&out, rc, "xrCreateReferenceSpace failed");
+        teardown();
+        return;
+    }
+    out.reference_space_created = true;
+    setup_ok = true;
+}
+
+bool XrTouchSession::sync_frame(
+    const XrFrameLiveHandles& live) {
+    Impl& impl = *impl_;
+    XrTouchActionsProbe& out = state_;
+    const TouchActionPlan& plan = impl.plan;
+    XrSession& session = impl.session;
+    XrActionSet& action_set = impl.action_set;
+    std::vector<XrAction>& actions = impl.actions;
+    XrPath (&hand_paths)[2] = impl.hand_paths;
+    XrSpace (&aim_spaces)[2] = impl.aim_spaces;
+    XrSpace& reference_space = impl.reference_space;
+    bool& setup_ok = impl.setup_ok;
+    bool& sync_failed = impl.sync_failed;
+    if (!setup_ok || sync_failed) return false;
+    ActiveActionSetMirror active;
+    active.action_set = action_set;
+    ActionsSyncInfoMirror sync;
+    sync.count_active_action_sets = 1;
+    sync.active_action_sets = &active;
+    const XrResult rc = xrSyncActions(
+        session,
+        reinterpret_cast<const XrActionsSyncInfo*>(&sync));
+    if (XR_FAILED(rc)) {
+        fail(&out, rc, "xrSyncActions failed");
+        sync_failed = true;
+        return false;
+    }
+    ++out.frames_synced;
+    if (rc == kXrSessionNotFocused)
+        ++out.frames_not_focused;
+
+    TouchRawHand raw[2];
+    for (int hand = 0; hand < 2; ++hand) {
+        TouchRawHand& r = raw[hand];
+        const auto get_info = [&](const char* name) {
+            ActionStateGetInfoMirror info;
+            info.action = actions[action_index(plan, name)];
+            info.subaction_path = hand_paths[hand];
+            return info;
+        };
+        ActionStatePoseMirror pose_state;
+        ActionStateGetInfoMirror info = get_info("aim_pose");
+        if (XR_SUCCEEDED(xrGetActionStatePose(
                 session,
                 reinterpret_cast<
-                    const XrActionSpaceCreateInfo*>(&space_info),
-                &aim_spaces[hand]);
-            if (XR_FAILED(rc) ||
-                aim_spaces[hand] == XR_NULL_HANDLE) {
-                if (XR_SUCCEEDED(rc))
-                    rc = XR_ERROR_RUNTIME_FAILURE;
-                fail(&out, rc, "xrCreateActionSpace failed");
-                destroy_all();
-                return;
+                    const XrActionStateGetInfo*>(&info),
+                reinterpret_cast<XrActionStatePose*>(
+                    &pose_state))))
+            r.pose_active = pose_state.is_active != 0;
+        if (r.pose_active) {
+            SpaceLocationMirror location;
+            const XrResult locate_rc = xrLocateSpace(
+                aim_spaces[hand], reference_space,
+                live.predicted_display_time,
+                reinterpret_cast<XrSpaceLocation*>(
+                    &location));
+            if (XR_SUCCEEDED(locate_rc)) {
+                r.location_flags = location.location_flags;
+                r.position[0] = location.pose.position.x;
+                r.position[1] = location.pose.position.y;
+                r.position[2] = location.pose.position.z;
+                r.orientation[0] =
+                    location.pose.orientation.x;
+                r.orientation[1] =
+                    location.pose.orientation.y;
+                r.orientation[2] =
+                    location.pose.orientation.z;
+                r.orientation[3] =
+                    location.pose.orientation.w;
+            } else {
+                // Pose inactive this frame, named once;
+                // the other reads still convert.
+                r.pose_active = false;
+                if (out.reason.empty())
+                    out.reason =
+                        "xrLocateSpace aim pose failed "
+                        "(result " +
+                        std::to_string(
+                            static_cast<int32_t>(
+                                locate_rc)) +
+                        "); pose read inactive";
             }
-            ++out.aim_spaces_created;
         }
+        ActionStateVector2fMirror stick;
+        info = get_info("thumbstick");
+        if (XR_SUCCEEDED(xrGetActionStateVector2f(
+                session,
+                reinterpret_cast<
+                    const XrActionStateGetInfo*>(&info),
+                reinterpret_cast<XrActionStateVector2f*>(
+                    &stick)))) {
+            r.thumbstick_active = stick.is_active != 0;
+            r.thumbstick_x = stick.current_x;
+            r.thumbstick_y = stick.current_y;
+        }
+        const auto read_float = [&](const char* name,
+                                    bool* active,
+                                    float* value) {
+            ActionStateFloatMirror state;
+            ActionStateGetInfoMirror get = get_info(name);
+            if (XR_SUCCEEDED(xrGetActionStateFloat(
+                    session,
+                    reinterpret_cast<
+                        const XrActionStateGetInfo*>(&get),
+                    reinterpret_cast<XrActionStateFloat*>(
+                        &state)))) {
+                *active = state.is_active != 0;
+                *value = state.current_state;
+            }
+        };
+        read_float("trigger", &r.trigger_active, &r.trigger);
+        read_float("squeeze", &r.squeeze_active, &r.squeeze);
+        const auto read_bool = [&](const char* name,
+                                   bool* active,
+                                   bool* value) {
+            ActionStateBooleanMirror state;
+            ActionStateGetInfoMirror get = get_info(name);
+            if (XR_SUCCEEDED(xrGetActionStateBoolean(
+                    session,
+                    reinterpret_cast<
+                        const XrActionStateGetInfo*>(&get),
+                    reinterpret_cast<
+                        XrActionStateBoolean*>(&state)))) {
+                *active = state.is_active != 0;
+                *value = state.current_state != 0;
+            }
+        };
+        read_bool("thumbstick_click",
+                  &r.thumbstick_click_active,
+                  &r.thumbstick_click);
+        read_bool(hand == kRightHand ? "button_a"
+                                     : "button_x",
+                  &r.primary_active, &r.primary_click);
+        read_bool(hand == kRightHand ? "button_b"
+                                     : "button_y",
+                  &r.secondary_active, &r.secondary_click);
+        if (r.pose_active || r.thumbstick_active ||
+            r.trigger_active || r.squeeze_active ||
+            r.primary_active || r.secondary_active)
+            out.any_hand_active = true;
+    }
 
-        // Reference space for locating aim poses, M19.14
-        // policy (LOCAL preferred, VIEW fallback).
-        std::vector<int32_t> enumerated;
-        uint32_t count = 0;
-        rc = xrEnumerateReferenceSpaces(session, 0, &count,
-                                        nullptr);
-        if (XR_SUCCEEDED(rc) &&
-            count <= kLocateViewsMaxReferenceSpaces) {
-            enumerated.resize(count);
-            uint32_t written = 0;
-            rc = xrEnumerateReferenceSpaces(
-                session, count, &written,
-                reinterpret_cast<XrReferenceSpaceType*>(
-                    enumerated.data()));
-            if (XR_SUCCEEDED(rc)) enumerated.resize(written);
-        }
-        if (XR_FAILED(rc)) {
-            fail(&out, rc,
-                 "xrEnumerateReferenceSpaces failed");
-            destroy_all();
-            return;
-        }
-        if (count > kLocateViewsMaxReferenceSpaces) {
-            out.reason =
-                "runtime reported " + std::to_string(count) +
-                " reference spaces, above the bounded cap " +
-                std::to_string(kLocateViewsMaxReferenceSpaces);
-            destroy_all();
-            return;
-        }
-        std::vector<std::string> blockers;
-        out.reference_space_type = choose_touch_reference_space(
-            enumerated, true, &blockers);
-        if (out.reference_space_type == kNoReferenceSpace) {
-            out.blockers = blockers;
-            destroy_all();
-            return;
-        }
-        ReferenceSpaceCreateInfoMirror ref_info;
-        ref_info.reference_space_type =
-            out.reference_space_type;
-        rc = xrCreateReferenceSpace(
-            session,
-            reinterpret_cast<
-                const XrReferenceSpaceCreateInfo*>(&ref_info),
-            &reference_space);
-        if (XR_FAILED(rc) ||
-            reference_space == XR_NULL_HANDLE) {
-            if (XR_SUCCEEDED(rc)) rc = XR_ERROR_RUNTIME_FAILURE;
-            fail(&out, rc, "xrCreateReferenceSpace failed");
-            destroy_all();
-            return;
-        }
-        out.reference_space_created = true;
-        setup_ok = true;
-    };
-    hooks.teardown = [&]() {
-        if (setup_ok || action_set != XR_NULL_HANDLE)
-            destroy_all();
-    };
+    ControllerState converted[2];
+    std::vector<std::string> problems;
+    if (!convert_touch_hand(kLeftHand, raw[kLeftHand],
+                            &converted[kLeftHand],
+                            &problems) ||
+        !convert_touch_hand(kRightHand, raw[kRightHand],
+                            &converted[kRightHand],
+                            &problems)) {
+        if (out.reason.empty() && !problems.empty())
+            out.reason = "Touch read conversion refused: " +
+                         problems[0];
+        return false;
+    }
+    if (!(input_.begin_frame() &&
+          input_.update_controller(kLeftHand,
+                                   converted[kLeftHand]) &&
+          input_.update_controller(kRightHand,
+                                   converted[kRightHand]) &&
+          input_.end_frame()))
+        return false;
+    ++out.frames_converted;
+    out.input_frames_finished = input_.frame_index();
+    // Record (do not yet apply) locomotion intent: a
+    // frame counts when the finished intent would move,
+    // snap-turn, or fire a teleport. Merely armed does
+    // not count.
+    const LocomotionIntent& intent = input_.locomotion();
+    if (intent.move_forward != 0.0 ||
+        intent.move_strafe != 0.0 ||
+        intent.snap_turn_steps != 0 || intent.teleport_fired)
+        ++out.frames_with_locomotion_intent;
+    return true;
+}
 
+void XrTouchSession::teardown() {
+    Impl& impl = *impl_;
+    XrTouchActionsProbe& out = state_;
+    XrActionSet& action_set = impl.action_set;
+    std::vector<XrAction>& actions = impl.actions;
+    XrSpace (&aim_spaces)[2] = impl.aim_spaces;
+    XrSpace& reference_space = impl.reference_space;
+    bool& setup_ok = impl.setup_ok;
+    // The M19.29 hooks.teardown guard, now internal:
+    // nothing created (or already rolled back) = no-op.
+    if (!setup_ok && action_set == XR_NULL_HANDLE) return;
+    bool clean = true;
+    if (reference_space != XR_NULL_HANDLE) {
+        clean &= XR_SUCCEEDED(xrDestroySpace(reference_space));
+        reference_space = XR_NULL_HANDLE;
+    }
+    for (int hand = 1; hand >= 0; --hand) {
+        if (aim_spaces[hand] != XR_NULL_HANDLE) {
+            clean &=
+                XR_SUCCEEDED(xrDestroySpace(aim_spaces[hand]));
+            aim_spaces[hand] = XR_NULL_HANDLE;
+        }
+    }
+    for (size_t i = actions.size(); i-- > 0;) {
+        if (actions[i] != XR_NULL_HANDLE) {
+            clean &= XR_SUCCEEDED(xrDestroyAction(actions[i]));
+            actions[i] = XR_NULL_HANDLE;
+        }
+    }
+    if (action_set != XR_NULL_HANDLE) {
+        clean &= XR_SUCCEEDED(xrDestroyActionSet(action_set));
+        action_set = XR_NULL_HANDLE;
+    }
+    if (clean) out.torn_down = true;
+    setup_ok = false;
+}
+
+#else  // no OpenXR SDK at build time
+
+struct XrTouchSession::Impl {};
+
+void XrTouchSession::setup(
+    const XrSwapchainLiveHandles& /*live*/) {
+    // Named no-op: no SDK, so no action set is created
+    // and the state stays not-attempted.
+    if (state_.blockers.empty() && state_.reason.empty())
+        state_.reason =
+            "built without the OpenXR SDK — no Touch "
+            "actions created";
+}
+
+bool XrTouchSession::sync_frame(
+    const XrFrameLiveHandles& /*live*/) {
+    return false;  // nothing attached to sync
+}
+
+void XrTouchSession::teardown() {
+    // Nothing was created; nothing to destroy.
+}
+
+#endif
+
+XrTouchSession::XrTouchSession()
+    : impl_(std::make_unique<Impl>()) {}
+
+XrTouchSession::~XrTouchSession() = default;
+
+XrTouchActionsProbe probe_xr_touch_actions(
+    const ProbeResult& probe, const VulkanLoaderProbe& loader,
+    const std::string& path, uint32_t max_frames) {
+    // The standalone leg is just a host leg: an
+    // XrTouchSession wired into the frame cycle's hooks
+    // and observer (M19.30 — the Filament frame leg wires
+    // the same component into its own session).
+    XrTouchSession touch;
+    XrFrameSessionHooks hooks;
+    hooks.setup = [&touch](
+                      const XrSwapchainLiveHandles& live) {
+        touch.setup(live);
+    };
+    hooks.teardown = [&touch]() { touch.teardown(); };
     XrFrameObserver observer =
-        [&](const XrFrameLiveHandles& live) {
-        if (!setup_ok || sync_failed) return;
-        ActiveActionSetMirror active;
-        active.action_set = action_set;
-        ActionsSyncInfoMirror sync;
-        sync.count_active_action_sets = 1;
-        sync.active_action_sets = &active;
-        const XrResult rc = xrSyncActions(
-            session,
-            reinterpret_cast<const XrActionsSyncInfo*>(&sync));
-        if (XR_FAILED(rc)) {
-            fail(&out, rc, "xrSyncActions failed");
-            sync_failed = true;
-            return;
-        }
-        ++out.frames_synced;
-        if (rc == kXrSessionNotFocused)
-            ++out.frames_not_focused;
-
-        TouchRawHand raw[2];
-        for (int hand = 0; hand < 2; ++hand) {
-            TouchRawHand& r = raw[hand];
-            const auto get_info = [&](const char* name) {
-                ActionStateGetInfoMirror info;
-                info.action = actions[action_index(name)];
-                info.subaction_path = hand_paths[hand];
-                return info;
-            };
-            ActionStatePoseMirror pose_state;
-            ActionStateGetInfoMirror info = get_info("aim_pose");
-            if (XR_SUCCEEDED(xrGetActionStatePose(
-                    session,
-                    reinterpret_cast<
-                        const XrActionStateGetInfo*>(&info),
-                    reinterpret_cast<XrActionStatePose*>(
-                        &pose_state))))
-                r.pose_active = pose_state.is_active != 0;
-            if (r.pose_active) {
-                SpaceLocationMirror location;
-                const XrResult locate_rc = xrLocateSpace(
-                    aim_spaces[hand], reference_space,
-                    live.predicted_display_time,
-                    reinterpret_cast<XrSpaceLocation*>(
-                        &location));
-                if (XR_SUCCEEDED(locate_rc)) {
-                    r.location_flags = location.location_flags;
-                    r.position[0] = location.pose.position.x;
-                    r.position[1] = location.pose.position.y;
-                    r.position[2] = location.pose.position.z;
-                    r.orientation[0] =
-                        location.pose.orientation.x;
-                    r.orientation[1] =
-                        location.pose.orientation.y;
-                    r.orientation[2] =
-                        location.pose.orientation.z;
-                    r.orientation[3] =
-                        location.pose.orientation.w;
-                } else {
-                    // Pose inactive this frame, named once;
-                    // the other reads still convert.
-                    r.pose_active = false;
-                    if (out.reason.empty())
-                        out.reason =
-                            "xrLocateSpace aim pose failed "
-                            "(result " +
-                            std::to_string(
-                                static_cast<int32_t>(
-                                    locate_rc)) +
-                            "); pose read inactive";
-                }
-            }
-            ActionStateVector2fMirror stick;
-            info = get_info("thumbstick");
-            if (XR_SUCCEEDED(xrGetActionStateVector2f(
-                    session,
-                    reinterpret_cast<
-                        const XrActionStateGetInfo*>(&info),
-                    reinterpret_cast<XrActionStateVector2f*>(
-                        &stick)))) {
-                r.thumbstick_active = stick.is_active != 0;
-                r.thumbstick_x = stick.current_x;
-                r.thumbstick_y = stick.current_y;
-            }
-            const auto read_float = [&](const char* name,
-                                        bool* active,
-                                        float* value) {
-                ActionStateFloatMirror state;
-                ActionStateGetInfoMirror get = get_info(name);
-                if (XR_SUCCEEDED(xrGetActionStateFloat(
-                        session,
-                        reinterpret_cast<
-                            const XrActionStateGetInfo*>(&get),
-                        reinterpret_cast<XrActionStateFloat*>(
-                            &state)))) {
-                    *active = state.is_active != 0;
-                    *value = state.current_state;
-                }
-            };
-            read_float("trigger", &r.trigger_active, &r.trigger);
-            read_float("squeeze", &r.squeeze_active, &r.squeeze);
-            const auto read_bool = [&](const char* name,
-                                       bool* active,
-                                       bool* value) {
-                ActionStateBooleanMirror state;
-                ActionStateGetInfoMirror get = get_info(name);
-                if (XR_SUCCEEDED(xrGetActionStateBoolean(
-                        session,
-                        reinterpret_cast<
-                            const XrActionStateGetInfo*>(&get),
-                        reinterpret_cast<
-                            XrActionStateBoolean*>(&state)))) {
-                    *active = state.is_active != 0;
-                    *value = state.current_state != 0;
-                }
-            };
-            read_bool("thumbstick_click",
-                      &r.thumbstick_click_active,
-                      &r.thumbstick_click);
-            read_bool(hand == kRightHand ? "button_a"
-                                         : "button_x",
-                      &r.primary_active, &r.primary_click);
-            read_bool(hand == kRightHand ? "button_b"
-                                         : "button_y",
-                      &r.secondary_active, &r.secondary_click);
-            if (r.pose_active || r.thumbstick_active ||
-                r.trigger_active || r.squeeze_active ||
-                r.primary_active || r.secondary_active)
-                out.any_hand_active = true;
-        }
-
-        ControllerState converted[2];
-        std::vector<std::string> problems;
-        if (!convert_touch_hand(kLeftHand, raw[kLeftHand],
-                                &converted[kLeftHand],
-                                &problems) ||
-            !convert_touch_hand(kRightHand, raw[kRightHand],
-                                &converted[kRightHand],
-                                &problems)) {
-            if (out.reason.empty() && !problems.empty())
-                out.reason = "Touch read conversion refused: " +
-                             problems[0];
-            return;
-        }
-        if (input.begin_frame() &&
-            input.update_controller(kLeftHand,
-                                    converted[kLeftHand]) &&
-            input.update_controller(kRightHand,
-                                    converted[kRightHand]) &&
-            input.end_frame())
-            ++out.frames_converted;
-    };
-
-    out.frame_probe = probe_xr_frame_cycle(
+        [&touch](const XrFrameLiveHandles& live) {
+            touch.sync_frame(live);
+        };
+    const XrFrameProbe frame_probe = probe_xr_frame_cycle(
         probe, loader, path, observer,
         XrAcquiredImagesObserver{},
         XrFrameEndLayerProvider{}, max_frames, hooks);
-    out.input_frames_finished = input.frame_index();
+    XrTouchActionsProbe out = touch.state();
+    out.frame_probe = frame_probe;
+    out.input_frames_finished = touch.input().frame_index();
     if (!out.attempted && out.blockers.empty() &&
         out.reason.empty()) {
         // The frame leg stopped before setup ran; its
@@ -955,28 +1043,13 @@ XrTouchActionsProbe probe_xr_touch_actions(
         out.blockers = out.frame_probe.blockers;
         out.reason = out.frame_probe.reason;
     }
-    return out;
-}
-
-#else  // no OpenXR SDK at build time
-
-XrTouchActionsProbe probe_xr_touch_actions(
-    const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path, uint32_t max_frames) {
-    XrTouchActionsProbe out;
-    out.frame_probe = probe_xr_frame_cycle(
-        probe, loader, path, XrFrameObserver{},
-        XrAcquiredImagesObserver{},
-        XrFrameEndLayerProvider{}, max_frames);
-    out.blockers = out.frame_probe.blockers;
-    out.reason = out.frame_probe.reason;
+#if !defined(LINKPOINT_OCULUS_HAVE_OPENXR)
     if (out.blockers.empty() && out.reason.empty())
         out.reason =
-            "built without the OpenXR SDK — no Touch actions "
-            "created";
+            "built without the OpenXR SDK — no Touch "
+            "actions created";
+#endif
     return out;
 }
-
-#endif
 
 }  // namespace lpoculus

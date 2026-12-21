@@ -228,7 +228,9 @@ std::string filament_seam_text(
 // blockers still block by name, so today this prints
 // why no Filament frame was attempted. M19.28: a
 // sustained run (--vr / --vr-frames N) passes its frame
-// count here instead of the probe count.
+// count here instead of the probe count. M19.30: this
+// leg also attaches/syncs Touch in its own session, so
+// its summary names the Touch outcome too.
 std::string filament_frame_text(
     const lpoculus::ProbeResult& probe,
     const lpoculus::VulkanLoaderProbe& loader,
@@ -242,11 +244,10 @@ std::string filament_frame_text(
 // its own bounded frame leg, synced and read per frame
 // into the xr_input seam. Gate blockers still block by
 // name, so today this prints why no actions were created.
-// Probe runs only: a sustained --vr run keeps skipping it
-// (named in the skipped-legs line) until the input leg is
-// joined into the sustained Filament frame leg itself —
-// attaching a second session's action set there is the
-// next leg, not a startup side effect.
+// Probe runs only: since M19.30 a sustained --vr run
+// syncs Touch inside the Filament frame leg's own
+// session (named in that leg's summary line), so this
+// standalone leg is no longer listed as skipped there.
 std::string touch_actions_text(
     const lpoculus::ProbeResult& probe,
     const lpoculus::VulkanLoaderProbe& loader) {
@@ -281,8 +282,9 @@ std::vector<std::string> startup_lines(
         lines.push_back(
             "startup probe legs skipped for sustained VR "
             "run (instance/device/session/swapchain/frame/"
-            "locate/projection/clear/submit/seam/touch) — "
-            "running only the Filament frame leg");
+            "locate/projection/clear/submit/seam) — "
+            "running only the Filament frame leg "
+            "(Touch joined into its session)");
         lines.push_back(
             filament_frame_text(probe, loader,
                                 options.frames));

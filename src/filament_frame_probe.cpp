@@ -9,7 +9,10 @@
 // provider submits on the coordinator's decision.
 // Without Filament linked the coordinator blocks by name
 // every frame and the clear fallback is exactly the
-// M19.18/M19.19 submitted clear.
+// M19.18/M19.19 submitted clear. M19.30: the same hooks
+// attach/tear down an XrTouchSession in this session
+// and the located observer syncs it per begun frame,
+// so sustained --vr reads Touch where it renders.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
 #include <memory>
@@ -119,6 +122,52 @@ bool wait_semaphores(void* vk_device,
 
 }  // namespace
 
+// M19.30: the joined Touch outcome as a summary
+// segment, appended to every filament_frame_summary
+// shape so the line always says whether Touch synced
+// in this session, failed, or was never attempted.
+// `name_reason` is false only on the not-attempted
+// shape, whose blocker is already the line's subject.
+static std::string touch_segment(
+    const FilamentFrameProbe& probe,
+    bool name_reason = true) {
+    const XrTouchActionsProbe& touch = probe.touch;
+    if (touch.attached) {
+        std::string out =
+            ", Touch synced " +
+            std::to_string(touch.frames_synced) +
+            " frame(s), converted " +
+            std::to_string(touch.frames_converted) +
+            ", locomotion intent " +
+            std::to_string(probe.touch_locomotion_frames) +
+            " frame(s)";
+        out += touch.torn_down ? ", Touch torn down"
+                               : ", Touch not torn down";
+        return out;
+    }
+    if (touch.attempted) {
+        std::string out =
+            ", Touch failed: " +
+            (touch.reason.empty()
+                 ? std::string("setup incomplete")
+                 : touch.reason);
+        if (touch.xr_result_reported)
+            out += " (result " +
+                   std::to_string(touch.xr_result) + ")";
+        return out;
+    }
+    std::string out = ", Touch not attempted";
+    if (name_reason) {
+        if (!touch.blockers.empty())
+            out += ": " + join_first(touch.blockers);
+        else if (!touch.reason.empty())
+            out += ": " + touch.reason;
+        else
+            out += ": no Touch setup ran";
+    }
+    return out;
+}
+
 std::string filament_frame_summary(
     const FilamentFrameProbe& probe) {
     if (probe.layer_submitted &&
@@ -142,6 +191,7 @@ std::string filament_frame_summary(
         out += probe.engine_destroyed
                    ? ", Engine/scene destroyed"
                    : ", Engine/scene not destroyed";
+        out += touch_segment(probe);
         if (!probe.reason.empty()) out += "; " + probe.reason;
         return out;
     }
@@ -152,6 +202,7 @@ std::string filament_frame_summary(
             std::to_string(probe.frames_fallback_cleared) +
             " of " + std::to_string(probe.frames_target) +
             " frames";
+        out += touch_segment(probe);
         if (!probe.reason.empty()) out += "; " + probe.reason;
         return out;
     }
@@ -166,15 +217,19 @@ std::string filament_frame_summary(
         if (!probe.decision_blockers.empty() &&
             !probe.reason.empty())
             out += "; " + probe.reason;
+        out += touch_segment(probe);
         return out;
     }
     if (!probe.blockers.empty())
         return "Filament frame not attempted: " +
-               join_first(probe.blockers);
+               join_first(probe.blockers) +
+               touch_segment(probe, false);
     if (!probe.reason.empty())
-        return "Filament frame not attempted: " + probe.reason;
+        return "Filament frame not attempted: " +
+               probe.reason + touch_segment(probe, false);
     return "Filament frame not attempted: " +
-           xr_swapchain_clear_summary(probe.clear_probe);
+           xr_swapchain_clear_summary(probe.clear_probe) +
+           touch_segment(probe, false);
 }
 
 FilamentFrameProbe probe_filament_frame(
@@ -182,6 +237,8 @@ FilamentFrameProbe probe_filament_frame(
     const std::string& path, uint32_t max_frames) {
     FilamentFrameProbe out;
     out.frames_target = max_frames;
+    // M19.30: Touch joined into this leg's session.
+    XrTouchSession touch;
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
     out.filament_linked = true;
     auto engine = std::make_unique<XrFilamentEngine>();
@@ -210,6 +267,13 @@ FilamentFrameProbe probe_filament_frame(
 
     XrFrameSessionHooks hooks;
     hooks.setup = [&](const XrSwapchainLiveHandles& live) {
+        // Touch first, unconditionally: attach must
+        // precede the READY wait, and input must sync
+        // even when the seam blocks / Filament is not
+        // linked and every frame clear-fallbacks. A
+        // Touch setup failure rolls back by name inside
+        // the session and never blocks the Engine.
+        touch.setup(live);
         seam = build_filament_seam_plan(
             live.vk_instance, live.vk_physical_device,
             live.vk_device, live.graphics_queue_family,
@@ -240,6 +304,14 @@ FilamentFrameProbe probe_filament_frame(
 #endif
     };
     hooks.teardown = [&]() {
+        // Touch first, on every path: its spaces/actions
+        // must die before the session ends (this hook
+        // runs inside the swapchain observer, before
+        // session/device teardown), and doing it before
+        // the Filament leak-by-name early returns below
+        // means no path skips it. No dependency either
+        // way between Touch and the Engine.
+        touch.teardown();
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
         if (!out.engine_created) return;
         const bool flushed =
@@ -294,6 +366,11 @@ FilamentFrameProbe probe_filament_frame(
         [&](const XrFrameLiveHandles& live, void* live_space,
             const std::vector<ViewMirror>& views) {
         out.attempted = true;
+        // M19.30: sync/read Touch inside the begun
+        // frame (predicted display time is on `live`).
+        // Locomotion intent is recorded in the Touch
+        // state, not yet applied to camera/cube.
+        touch.sync_frame(live);
         layer_built = false;
         eyes_rendered = 0;
         presents_recorded = 0;
@@ -582,6 +659,17 @@ FilamentFrameProbe probe_filament_frame(
         out.blockers = out.clear_probe.blockers;
         if (out.reason.empty())
             out.reason = out.clear_probe.reason;
+    }
+    out.touch = touch.state();
+    out.touch_locomotion_frames =
+        out.touch.frames_with_locomotion_intent;
+    if (!out.touch.attempted && out.touch.blockers.empty() &&
+        out.touch.reason.empty()) {
+        // Setup never ran (the leg blocked before the
+        // swapchain observer, or a stub build): Touch is
+        // not-attempted for this leg's named reason.
+        out.touch.blockers = out.blockers;
+        out.touch.reason = out.reason;
     }
     return out;
 }

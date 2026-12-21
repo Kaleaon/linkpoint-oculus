@@ -59,6 +59,20 @@
 // creation also creates the spike cube (embedded matc
 // material, flat-shaded vertex colours, SL->XR world
 // transform, spin from completed-frame count).
+// M19.30: Touch joins this leg's own session — an
+// XrTouchSession attaches in the setup hook (pre-READY,
+// whether or not Filament is linked / the seam is
+// ready, so the clear fallback still syncs input),
+// syncs/reads in the located-views observer inside
+// each begun frame, and tears down FIRST in the
+// teardown hook (its spaces/actions must die before
+// the session ends, and tearing it down before the
+// Filament leak-by-name early returns means no path
+// skips it). Locomotion intent is counted, not yet
+// applied to camera or cube — that is the next leg.
+// So sustained --vr now syncs Touch in the session
+// the wearer sees; the standalone Touch probe leg
+// remains for probe startup.
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -71,6 +85,7 @@
 #include "linkpoint_oculus/vulkan_loader_probe.h"
 #include "linkpoint_oculus/xr_layer_submit_probe.h"
 #include "linkpoint_oculus/xr_probe.h"
+#include "linkpoint_oculus/xr_touch_actions_probe.h"
 
 namespace lpoculus {
 
@@ -115,6 +130,14 @@ struct FilamentFrameProbe {
     bool layer_submitted = false;
     FilamentFrameContent last_content =
         FilamentFrameContent::kNone;
+    // M19.30: the joined Touch session's outcome in
+    // this leg's session (its frame_probe stays empty —
+    // the frame truth is clear_probe's). When the leg
+    // never reached setup, touch is not-attempted with
+    // this leg's blocker/reason named. The locomotion
+    // count mirrors touch's for the summary.
+    XrTouchActionsProbe touch;
+    uint32_t touch_locomotion_frames = 0;
     std::vector<std::string> decision_blockers;
     XrSwapchainClearProbe clear_probe;
     std::vector<std::string> blockers;
@@ -132,10 +155,14 @@ FilamentFrameProbe probe_filament_frame(
 // One human line for the mirror status area / console,
 // e.g. "Filament frame submitted (probe): scene content
 // over 30 of 30 frames, head-pose cameras, presents
-// verified, Engine/scene destroyed", "Filament frame
-// fallback (probe): clear content submitted over 30
-// frames; <why Filament did not write>", or "Filament
-// frame not attempted: <first blocker>".
+// verified, Engine/scene destroyed, Touch synced 30
+// frame(s), converted 30, locomotion intent 0
+// frame(s), Touch torn down", "Filament frame fallback
+// (probe): clear content submitted over 30 frames,
+// Touch not attempted: <why>; <why Filament did not
+// write>", or "Filament frame not attempted: <first
+// blocker>, Touch not attempted". Every shape names
+// the joined Touch outcome (M19.30).
 std::string filament_frame_summary(
     const FilamentFrameProbe& probe);
 

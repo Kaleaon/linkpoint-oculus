@@ -952,6 +952,51 @@ creation, binding acceptance, sync and reads remain
 unexercised. UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.30 — Touch joined into the Filament frame leg (Dec 21, 2026)
+
+Sustained `--vr` syncs/reads Touch in the session the
+wearer sees, instead of skipping input:
+
+- The M19.29 live leg is refactored into a reusable
+  `XrTouchSession` component declared in
+  `xr_touch_actions_probe.h` (pimpl handles, so the
+  header stays SDK-free): `setup(live)` creates/attaches
+  pre-READY, `sync_frame(live)` syncs/reads/converts
+  inside a begun frame and returns true only when that
+  frame finished, `teardown()` destroys in reverse
+  order and is idempotent. Stub-build methods are named
+  no-ops / not-attempted. The standalone Touch probe leg
+  wires the same component into its frame cycle and
+  keeps identical behaviour and summary.
+- `probe_filament_frame` owns an `XrTouchSession`: the
+  session-setup hook attaches it first and
+  unconditionally (Touch syncs even when the seam
+  blocks or Filament is not linked and frames
+  clear-fallback; a Touch setup failure rolls back by
+  name and never blocks the Engine), the located-views
+  observer syncs it inside each begun frame, and the
+  teardown hook tears Touch down FIRST — its
+  spaces/actions must die before the session ends, and
+  running before the Filament leak-by-name early returns
+  means no path skips it.
+- `FilamentFrameProbe` carries the joined Touch state
+  plus a locomotion-intent frame count (move, snap
+  turn, or teleport fired; merely armed does not
+  count). Every `filament_frame_summary` shape names
+  the Touch outcome (synced/converted/locomotion
+  counts, failure with result, or not-attempted with
+  its blocker). Intent is recorded, not yet applied to
+  camera or cube — that is the next leg.
+- Startup: the sustained skipped-legs line no longer
+  lists touch (it is joined, named in the Filament
+  line); probe startup keeps the separate Touch leg.
+
+8 new harness checks stub / 7 SDK (stub 9928 / 0, SDK
+9925 / 0). No runtime on this VM or the CI runners, so
+attach/sync/reads in the joined session remain
+unexercised. UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

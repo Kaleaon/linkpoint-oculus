@@ -1,5 +1,8 @@
 // xr_touch_actions_probe.h — M19.29: Touch controller
-// OpenXR action set, suggested bindings, sync + reads.
+// OpenXR action set, suggested bindings, sync + reads;
+// M19.30: the live leg as a reusable XrTouchSession so
+// the Filament frame leg (sustained --vr) syncs/reads
+// Touch in its own session instead of a second one.
 //
 // The M3 pure input seam (xr_input.h) has existed since the
 // early milestones, but nothing ever called the real OpenXR
@@ -42,6 +45,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -368,6 +372,12 @@ struct XrTouchActionsProbe {
     uint32_t frames_synced = 0;
     uint32_t frames_not_focused = 0;
     uint32_t frames_converted = 0;
+    // M19.30: converted frames whose finished locomotion
+    // intent was non-zero (move, snap turn, or teleport
+    // fired; teleport merely armed does not count). The
+    // intent is recorded, not yet applied to camera or
+    // content — that is the next leg.
+    uint32_t frames_with_locomotion_intent = 0;
     uint64_t input_frames_finished = 0;
     bool any_hand_active = false;
     bool torn_down = false;
@@ -379,12 +389,65 @@ struct XrTouchActionsProbe {
     std::string reason;
 };
 
-// Runs the whole leg: the M19.13 frame cycle sustained
-// for max_frames with session hooks that create/attach
-// the Touch action set before the READY wait and destroy
-// it after, and a frame observer that syncs, reads,
-// converts and feeds an InputSession inside each begun
-// frame. Zero layers submitted (the frame leg's empty
+// M19.30: the live Touch leg as a reusable component,
+// so a host leg that already owns an OpenXR session (the
+// Filament frame leg, sustained --vr) attaches Touch in
+// THAT session instead of spinning up a second one.
+//   * setup(live): from the host's session-setup hook,
+//     both swapchains alive, before the READY wait —
+//     create the action set/actions, suggest bindings,
+//     xrAttachSessionActionSets, aim action spaces and
+//     the LOCAL/VIEW reference space. A partial failure
+//     rolls back by name (state() names it) and sync
+//     stays a no-op; the host leg continues without
+//     input rather than faking it.
+//   * sync_frame(live): inside each begun frame —
+//     xrSyncActions, per-hand reads + aim xrLocateSpace
+//     at the predicted display time, convert, feed the
+//     InputSession. Returns true only when this frame
+//     converted and finished, so the host can read
+//     input().locomotion() as this frame's intent and
+//     never recount a stale finished frame.
+//   * teardown(): from the host's teardown hook, on
+//     every path — reference space, aim spaces, actions
+//     (reverse), action set, before the session dies.
+//     Idempotent; a no-op when setup never ran or
+//     already rolled back.
+// Handles hide behind a pimpl so this header stays
+// SDK-free. Without the OpenXR SDK at build time every
+// method is a named no-op: setup records the
+// not-attempted reason, sync returns false, teardown
+// does nothing — never faked controller state.
+// UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL.
+class XrTouchSession {
+public:
+    XrTouchSession();
+    ~XrTouchSession();
+    XrTouchSession(const XrTouchSession&) = delete;
+    XrTouchSession& operator=(const XrTouchSession&) =
+        delete;
+
+    void setup(const XrSwapchainLiveHandles& live);
+    bool sync_frame(const XrFrameLiveHandles& live);
+    void teardown();
+
+    const XrTouchActionsProbe& state() const {
+        return state_;
+    }
+    const InputSession& input() const { return input_; }
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+    XrTouchActionsProbe state_;
+    InputSession input_;
+};
+
+// Runs the whole leg standalone (probe startup): the
+// M19.13 frame cycle sustained for max_frames, with an
+// XrTouchSession wired into the session hooks / frame
+// observer exactly as a host leg would wire it. Zero
+// layers submitted (the frame leg's empty
 // end frame); this leg proves input, not rendering.
 // `path` overrides the Vulkan loader name (harness honesty
 // check). Without the OpenXR SDK at build time, or with
