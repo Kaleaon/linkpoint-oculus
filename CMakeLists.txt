@@ -75,6 +75,7 @@ add_library(lpoculus_core STATIC
     src/xr_probe.cpp
     src/vulkan_session_plan.cpp
     src/vulkan_loader_probe.cpp
+    src/vulkan_instance.cpp
     src/xr_session.cpp
     src/xr_swapchain.cpp
     src/xr_scene.cpp

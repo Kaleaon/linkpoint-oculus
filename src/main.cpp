@@ -25,6 +25,7 @@
 #include "linkpoint_oculus/diagnostics.h"
 #include "linkpoint_oculus/diagnostics_prefs.h"
 #include "linkpoint_oculus/xr_probe.h"
+#include "linkpoint_oculus/vulkan_instance.h"
 #include "linkpoint_oculus/vulkan_loader_probe.h"
 #include "linkpoint_oculus/xr_session.h"
 
@@ -57,6 +58,21 @@ std::string base_summary(const lpoculus::BaseBridge& base) {
     if (base.loaded()) return "linkpoint-base: linked, version " + base.base_version();
     return "linkpoint-base: not linked (" + base.last_error() +
            ") — login is unavailable in this build.";
+}
+
+// M19.8: build the session plan from the probe (no shell
+// extension additions or enumerated queue families exist at
+// startup yet, so the plan blocks honestly until the device
+// leg) and probe-create a VkInstance only if plan + loader
+// both clear. Today this prints why creation was not
+// attempted; on a headset PC with a ready plan it creates and
+// destroys a real instance as the M2 session leg's first step.
+std::string instance_summary(const lpoculus::ProbeResult& probe,
+                             const lpoculus::VulkanLoaderProbe& loader) {
+    const lpoculus::VulkanSessionPlan plan =
+        lpoculus::build_vulkan_session_plan(probe, {}, {}, {});
+    return lpoculus::vulkan_instance_summary(
+        lpoculus::probe_create_vulkan_instance(plan, loader));
 }
 
 // Flushes the report queue and deletes the files of the reports
@@ -122,11 +138,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     session.probe_runtime(probe);
     const std::string probe_text = probe_summary(probe, session);
     const std::string base_text = base_summary(base);
-    const std::string loader_text = lpoculus::vulkan_loader_summary(
-        lpoculus::probe_vulkan_loader());
+    const lpoculus::VulkanLoaderProbe loader =
+        lpoculus::probe_vulkan_loader();
+    const std::string loader_text =
+        lpoculus::vulkan_loader_summary(loader);
+    const std::string instance_text = instance_summary(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
+    lpoculus::LpLog::i("startup", instance_text);
     // Flush at launch on a background thread: a crashed run's queue
     // goes out first, without blocking the mirror window.
     lpoculus::DiagnosticsReporter* reporter_ptr = reporter.get();
@@ -149,16 +169,21 @@ int main() {
     session.probe_runtime(probe);
     const std::string probe_text = probe_summary(probe, session);
     const std::string base_text = base_summary(base);
-    const std::string loader_text = lpoculus::vulkan_loader_summary(
-        lpoculus::probe_vulkan_loader());
+    const lpoculus::VulkanLoaderProbe loader =
+        lpoculus::probe_vulkan_loader();
+    const std::string loader_text =
+        lpoculus::vulkan_loader_summary(loader);
+    const std::string instance_text = instance_summary(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
+    lpoculus::LpLog::i("startup", instance_text);
     // Console build: no HTTP client, so this keeps everything
     // queued (and prints the count) instead of pretending to send.
     flush_and_prune(report_dir, reporter.get());
-    std::printf("%s\n%s\n%s\n", probe_text.c_str(), base_text.c_str(),
-                loader_text.c_str());
+    std::printf("%s\n%s\n%s\n%s\n", probe_text.c_str(),
+                base_text.c_str(), loader_text.c_str(),
+                instance_text.c_str());
     std::printf("diagnostics: %zu queued report(s) in %s\n",
                 reporter->pending_count(), report_dir.c_str());
     return 0;

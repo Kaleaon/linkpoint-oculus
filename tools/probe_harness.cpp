@@ -232,6 +232,7 @@
 #include "linkpoint_oculus/xr_input.h"
 #include "linkpoint_oculus/xr_math.h"
 #include "linkpoint_oculus/xr_pick.h"
+#include "linkpoint_oculus/vulkan_instance.h"
 #include "linkpoint_oculus/vulkan_loader_probe.h"
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
@@ -1623,6 +1624,160 @@ int main(int argc, char** argv) {
             probe_vulkan_loader("/nonexistent/libvulkan.so.1");
         check(!bogus.loader_present && !bogus.reason.empty(),
               "vkloader: bogus loader path absent with reason");
+    }
+    // --- M19.8 Vulkan instance probe --------------------------------
+    {
+        // ABI mirrors + packing, pinned without Vulkan headers.
+        check(sizeof(void*) != 8 ||
+                  (sizeof(VkApplicationInfoMirror) == 48 &&
+                   sizeof(VkInstanceCreateInfoMirror) == 64),
+              "vkinstance: create-info mirrors match the 64-bit ABI");
+        check(kVkStructureTypeApplicationInfo == 0 &&
+                  kVkStructureTypeInstanceCreateInfo == 1,
+              "vkinstance: sType values are the spec's 0 and 1");
+        check(pack_vulkan_api_version(1, 3, 0) ==
+                  ((1u << 22) | (3u << 12)) &&
+                  pack_vulkan_api_version(1, 0, 275) ==
+                      ((1u << 22) | 275u),
+              "vkinstance: API version packs variant/major/minor/patch");
+        check(vk_result_name(0) == "VK_SUCCESS" &&
+                  vk_result_name(-1) ==
+                      "VK_ERROR_OUT_OF_HOST_MEMORY" &&
+                  vk_result_name(-2) ==
+                      "VK_ERROR_OUT_OF_DEVICE_MEMORY" &&
+                  vk_result_name(-3) ==
+                      "VK_ERROR_INITIALIZATION_FAILED" &&
+                  vk_result_name(-7) ==
+                      "VK_ERROR_EXTENSION_NOT_PRESENT" &&
+                  vk_result_name(-8) ==
+                      "VK_ERROR_FEATURE_NOT_PRESENT" &&
+                  vk_result_name(-9) ==
+                      "VK_ERROR_INCOMPATIBLE_DRIVER",
+              "vkinstance: creation VkResults named by spec");
+        check(vk_result_name(-99) == "VK_RESULT_-99",
+              "vkinstance: unmapped VkResult reported exactly");
+
+        // A ready plan + clear loader build ready inputs carrying
+        // the plan's version and extension list verbatim.
+        VulkanSessionPlan plan;
+        plan.api_major = 1;
+        plan.api_minor = 3;
+        plan.instance_extensions = {
+            "VK_KHR_get_physical_device_properties2",
+            "VK_KHR_external_memory_capabilities"};
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        loader.version_reported = true;
+        loader.api_major = 1;
+        loader.api_minor = 3;
+        loader.instance_extensions_reported = true;
+        loader.instance_extensions = plan.instance_extensions;
+        const VulkanInstanceInputs inputs =
+            build_vulkan_instance_inputs(plan, loader);
+        check(inputs.ready() && inputs.blockers.empty(),
+              "vkinstance: ready plan + clear loader build ready");
+        check(inputs.application_name == "Linkpoint" &&
+                  inputs.engine_name == "Linkpoint" &&
+                  inputs.application_version ==
+                      pack_vulkan_api_version(0, 1, 0),
+              "vkinstance: application/engine identity is the shell's");
+        check(inputs.api_version == pack_vulkan_api_version(1, 3) &&
+                  inputs.instance_extensions ==
+                      plan.instance_extensions,
+              "vkinstance: inputs carry plan API version + extensions");
+
+        // Blocked plan and loader gaps each block, together, and
+        // creation is not attempted for either.
+        VulkanSessionPlan blocked = plan;
+        blocked.blockers = {"no physical device enumerated yet"};
+        const VulkanInstanceInputs blocked_inputs =
+            build_vulkan_instance_inputs(
+                blocked,
+                std::vector<std::string>{
+                    "Vulkan loader does not offer instance "
+                          "extension VK_KHR_external_memory_"
+                          "capabilities"});
+        check(!blocked_inputs.ready() &&
+                  blocked_inputs.blockers.size() == 2 &&
+                  blocked_inputs.blockers[0].find(
+                      "session plan blocked: no physical device") ==
+                      0 &&
+                  blocked_inputs.blockers[1].find(
+                      "does not offer") != std::string::npos,
+              "vkinstance: plan + loader blockers surface together");
+        const VulkanInstanceProbe not_attempted =
+            probe_create_vulkan_instance(blocked_inputs);
+        check(!not_attempted.attempted && !not_attempted.created &&
+                  not_attempted.blockers.size() == 2,
+              "vkinstance: blocked inputs never reach vkCreateInstance");
+        check(vulkan_instance_summary(not_attempted).find(
+                  "Vulkan instance not attempted: session plan "
+                  "blocked:") == 0 &&
+                  vulkan_instance_summary(not_attempted).find(
+                      "(+1 more)") != std::string::npos,
+              "vkinstance: not-attempted summary leads with blocker");
+        VulkanSessionPlan versionless;
+        check(!build_vulkan_instance_inputs(
+                      versionless, std::vector<std::string>{}).ready(),
+              "vkinstance: versionless plan blocks even unblocked");
+        loader.instance_extensions = {};
+        const VulkanInstanceProbe loader_gap =
+            probe_create_vulkan_instance(plan, loader);
+        check(!loader_gap.attempted && loader_gap.blockers.size() == 2,
+              "vkinstance: loader gaps block before any attempt");
+        loader.instance_extensions = plan.instance_extensions;
+
+        // Ready inputs, unloadable loader: named, not attempted.
+        const VulkanInstanceProbe bogus = probe_create_vulkan_instance(
+            inputs, "/nonexistent/libvulkan.so.1");
+        check(!bogus.attempted && !bogus.created &&
+                  !bogus.reason.empty() &&
+                  vulkan_instance_summary(bogus).find(
+                      "Vulkan instance not attempted:") == 0,
+              "vkinstance: bogus loader path named, not attempted");
+
+        // Summary shapes for the attempted outcomes.
+        VulkanInstanceProbe made;
+        made.attempted = made.created = made.destroyed = true;
+        made.api_major = 1;
+        made.api_minor = 3;
+        made.instance_extension_count = 2;
+        check(vulkan_instance_summary(made) ==
+                  "Vulkan instance created and destroyed (probe): "
+                  "API 1.3, 2 instance extensions",
+              "vkinstance: created summary line is exact");
+        VulkanInstanceProbe failed;
+        failed.attempted = true;
+        failed.result_reported = true;
+        failed.result = -3;
+        check(vulkan_instance_summary(failed) ==
+                  "Vulkan instance creation failed: "
+                  "VK_ERROR_INITIALIZATION_FAILED (-3)",
+              "vkinstance: failure summary names the VkResult");
+
+        // Live probe: a minimal ready plan (API 1.0, no
+        // extensions) against this machine's real loader.
+        // Whatever the machine answers it must answer
+        // consistently — created implies destroyed with
+        // VK_SUCCESS, an attempted failure carries its result,
+        // and no attempt means named blockers/reason (CI
+        // runners may have no Vulkan loader or no ICD).
+        VulkanSessionPlan minimal;
+        minimal.api_major = 1;
+        minimal.api_minor = 0;
+        const VulkanLoaderProbe live_loader = probe_vulkan_loader();
+        const VulkanInstanceProbe live =
+            probe_create_vulkan_instance(minimal, live_loader);
+        check(live.created
+                  ? (live.attempted && live.destroyed &&
+                     live.result_reported && live.result == 0)
+                  : live.attempted
+                        ? (live.result_reported && live.result != 0 &&
+                           !live.destroyed)
+                        : (!live.blockers.empty() ||
+                           !live.reason.empty()),
+              "vkinstance: live create/destroy probe is consistent");
     }
     // --- Base bridge honesty + login request shape -------------------
     {

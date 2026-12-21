@@ -645,6 +645,18 @@ for it. Full queue in docs/M19-CI.md.
   extensions need a physical device. UNVERIFIED-ON-HEADSET
   stands — see docs/M19-CI.md.
 
+- [x] M19.8 Vulkan instance probe (Dec 20, 2026): the
+  M19.6 plan + M19.7 loader evaluation now feed a real
+  `vkCreateInstance` — dynamically loaded, no Vulkan headers,
+  create-info structs spelled locally with size asserts —
+  created and destroyed immediately as a probe, only when
+  the plan is ready and the loader evaluation is clear;
+  blocked inputs are named and never attempted, `VkResult`
+  failures reported by name/number. Startup reports the
+  outcome (today: not attempted, no ready plan). No physical
+  device, `VkDevice`, session, or swapchain yet.
+  UNVERIFIED-ON-HEADSET stands — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

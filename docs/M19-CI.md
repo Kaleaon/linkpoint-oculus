@@ -211,6 +211,38 @@ executable — compiled under MSVC on that first run.
   1.3.275 with 4 instance extensions. UNVERIFIED-ON-HEADSET
   / UNVERIFIED-AGAINST-REAL-DLL stand.
 
+- [x] **M19.8 Vulkan instance probe** (Dec 20, 2026):
+  the first `VkInstance` this shell creates — and destroys.
+  `vulkan_instance.h/.cpp` consumes the M19.6 plan and the
+  M19.7 loader evaluation: a ready plan plus a clear loader
+  build the exact `VkApplicationInfo` / `VkInstanceCreateInfo`
+  inputs (both structs spelled locally, 48/64-byte size
+  asserts on 64-bit, no Vulkan headers, no link-time
+  dependency; application/engine "Linkpoint", `apiVersion`
+  packed from the plan, enabled extensions exactly the
+  plan's merged list, no layers). A blocked plan or any
+  loader gap blocks by name and creation is not attempted —
+  never handed to `vkCreateInstance` to fail opaquely. When
+  clear, the loader is dynamically loaded
+  (`vulkan-1.dll` / `libvulkan.so.1`), `vkCreateInstance` +
+  `vkDestroyInstance` resolved (never create what cannot be
+  destroyed), the instance created and destroyed
+  immediately under RAII, and any `VkResult` failure reported
+  by name and number. Startup builds the plan from the probe
+  and logs/prints the outcome beside the XR/base/loader
+  lines; with no runtime and no enumerated device the plan
+  blocks, so startup honestly reports "not attempted" until
+  the device leg makes a plan ready — sequencing note: a
+  fully ready plan needs queue families, which need a
+  physical device, which needs an instance, so the device
+  leg may split instance-readiness from full-plan readiness.
+  Still no physical device, `VkDevice`, session, or
+  swapchain. 17 new harness checks, including a live
+  minimal-plan create/destroy against the machine's real
+  loader that accepts an honest absent-loader/no-ICD outcome
+  on CI runners. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
