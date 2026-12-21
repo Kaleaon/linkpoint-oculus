@@ -375,6 +375,36 @@ fabricated-ready-probe attempt honestly answers
 `xrCreateInstance` failed (no runtime) — no session is faked.
 UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.12 — swapchain enumeration/creation probe (Dec 21, 2026)
+
+New `xr_swapchain_probe` module plus a session-observer hook
+into the M19.11 session probe (runs with the session alive;
+empty observer = M19.11 behaviour unchanged). Pure half:
+`XrSwapchainCreateInfo` mirror (64 B, type 9) and
+`XrSwapchainImageVulkanKHR` mirror (24 B, type 1000025001),
+both verified against the pinned 1.1.65 headers; the inputs
+builder (format chosen only via `choose_swapchain_format` over
+`kPreferredFormats` — no preferred format enumerated blocks by
+name and creation is not attempted; per-eye plan extents via
+`valid_extent`, recommended sample counts clamped to the
+reported maximum, zero sample count blocks). Live half (SDK
+builds only; stub returns named not-attempted): inside the
+M19.11 session, bounded two-call
+`xrEnumerateSwapchainFormats` (cap 256, truncation named),
+`xrCreateSwapchain` once per eye (colour-attachment usage),
+image counts via bounded `xrEnumerateSwapchainImages`
+(cap 64), swapchains destroyed in reverse order before
+session teardown. Startup reports the outcome beside the
+session line; with no runtime it honestly reports not
+attempted. Still no frame loop or acquire/wait/release —
+next is the frame loop / Filament seam and the `lp_*`
+surfaces. 17 new harness checks; stub 9683 checks / 0
+failures, SDK 9681 / 0. On the dev VM the SDK build's
+fabricated-ready-probe attempt honestly answers
+`xrCreateInstance` failed (no runtime) — no swapchain is
+faked. UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

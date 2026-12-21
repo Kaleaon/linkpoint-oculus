@@ -718,6 +718,25 @@ for it. Full queue in docs/M19-CI.md.
   loop; next is swapchain enumeration/creation, the Filament
   seam, and the `lp_*` surfaces. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
+- [x] M19.12 swapchain enumeration/creation probe (Dec 21,
+  2026): inside the M19.11 session (new session-observer hook;
+  empty = M19.11 unchanged), bounded two-call
+  `xrEnumerateSwapchainFormats`, format chosen only via
+  `choose_swapchain_format` over `kPreferredFormats` (runtime
+  is the authority; no preferred format enumerated blocks by
+  name, creation not attempted), `xrCreateSwapchain` once per
+  eye from the plan extents (`valid_extent`-checked) and
+  recommended sample counts clamped to the reported maximum,
+  image counts enumerated (bounded), swapchains destroyed in
+  reverse order before session teardown. Mirrors:
+  `XrSwapchainCreateInfo` 64 B / type 9,
+  `XrSwapchainImageVulkanKHR` 24 B / type 1000025001 (pinned
+  1.1.65 headers). Startup reports the outcome beside the
+  session line (today not attempted: no runtime). Still no
+  frame loop or acquire/wait/release; next is the frame loop
+  / Filament seam and the `lp_*` surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand
+  — see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

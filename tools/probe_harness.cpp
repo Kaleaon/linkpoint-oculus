@@ -237,6 +237,7 @@
 #include "linkpoint_oculus/vulkan_loader_probe.h"
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
+#include "linkpoint_oculus/xr_swapchain_probe.h"
 #include "linkpoint_oculus/xr_vulkan_session_probe.h"
 #include "linkpoint_oculus/xr_recenter.h"
 #include "linkpoint_oculus/xr_frame_timing.h"
@@ -2461,6 +2462,182 @@ int main(int argc, char** argv) {
               "xrsession: ready probe without runtime/loader is honest");
         check(!bogus.session_created || bogus.session_destroyed,
               "xrsession: a created session is always destroyed");
+    }
+    // --- M19.12 swapchain enumeration/creation probe ----------------
+    {
+        const SwapchainCreateInfoMirror create_info;
+        const SwapchainImageVulkanMirror image;
+        check(create_info.type == 9 && image.type == 1000025001 &&
+                  kXrTypeSwapchainCreateInfo == 9 &&
+                  kXrTypeSwapchainImageVulkanKhr == 1000025001,
+              "xrswapchain: create-info/image sTypes are pinned");
+        check(sizeof(void*) != 8 ||
+                  (sizeof(SwapchainCreateInfoMirror) == 64 &&
+                   sizeof(SwapchainImageVulkanMirror) == 24),
+              "xrswapchain: create-info/image mirrors are 64/24 bytes");
+        check(create_info.next == nullptr &&
+                  create_info.create_flags == 0 &&
+                  create_info.usage_flags ==
+                      kSwapchainUsageColorAttachmentBit &&
+                  create_info.format == kNoFormat &&
+                  create_info.face_count == 1 &&
+                  create_info.array_size == 1 &&
+                  create_info.mip_count == 1 &&
+                  image.next == nullptr && image.image == nullptr,
+              "xrswapchain: mirrors default to one colour image");
+
+        ProbeResult ready;
+        ready.kind = ProbeKind::kPresent;
+        ready.view_configuration_types = {kViewConfigPrimaryStereo};
+        ready.selected_view_configuration = kViewConfigPrimaryStereo;
+        ProbeViewInfo eye;
+        eye.recommended_width = 2064;
+        eye.recommended_height = 2208;
+        eye.max_width = 4096;
+        eye.max_height = 4096;
+        eye.recommended_sample_count = 4;
+        eye.max_sample_count = 2;
+        ready.views = {eye, eye};
+        ready.blend_modes = {kBlendModeOpaque};
+        ready.selected_blend_mode = kBlendModeOpaque;
+        ready.vulkan_enable_supported = true;
+        ready.vulkan_requirements_reported = true;
+        ready.vulkan_min_api_version = pack_xr_version(1, 0, 0);
+        ready.vulkan_max_api_version = pack_xr_version(1, 3, 0);
+        ready.vulkan_instance_extensions_reported = true;
+        ready.vulkan_device_extensions_reported = true;
+        const VulkanSessionPlan plan =
+            build_vulkan_session_plan(ready, {}, {}, {});
+        check(plan.eye_extents.size() == 2 &&
+                  plan.eye_extents[0].width == 2064,
+              "xrswapchain: plan carries per-eye extents");
+
+        // Happy path: sRGB preference wins over enumerated order,
+        // sample count clamps to the reported maximum, the
+        // queue-families plan blocker is tolerated.
+        const XrSwapchainInputs happy = build_xr_swapchain_inputs(
+            ready, plan, {kVkFormatR8G8B8A8Unorm,
+                          kVkFormatB8G8B8R8A8Srgb},
+            true, true);
+        check(happy.ready() &&
+                  happy.format == kVkFormatB8G8B8R8A8Srgb &&
+                  happy.eyes.size() == 2 &&
+                  happy.eyes[0].width == 2064 &&
+                  happy.eyes[0].height == 2208 &&
+                  happy.eyes[0].sample_count == 2 &&
+                  happy.eyes[1].sample_count == 2,
+              "xrswapchain: ready inputs, format + clamped samples");
+        // No preferred format enumerated: named, never invented.
+        const XrSwapchainInputs no_match =
+            build_xr_swapchain_inputs(ready, plan, {126, 97}, true,
+                                      true);
+        check(no_match.blockers.size() == 1 &&
+                  no_match.format == kNoFormat &&
+                  no_match.blockers[0].find(
+                      "no preferred swapchain format among the 2") ==
+                      0,
+              "xrswapchain: unpreferred formats block by name");
+        const XrSwapchainInputs unreported =
+            build_xr_swapchain_inputs(ready, plan, {}, false, true);
+        check(unreported.blockers.size() == 1 &&
+                  unreported.blockers[0].find(
+                      "swapchain formats not reported") == 0,
+              "xrswapchain: unreported formats block distinctly");
+        const XrSwapchainInputs no_session =
+            build_xr_swapchain_inputs(
+                ready, plan, {kVkFormatR8G8B8A8Srgb}, true, false);
+        check(no_session.blockers.size() == 1 &&
+                  no_session.blockers[0] == "no XrSession created",
+              "xrswapchain: missing session blocks by name");
+        // Zero recommended sample count blocks rather than
+        // guessing; oversize extent blocks via valid_extent.
+        ProbeResult zero_samples = ready;
+        zero_samples.views[0].recommended_sample_count = 0;
+        zero_samples.views[0].max_sample_count = 0;
+        const XrSwapchainInputs zero = build_xr_swapchain_inputs(
+            zero_samples, plan, {kVkFormatR8G8B8A8Srgb}, true,
+            true);
+        check(zero.blockers.size() == 1 &&
+                  zero.blockers[0].find("sample count not reported") !=
+                      std::string::npos,
+              "xrswapchain: zero sample count blocks by name");
+        VulkanSessionPlan huge_plan = plan;
+        huge_plan.eye_extents[1] = {8192, 2208};
+        const XrSwapchainInputs huge = build_xr_swapchain_inputs(
+            ready, huge_plan, {kVkFormatR8G8B8A8Srgb}, true, true);
+        check(huge.blockers.size() == 1 &&
+                  huge.blockers[0].find("eye 1 extent 8192x2208") ==
+                      0,
+              "xrswapchain: oversize eye extent blocks by name");
+        ProbeResult absent;
+        const VulkanSessionPlan absent_plan =
+            build_vulkan_session_plan(absent, {}, {}, {});
+        const XrSwapchainInputs gated = build_xr_swapchain_inputs(
+            absent, absent_plan, {kVkFormatR8G8B8A8Srgb}, true,
+            true);
+        check(!gated.ready() && !gated.blockers.empty(),
+              "xrswapchain: absent probe gate blockers carry over");
+
+        // Summary shapes.
+        XrSwapchainProbe made;
+        made.attempted = true;
+        made.formats_reported = true;
+        made.formats_enumerated = 6;
+        made.chosen_format = kVkFormatR8G8B8A8Srgb;
+        made.eyes = {{2064, 2208, 1}, {2064, 2208, 1}};
+        made.swapchains_created = 2;
+        made.swapchains_destroyed = 2;
+        made.images_per_eye = {3, 3};
+        check(xr_swapchain_summary(made) ==
+                  "OpenXR swapchains created and destroyed (probe): "
+                  "2 eyes, format 43, 2064x2208, sample count 1 + "
+                  "2064x2208, sample count 1, images 3/3",
+              "xrswapchain: created summary line is exact");
+        XrSwapchainProbe failed;
+        failed.attempted = true;
+        failed.xr_result_reported = true;
+        failed.xr_result = -6;
+        check(xr_swapchain_summary(failed) ==
+                  "OpenXR swapchain creation failed: "
+                  "xrCreateSwapchain result -6",
+              "xrswapchain: failure summary carries the XrResult");
+        XrSwapchainProbe not_attempted;
+        not_attempted.blockers = {"first blocker", "second blocker"};
+        check(xr_swapchain_summary(not_attempted) ==
+                  "OpenXR swapchains not attempted: first blocker "
+                  "(+1 more)",
+              "xrswapchain: not-attempted summary counts extras");
+
+        // Live honesty: absent probe never attempts; a fabricated
+        // ready probe with a bogus Vulkan loader is named, never
+        // faked swapchains (stub: no-SDK reason; SDK: no runtime
+        // on this machine / bogus loader).
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        loader.version_reported = true;
+        loader.api_major = 1;
+        loader.api_minor = 3;
+        loader.instance_extensions_reported = true;
+        const XrSwapchainProbe absent_live =
+            probe_create_xr_swapchains(absent, loader);
+        check(!absent_live.attempted &&
+                  absent_live.swapchains_created == 0 &&
+                  !absent_live.blockers.empty() &&
+                  xr_swapchain_summary(absent_live).find(
+                      "OpenXR swapchains not attempted:") == 0,
+              "xrswapchain: absent probe never reaches creation");
+        const XrSwapchainProbe bogus = probe_create_xr_swapchains(
+            ready, loader, "/nonexistent/libvulkan.so.1");
+        std::printf("xrswapchain live: %s\n",
+                    xr_swapchain_summary(bogus).c_str());
+        check(bogus.swapchains_created == 0 &&
+                  !bogus.attempted &&
+                  (!bogus.blockers.empty() || !bogus.reason.empty()),
+              "xrswapchain: ready probe without runtime is honest");
+        check(bogus.swapchains_destroyed ==
+                  bogus.swapchains_created,
+              "xrswapchain: created swapchains are always destroyed");
     }
     // --- Base bridge honesty + login request shape -------------------
     {

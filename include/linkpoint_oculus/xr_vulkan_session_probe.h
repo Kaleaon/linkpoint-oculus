@@ -34,6 +34,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -141,19 +142,35 @@ struct XrVulkanSessionProbe {
     std::string reason;
 };
 
+// Live handles handed to the session observer while the
+// session is alive (M19.12). session is the XrSession; plan and
+// probe are the values the session was created from. The
+// observer must destroy anything it creates before returning —
+// the session is destroyed immediately after it.
+struct XrSessionLiveHandles {
+    void* session = nullptr;  // XrSession
+    const VulkanSessionPlan* plan = nullptr;
+    const ProbeResult* probe = nullptr;
+};
+using XrSessionObserver =
+    std::function<void(const XrSessionLiveHandles&)>;
+
 // Runs the whole leg: gate-check the probe/plan, create the
 // XrInstance with XR_KHR_vulkan_enable, get the HMD system,
 // call xrGetVulkanGraphicsRequirementsKHR, then drive the
 // M19.10 device probe with an observer that cross-checks
 // xrGetVulkanGraphicsDeviceKHR before vkCreateDevice and
 // creates+destroys the session while the VkDevice is alive.
-// `path` overrides the Vulkan loader name (harness honesty
-// check). Without the OpenXR SDK at build time, or with no
-// runtime answering, this is named not-attempted — never a
-// faked session.
+// `session_observer`, when set, runs with the session alive before it
+// is destroyed (M19.12 swapchain leg); empty = M19.11
+// behaviour unchanged. `path` overrides the Vulkan loader name
+// (harness honesty check). Without the OpenXR SDK at build
+// time, or with no runtime answering, this is named
+// not-attempted — never a faked session.
 XrVulkanSessionProbe probe_create_xr_vulkan_session(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path = "");
+    const std::string& path = "",
+    const XrSessionObserver& session_observer = XrSessionObserver{});
 
 // One human line for the mirror status area / console, e.g.
 // "OpenXR Vulkan session created and destroyed (probe):

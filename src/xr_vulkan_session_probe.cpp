@@ -192,7 +192,7 @@ using PfnGetVulkanGraphicsDevice =
 
 XrVulkanSessionProbe probe_create_xr_vulkan_session(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path) {
+    const std::string& path, const XrSessionObserver& session_observer) {
     XrVulkanSessionProbe out;
     const VulkanSessionPlan plan =
         build_vulkan_session_plan(probe, {}, {}, {});
@@ -388,6 +388,13 @@ XrVulkanSessionProbe probe_create_xr_vulkan_session(
             return;
         }
         out.session_created = true;
+        if (session_observer) {
+            XrSessionLiveHandles live;
+            live.session = session;
+            live.plan = &plan;
+            live.probe = &probe;
+            session_observer(live);
+        }
         const XrResult destroy_rc = xrDestroySession(session);
         out.session_destroyed = XR_SUCCEEDED(destroy_rc);
         if (!out.session_destroyed)
@@ -409,9 +416,10 @@ XrVulkanSessionProbe probe_create_xr_vulkan_session(
 
 XrVulkanSessionProbe probe_create_xr_vulkan_session(
     const ProbeResult& probe, const VulkanLoaderProbe& loader,
-    const std::string& path) {
+    const std::string& path, const XrSessionObserver& session_observer) {
     (void)loader;
     (void)path;
+    (void)session_observer;
     XrVulkanSessionProbe out;
     const VulkanSessionPlan plan =
         build_vulkan_session_plan(probe, {}, {}, {});
