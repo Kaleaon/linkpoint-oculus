@@ -1565,6 +1565,35 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.44 Distance rings (Dec 21, 2026): flat
+  annulus rings on the ground centred at the world
+  origin at radii 2/4/6/8 m — inside the grid's
+  +/-8 m span, short of the 10 m teleport maximum —
+  so teleport aim and locomotion have a distance
+  scale readable in any direction. Thin strips
+  0.04 m wide centred on each radius, 96 segments
+  per ring, height 7 mm — above the grid's 5 mm,
+  below the origin marker's 1 cm — top face CCW
+  from above. Muted blue-grey brightening outwards
+  (vertex colours, white uColor, shared cube
+  material, own buffers/entity), in the scene from
+  creation with no toggle and no per-frame update;
+  created after the origin marker and before the
+  controller grips so the teleport marker stays
+  last-created / first-torn-down, torn down after
+  the grips, before the origin marker. Pure plan
+  refuses bad parameters by name (no radii,
+  non-finite / non-positive / non-increasing radii,
+  width at least the smallest radius, overlapping
+  neighbours, segment count too low, sunk height,
+  empty material); custom radii supported. Summary
+  names the distance rings in every shape. 8 new
+  harness checks; stub 10093/0, SDK 10090/0. No
+  runtime here, so ring legibility not exercised.
+  Next is first hardware run. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

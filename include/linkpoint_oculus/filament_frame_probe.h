@@ -129,6 +129,8 @@
 // static world-fixed origin / north marker
 // (filament_origin_marker_plan.h) from creation;
 // the probe only records that it was created.
+// M19.44: same for the static distance rings
+// (filament_distance_rings_plan.h).
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -257,6 +259,12 @@ struct FilamentFrameProbe {
     // False = no scene ever created it; the summary
     // says not created.
     bool origin_marker_created = false;
+    // M19.44: distance rings created with the scene
+    // and in it from creation (static, world-fixed;
+    // no per-frame decision to count). False = no
+    // scene ever created them; the summary says not
+    // created.
+    bool distance_rings_created = false;
     // M19.41: controller grips created with the
     // scene; per-hand shown vs hidden on frames
     // Filament rendered (presents verified), with

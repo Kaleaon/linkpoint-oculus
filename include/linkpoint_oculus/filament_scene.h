@@ -75,6 +75,14 @@
 // and before the grips so the marker (teleport
 // ring) stays last-created / first-torn-down, and
 // the arrow dies after the grips, before the grid.
+// M19.44: create also creates the distance rings
+// (filament_distance_rings_plan.h — shared cube
+// material, white instance, vertex-coloured annulus
+// strips at 2/4/6/8 m, in the scene from creation,
+// static); created after the origin marker and
+// before the grips so the teleport marker stays
+// last-created / first-torn-down, torn down after
+// the grips, before the origin marker.
 // Scene
 // creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
@@ -105,6 +113,7 @@
 #include "linkpoint_oculus/filament_engine.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
 #include "linkpoint_oculus/filament_ground_grid_plan.h"
+#include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
@@ -134,10 +143,12 @@ public:
     // M19.36 panel (in scene, idle colour), the
     // M19.40 ground grid (in scene, static), the
     // M19.43 origin marker (in scene, static), the
+    // M19.44 distance rings (in scene, static), the
     // M19.41 controller grips (out of scene until
     // shown), and the M19.39 teleport marker (out of
     // scene until an armed preview resolves); a
-    // cube/ray/panel/grid/origin/grip/marker-plan
+    // cube/ray/panel/grid/origin/rings/grip/marker-
+    // plan
     // refusal
     // fails creation by name (no half scene).
     FilamentSceneDecision create(XrFilamentEngine& engine,
@@ -247,6 +258,9 @@ public:
     bool origin_marker_created() const {
         return origin_entity_.getId() != 0;
     }
+    bool distance_rings_created() const {
+        return rings_entity_.getId() != 0;
+    }
     bool controller_grips_created() const {
         return grip_entities_[0].getId() != 0 &&
                grip_entities_[1].getId() != 0;
@@ -323,6 +337,16 @@ private:
     filament::VertexBuffer* origin_vertices_ = nullptr;
     filament::IndexBuffer* origin_indices_ = nullptr;
     utils::Entity origin_entity_{};
+    // M19.44 distance rings: shared cube material,
+    // own instance/entity/buffers, in scene from
+    // creation (created after the origin marker,
+    // before the grips; dies after the grips, before
+    // the origin marker).
+    filament::MaterialInstance* rings_instance_ =
+        nullptr;
+    filament::VertexBuffer* rings_vertices_ = nullptr;
+    filament::IndexBuffer* rings_indices_ = nullptr;
+    utils::Entity rings_entity_{};
     // M19.41 controller grips: shared cube material,
     // own instance/entity per hand, own unit-box
     // buffers, out of scene until shown (created

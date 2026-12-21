@@ -1316,6 +1316,29 @@ unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.44 distance rings
+
+Flat annulus rings on the ground centred at the
+world origin (radii 2/4/6/8 m, 0.04 m strips,
+96 segments each, 7 mm over y = 0 — above the
+grid, below the origin marker, muted blue-grey
+brightening outwards) join the scene at creation,
+static, so teleport aim and locomotion have a
+distance scale on the first hardware run. Created
+after the origin marker, before the controller
+grips (teleport marker stays last-created /
+first-torn-down), torn down after the grips,
+before the origin marker; shared cube material,
+summary names them in every shape. CI's
+filament-windows job is the compile/link proof;
+no runtime draws the rings, so legibility at
+headset distance is unexercised.
+
+8 new harness checks (stub 10093 / 0, SDK
+10090 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
