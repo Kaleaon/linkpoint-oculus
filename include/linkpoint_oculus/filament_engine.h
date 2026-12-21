@@ -1,0 +1,101 @@
+// filament_engine.h — M19.22: the Filament-facing Engine
+// wrapper. Compiled only when LINKPOINT_OCULUS_HAVE_FILAMENT
+// is defined (CMake LINKPOINT_OCULUS_FILAMENT_DIR); without
+// it this header is empty and the engine plan reports
+// Filament not linked, by name.
+//
+// Signatures verified against the pinned Filament 1.81
+// headers (filament/Engine.h, backend/DriverEnums.h,
+// backend/platforms/VulkanPlatform.h):
+//   Engine::Builder().backend(Engine::Backend::VULKAN)
+//       .platform(Platform*).sharedContext(void*).build()
+//       -> Engine* (nullable)
+//   engine->createSwapChain(void* nativeWindow,
+//       uint64_t flags = 0) -> SwapChain*
+//   engine->destroy(const SwapChain*) -> bool
+//   Engine::destroy(Engine**) — clears the pointer
+//   backend::VulkanSharedContext { instance,
+//       physicalDevice, logicalDevice,
+//       graphicsQueueFamilyIndex, graphicsQueueIndex,
+//       debugUtilsEnabled, debugMarkersSupported,
+//       multiviewSupported }
+//   Builder::platform: "The lifetime of platform must
+//   exceed the lifetime of the Engine object" — so this
+//   wrapper owns the XrFilamentPlatform as a member,
+//   destroys the Engine in destroy(), and the platform
+//   dies with the wrapper, after the Engine. The shell
+//   VkInstance/VkDevice/OpenXR session are never owned
+//   here and must outlive the wrapper.
+//
+// All decisions (may we build, may we destroy, in what
+// order) come from the pure FilamentEnginePlan /
+// FilamentEngineLifecycle (filament_engine_plan.h,
+// harness-tested without Filament); this class only
+// translates a ready plan into the Builder calls and
+// rolls the lifecycle back if build() or a per-eye
+// createSwapChain fails. Engine creation has not been
+// exercised: no Filament-linked build with a runtime has
+// run yet. UNVERIFIED-ON-HEADSET /
+// UNVERIFIED-AGAINST-REAL-DLL stand.
+#pragma once
+
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+
+#include <array>
+
+#include <filament/Engine.h>
+#include <filament/SwapChain.h>
+
+#include "linkpoint_oculus/filament_engine_plan.h"
+#include "linkpoint_oculus/filament_platform.h"
+
+namespace lpoculus {
+
+class XrFilamentEngine {
+public:
+    XrFilamentEngine() = default;
+    XrFilamentEngine(const XrFilamentEngine&) = delete;
+    XrFilamentEngine& operator=(const XrFilamentEngine&) =
+        delete;
+    // Best-effort teardown in the plan's order; a pending
+    // acquired image at destruction is a caller bug the
+    // explicit destroy() would have refused by name.
+    ~XrFilamentEngine();
+
+    // Configure the registry from the seam plan, build
+    // the Engine on the shared context, then create the
+    // left and right eye swapchains. Any refusal/failure
+    // leaves no Engine behind and names its blockers.
+    FilamentEngineDecision create(
+        const FilamentSeamPlan& seam);
+
+    // Destroy eye swapchains, then the Engine. Refuses
+    // (changing nothing) while an image is pending.
+    // The platform and the shell device/session outlive
+    // this call by ownership, per the plan.
+    FilamentEngineDecision destroy();
+
+    filament::Engine* engine() const { return engine_; }
+    filament::SwapChain* swapchain(size_t eye_index) const;
+    XrFilamentPlatform& platform() { return platform_; }
+    FilamentEngineState state() const {
+        return lifecycle_.state();
+    }
+
+private:
+    // Destroy whatever partial state create() made and
+    // roll the lifecycle back to Idle.
+    void rollback_create();
+
+    XrFilamentPlatform platform_;
+    std::array<XrFilamentEyeToken, 2> eye_tokens_{
+        {XrFilamentEyeToken{0}, XrFilamentEyeToken{1}}};
+    filament::Engine* engine_ = nullptr;
+    std::array<filament::SwapChain*, 2> swapchains_{
+        {nullptr, nullptr}};
+    FilamentEngineLifecycle lifecycle_;
+};
+
+}  // namespace lpoculus
+
+#endif  // LINKPOINT_OCULUS_HAVE_FILAMENT

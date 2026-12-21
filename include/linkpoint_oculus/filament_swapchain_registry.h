@@ -116,6 +116,13 @@ public:
     bool configured() const;
     size_t live_count() const;
 
+    // True while the shell has recorded an acquired
+    // OpenXR image for the eye that Filament has not yet
+    // presented (pending or filament-acquired). Engine /
+    // swapchain teardown must wait for it to clear.
+    bool image_pending(size_t eye_index) const;
+    bool any_image_pending() const;
+
     // Creates the Filament swapchain for one eye. Exactly
     // one live swapchain per eye; a requested extent of
     // 0x0 means the bundle extent, any other extent must

@@ -676,6 +676,67 @@ UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 stand. Next: Filament source build in CI + Engine
 creation on the shared context.
 
+## M19.22 — Filament Engine plan + lifecycle (Dec 21, 2026)
+
+The Engine-creation leg's shell-owned half, landed
+before linking Filament so that leg starts from proven
+behaviour: `filament_engine_plan` (always compiled)
+builds everything `filament::Engine::Builder` will take
+from a seam plan plus the swapchain registry, with
+signatures verified against the pinned Filament 1.81
+headers — `Builder::backend(Backend::VULKAN)`,
+`Builder::platform(Platform*)` with the header's
+lifetime rule (the platform must outlive the Engine, so
+the shell owns it and destroys it after), and
+`Builder::sharedContext(void*)` taking a
+`backend::VulkanSharedContext` (instance, physicalDevice,
+logicalDevice, graphicsQueueFamilyIndex,
+graphicsQueueIndex, and the debug/multiview bools, which
+stay false until a leg proves the shell enabled them on
+the shared device). Creation order is pinned
+(configure registry, create platform, build Engine,
+left swapchain, right swapchain) and so is teardown
+(swapchains, Engine, platform, shell VkDevice/session).
+Every blocker is named: a blocked seam plan carries
+through verbatim (Filament not linked first), null
+shared-context handles, no queue family or a queue index
+outside it, non-two eyes, a registry not configured from
+a ready plan, live swapchains from a previous Engine,
+and a pending acquired image; hand-built seam plans are
+re-validated rather than trusted.
+`FilamentEngineLifecycle` is the state machine around
+the real calls — double-create, destroy-without-create,
+partial (non-two) swapchain creation, and destroy with
+live swapchains or a pending image all refuse by name
+and change nothing, and a null `build()` rolls back to
+idle so a retry is legal.
+
+`XrFilamentEngine` is the Filament-facing wrapper,
+compiled only under `LINKPOINT_OCULUS_HAVE_FILAMENT`: it
+owns the `XrFilamentPlatform` and eye tokens, calls
+`Engine::Builder().backend(VULKAN).platform(...)
+.sharedContext(...).build()`, creates the per-eye
+swapchains with the eye tokens as native-window
+pointers, and destroys swapchains then the Engine
+(`Engine::destroy(&engine)`) in teardown order,
+rolling back partial state on any failure.
+Syntax-checked against the pinned 1.81 headers with a
+local bluevk stub. CMake gains
+`LINKPOINT_OCULUS_FILAMENT_DIR`: empty (default) keeps
+today's not-linked behaviour; set, it defines
+`LINKPOINT_OCULUS_HAVE_FILAMENT`, adds the include path,
+and links the install's Filament libraries — and fails
+configure loudly if the headers or main library are
+missing, mirroring `LINKPOINT_OCULUS_REQUIRE_OPENXR`.
+Engine creation itself is not exercised: no
+Filament-linked build with a runtime has run, and the
+1.81 release tarballs still lack `bluevk/BlueVK.h`, so
+linking needs the Filament source build in CI — that is
+the next leg, then scene content. 17 new harness
+checks; stub 9826 checks / 0 failures, SDK 9824 / 0.
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

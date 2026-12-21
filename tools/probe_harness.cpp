@@ -238,6 +238,7 @@
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
+#include "linkpoint_oculus/filament_engine_plan.h"
 #include "linkpoint_oculus/filament_seam_probe.h"
 #include "linkpoint_oculus/filament_swapchain_registry.h"
 #include "linkpoint_oculus/xr_layer_submit_probe.h"
@@ -3937,6 +3938,211 @@ int main(int argc, char** argv) {
                   registry.create(1, 2064, 2208).ok(),
               "filamentreg: wrong extent blocked, bundle "
               "extent accepted");
+    }
+
+    // --- M19.22: Filament Engine plan + lifecycle --------------------
+    {
+        int instance_storage = 0, physical_storage = 0,
+            device_storage = 0;
+        int image_storage[6] = {};
+        const std::vector<SwapchainEyeInputs> eyes = {
+            {2064, 2208, 1}, {2064, 2208, 1}};
+        const std::vector<std::vector<void*>> images = {
+            {&image_storage[0], &image_storage[1],
+             &image_storage[2]},
+            {&image_storage[3], &image_storage[4],
+             &image_storage[5]}};
+        const uint64_t usage =
+            kSwapchainUsageColorAttachmentBit |
+            kSwapchainUsageTransferDstBit;
+        const FilamentSeamPlan ready = build_filament_seam_plan(
+            &instance_storage, &physical_storage,
+            &device_storage, 0, 4, 43, usage, eyes, images,
+            true);
+        const FilamentSeamPlan unlinked =
+            build_filament_seam_plan(
+                &instance_storage, &physical_storage,
+                &device_storage, 0, 4, 43, usage, eyes,
+                images, false);
+
+        FilamentSwapchainRegistry registry;
+        const FilamentEnginePlan unconfigured =
+            build_filament_engine_plan(ready, registry);
+        check(!unconfigured.ready() &&
+                  unconfigured.blockers.size() == 1 &&
+                  unconfigured.blockers[0].find(
+                      "not configured") !=
+                      std::string::npos,
+              "filamenteng: unconfigured registry blocks "
+              "the Engine plan");
+        check(registry.configure(ready).ok(),
+              "filamenteng: registry configures for the "
+              "plan");
+        const FilamentEnginePlan plan =
+            build_filament_engine_plan(ready, registry);
+        check(plan.ready() &&
+                  plan.backend ==
+                      FilamentEngineBackend::kVulkan &&
+                  static_cast<uint8_t>(plan.backend) == 2 &&
+                  plan.vk_instance == &instance_storage &&
+                  plan.vk_physical_device ==
+                      &physical_storage &&
+                  plan.vk_device == &device_storage &&
+                  plan.graphics_queue_family == 0 &&
+                  plan.graphics_queue_index == 1 &&
+                  !plan.queue_shared_with_shell &&
+                  !plan.debug_utils_enabled &&
+                  !plan.debug_markers_supported &&
+                  !plan.multiview_supported &&
+                  plan.platform_owned_by_shell &&
+                  plan.platform_must_outlive_engine &&
+                  plan.eye_count == 2,
+              "filamenteng: ready plan mirrors "
+              "VulkanSharedContext + ownership");
+        check(plan.creation_order.size() == 5 &&
+                  plan.creation_order[0] ==
+                      FilamentEngineCreateStep::
+                          kConfigureRegistry &&
+                  plan.creation_order[2] ==
+                      FilamentEngineCreateStep::
+                          kBuildEngine &&
+                  plan.creation_order[3] ==
+                      FilamentEngineCreateStep::
+                          kCreateLeftSwapchain &&
+                  plan.creation_order[4] ==
+                      FilamentEngineCreateStep::
+                          kCreateRightSwapchain &&
+                  plan.teardown_order.size() == 4 &&
+                  plan.teardown_order[0] ==
+                      FilamentEngineTeardownStep::
+                          kDestroySwapchains &&
+                  plan.teardown_order[1] ==
+                      FilamentEngineTeardownStep::
+                          kDestroyEngine &&
+                  plan.teardown_order[2] ==
+                      FilamentEngineTeardownStep::
+                          kDestroyPlatform &&
+                  plan.teardown_order[3] ==
+                      FilamentEngineTeardownStep::
+                          kDestroyVkDeviceAndSession,
+              "filamenteng: creation/teardown order pinned");
+        check(filament_engine_plan_summary(plan) ==
+                  "Filament Engine plan ready: Vulkan "
+                  "backend, queue family 0 (Filament "
+                  "queue 1), shell-owned platform, 2 eye "
+                  "swapchains left-then-right",
+              "filamenteng: ready summary is exact");
+
+        const FilamentEnginePlan blocked_seam =
+            build_filament_engine_plan(unlinked, registry);
+        check(!blocked_seam.ready() &&
+                  blocked_seam.blockers[0].find(
+                      "not linked") != std::string::npos &&
+                  filament_engine_plan_summary(blocked_seam)
+                          .find("Filament Engine plan "
+                                "blocked: Filament is "
+                                "not linked") == 0,
+              "filamenteng: blocked seam carries through, "
+              "not-linked first");
+
+        // Hand-built seam plans are re-validated, not
+        // trusted: null handles / bad queue / one eye.
+        FilamentSeamPlan hand = ready;
+        hand.vk_device = nullptr;
+        hand.filament_queue_index = 4;
+        hand.eyes.pop_back();
+        const FilamentEnginePlan hand_plan =
+            build_filament_engine_plan(hand, registry);
+        check(!hand_plan.ready() &&
+                  hand_plan.blockers.size() == 3,
+              "filamenteng: null device, queue outside "
+              "family, one eye each block");
+
+        // Live swapchains block a (re)build; a pending
+        // image blocks too.
+        const FilamentSwapchainDecision left =
+            registry.create(0, 0, 0);
+        check(left.ok() &&
+                  !build_filament_engine_plan(ready, registry)
+                       .ready(),
+              "filamenteng: live swapchain blocks Engine "
+              "build");
+        check(!registry.any_image_pending() &&
+                  registry.set_shell_acquired(0, 1).ok() &&
+                  registry.image_pending(0) &&
+                  registry.any_image_pending() &&
+                  !registry.image_pending(1) &&
+                  !registry.image_pending(2),
+              "filamenteng: pending image tracked per eye");
+        check(registry.acquire(left.handle).ok() &&
+                  registry.present(left.handle, 1).ok() &&
+                  !registry.any_image_pending() &&
+                  registry.destroy(left.handle).ok() &&
+                  build_filament_engine_plan(ready, registry)
+                      .ready(),
+              "filamenteng: present + destroy clears the "
+              "way again");
+
+        FilamentEngineLifecycle lifecycle;
+        check(lifecycle.state() ==
+                      FilamentEngineState::kIdle &&
+                  !lifecycle.destroy(0, false).ok() &&
+                  !lifecycle.note_create_failed().ok() &&
+                  !lifecycle.note_swapchains_created(2)
+                       .ok(),
+              "filamenteng: destroy/rollback/swapchains "
+              "without an Engine blocked");
+        check(!lifecycle.create(blocked_seam).ok() &&
+                  lifecycle.state() ==
+                      FilamentEngineState::kIdle &&
+                  lifecycle.generation() == 0,
+              "filamenteng: blocked plan creates nothing");
+        const FilamentEngineDecision created =
+            lifecycle.create(plan);
+        check(created.ok() &&
+                  created.state ==
+                      FilamentEngineState::kEngineLive &&
+                  created.generation == 1 &&
+                  !lifecycle.create(plan).ok() &&
+                  lifecycle.generation() == 1,
+              "filamenteng: create once, double-create "
+              "blocked");
+        check(!lifecycle.note_swapchains_created(1).ok() &&
+                  lifecycle.state() ==
+                      FilamentEngineState::kEngineLive &&
+                  lifecycle.note_swapchains_created(2).ok() &&
+                  !lifecycle.note_swapchains_created(2).ok(),
+              "filamenteng: exactly two eye swapchains, "
+              "once");
+        check(!lifecycle.destroy(2, false).ok() &&
+                  !lifecycle.note_swapchains_destroyed(2,
+                                                       false)
+                       .ok() &&
+                  !lifecycle.note_swapchains_destroyed(0,
+                                                       true)
+                       .ok() &&
+                  lifecycle.state() ==
+                      FilamentEngineState::kSwapchainsLive,
+              "filamenteng: teardown order + pending image "
+              "refused, nothing changes");
+        check(lifecycle.note_swapchains_destroyed(0, false)
+                      .ok() &&
+                  !lifecycle.destroy(0, true).ok() &&
+                  lifecycle.destroy(0, false).ok() &&
+                  lifecycle.state() ==
+                      FilamentEngineState::kIdle,
+              "filamenteng: swapchains, then Engine, "
+              "destroyed in order");
+        check(lifecycle.create(plan).ok() &&
+                  lifecycle.generation() == 2 &&
+                  lifecycle.note_create_failed().ok() &&
+                  lifecycle.state() ==
+                      FilamentEngineState::kIdle &&
+                  lifecycle.create(plan).ok() &&
+                  lifecycle.generation() == 3 &&
+                  lifecycle.destroy(0, false).ok(),
+              "filamenteng: recreate after destroy; failed "
+              "build rolls back for retry");
     }
 
     // --- Base bridge honesty + login request shape -------------------

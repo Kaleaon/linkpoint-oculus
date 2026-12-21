@@ -956,6 +956,43 @@ for it. Full queue in docs/M19-CI.md.
   then scene content and the `lp_*` surfaces.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
+- [x] M19.22 Filament Engine plan + lifecycle (Dec 21,
+  2026): the Engine-creation leg's shell-owned half.
+  filament_engine_plan builds/validates everything
+  Engine::Builder will take from a seam plan + the
+  registry — Vulkan backend, VulkanSharedContext fields
+  (feature bools stay false until a leg proves the shell
+  enabled them), shell-owned platform that must outlive
+  the Engine (the 1.81 Engine.h lifetime rule), per-eye
+  swapchain creation left-then-right, teardown
+  swapchains -> Engine -> platform -> shell
+  VkDevice/session — with every blocker named (blocked
+  seam carries through incl. not-linked, null handles,
+  queue family/index sanity, non-two eyes, registry not
+  configured, live swapchains or a pending image
+  preventing a build; hand-built seam plans are
+  re-validated, not trusted). FilamentEngineLifecycle
+  refuses double-create, destroy-without-create, partial
+  swapchain creation, and destroy with live swapchains
+  or a pending acquired image, changing nothing; a
+  failed build() rolls back for retry. The
+  Filament-facing XrFilamentEngine wrapper (compiled
+  only under LINKPOINT_OCULUS_HAVE_FILAMENT) calls
+  Builder().backend(VULKAN).platform(...).sharedContext
+  (...).build(), per-eye createSwapChain with the eye
+  tokens, and Engine::destroy in teardown order,
+  syntax-checked against the pinned 1.81 headers with a
+  local bluevk stub. CMake gains
+  LINKPOINT_OCULUS_FILAMENT_DIR (default empty = today's
+  not-linked behaviour; set-but-missing-headers fails
+  configure loudly). Engine creation itself is not
+  exercised — no Filament-linked build with a runtime
+  has run. 17 new harness checks; stub 9826/0, SDK
+  9824/0. Next is the Filament source build in CI
+  (release tarballs lack bluevk) so the wrapper links
+  and runs, then scene content and the `lp_*` surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

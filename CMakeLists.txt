@@ -71,6 +71,45 @@ endfunction()
 set(LINKPOINT_BASE_DIR "" CACHE PATH
     "Directory holding linkpoint_base.dll (from linkpoint-base mingwX64)")
 
+# --- Filament (M19.22) ----------------------------------------------------
+# Optional: default empty = today's behaviour (no Filament headers,
+# LINKPOINT_OCULUS_HAVE_FILAMENT undefined, the seam/engine plans
+# report Filament not linked by name). Point it at a Filament
+# install/source-build prefix (include/filament/Engine.h,
+# include/backend/platforms/VulkanPlatform.h, lib/) to compile the
+# platform subclass + Engine wrapper and link Filament. Set but
+# incomplete fails configure loudly, mirroring
+# LINKPOINT_OCULUS_REQUIRE_OPENXR: silently falling back to
+# not-linked would stop compiling the Engine leg unnoticed. Note
+# the 1.81 release tarballs do not ship bluevk/BlueVK.h, which
+# VulkanPlatform.h includes (M19.20 finding) — a real link needs a
+# Filament source build; that CI leg is next, not assumed here.
+set(LINKPOINT_OCULUS_FILAMENT_DIR "" CACHE PATH
+    "Filament install prefix (include/ + lib/) for the Engine leg")
+if(LINKPOINT_OCULUS_FILAMENT_DIR)
+    foreach(_lpoculus_filament_header
+            include/filament/Engine.h
+            include/backend/platforms/VulkanPlatform.h)
+        if(NOT EXISTS
+           "${LINKPOINT_OCULUS_FILAMENT_DIR}/${_lpoculus_filament_header}")
+            message(FATAL_ERROR
+                "linkpoint-oculus: LINKPOINT_OCULUS_FILAMENT_DIR is set "
+                "(${LINKPOINT_OCULUS_FILAMENT_DIR}) but "
+                "${_lpoculus_filament_header} is missing under it — "
+                "point it at a Filament install prefix or unset it")
+        endif()
+    endforeach()
+    set(LPOCULUS_HAVE_FILAMENT ON)
+    message(STATUS "linkpoint-oculus: Filament at "
+                   "${LINKPOINT_OCULUS_FILAMENT_DIR} — building the "
+                   "Engine leg (LINKPOINT_OCULUS_HAVE_FILAMENT)")
+else()
+    set(LPOCULUS_HAVE_FILAMENT OFF)
+    message(STATUS "linkpoint-oculus: Filament not configured — "
+                   "seam/engine plans report not linked (honest, no "
+                   "fake Engine)")
+endif()
+
 add_library(lpoculus_core STATIC
     src/xr_probe.cpp
     src/vulkan_session_plan.cpp
@@ -87,6 +126,8 @@ add_library(lpoculus_core STATIC
     src/filament_seam_probe.cpp
     src/filament_platform.cpp
     src/filament_swapchain_registry.cpp
+    src/filament_engine_plan.cpp
+    src/filament_engine.cpp
     src/xr_session.cpp
     src/xr_swapchain.cpp
     src/xr_scene.cpp
@@ -165,6 +206,37 @@ if(LPOCULUS_HAVE_OPENXR)
 endif()
 if(UNIX)
     target_link_libraries(lpoculus_core PUBLIC dl)
+endif()
+if(LPOCULUS_HAVE_FILAMENT)
+    target_compile_definitions(lpoculus_core PUBLIC
+        LINKPOINT_OCULUS_HAVE_FILAMENT)
+    target_include_directories(lpoculus_core PUBLIC
+        ${LINKPOINT_OCULUS_FILAMENT_DIR}/include)
+    # Link the Filament static libraries the install provides;
+    # the main library must be there or the prefix is not a
+    # usable install — fail loudly rather than link half an
+    # Engine. (Exact library set is the source-build leg's to
+    # pin; names here are Filament's documented static libs.)
+    foreach(_lpoculus_filament_lib
+            filament backend bluevk bluegl filabridge filaflat
+            utils geometry smol-v vkshaders ibl)
+        find_library(_lpoculus_filament_found
+            NAMES ${_lpoculus_filament_lib}
+            PATHS ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib
+                  ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib/x86_64
+                  ${LINKPOINT_OCULUS_FILAMENT_DIR}/lib/arm64
+            NO_DEFAULT_PATH)
+        if(_lpoculus_filament_found)
+            target_link_libraries(lpoculus_core PUBLIC
+                ${_lpoculus_filament_found})
+        elseif(_lpoculus_filament_lib STREQUAL "filament")
+            message(FATAL_ERROR
+                "linkpoint-oculus: LINKPOINT_OCULUS_FILAMENT_DIR is set "
+                "but no filament library was found under "
+                "${LINKPOINT_OCULUS_FILAMENT_DIR}/lib")
+        endif()
+        unset(_lpoculus_filament_found CACHE)
+    endforeach()
 endif()
 
 # --- The viewer ------------------------------------------------------------

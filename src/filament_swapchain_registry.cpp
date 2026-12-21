@@ -96,6 +96,26 @@ size_t FilamentSwapchainRegistry::live_count() const {
     return count;
 }
 
+bool FilamentSwapchainRegistry::image_pending(
+    size_t eye_index) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return eye_index < eyes_.size() &&
+           eyes_[eye_index].shell_acquired_index !=
+               kFilamentInvalidImageIndex;
+}
+
+bool FilamentSwapchainRegistry::any_image_pending()
+    const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const EyeSlot& slot : eyes_) {
+        if (slot.shell_acquired_index !=
+            kFilamentInvalidImageIndex) {
+            return true;
+        }
+    }
+    return false;
+}
+
 FilamentSwapchainDecision FilamentSwapchainRegistry::create(
     size_t eye_index, uint32_t width, uint32_t height) {
     std::lock_guard<std::mutex> lock(mutex_);

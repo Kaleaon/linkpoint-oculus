@@ -1,0 +1,180 @@
+// filament_engine.cpp — see filament_engine.h.
+//
+// Empty translation unit unless Filament is linked
+// (LINKPOINT_OCULUS_HAVE_FILAMENT). Syntax-checked
+// against the pinned Filament 1.81 headers with a local
+// bluevk stub (the release tarballs do not ship
+// bluevk/BlueVK.h — M19.20 finding); Engine creation
+// itself is not exercised without Filament linked and a
+// runtime.
+#include "linkpoint_oculus/filament_engine.h"
+
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+
+#include <backend/platforms/VulkanPlatform.h>
+
+namespace lpoculus {
+namespace {
+
+FilamentEngineDecision failed(
+    const FilamentEngineLifecycle& lifecycle,
+    const char* blocker) {
+    FilamentEngineDecision decision;
+    decision.state = lifecycle.state();
+    decision.generation = lifecycle.generation();
+    decision.blockers = {blocker};
+    return decision;
+}
+
+}  // namespace
+
+XrFilamentEngine::~XrFilamentEngine() {
+    if (engine_ != nullptr) {
+        destroy();
+    }
+}
+
+filament::SwapChain* XrFilamentEngine::swapchain(
+    size_t eye_index) const {
+    return eye_index < swapchains_.size()
+               ? swapchains_[eye_index]
+               : nullptr;
+}
+
+void XrFilamentEngine::rollback_create() {
+    if (engine_ != nullptr) {
+        for (filament::SwapChain*& swapchain :
+             swapchains_) {
+            if (swapchain != nullptr) {
+                engine_->destroy(swapchain);
+                swapchain = nullptr;
+            }
+        }
+        filament::Engine::destroy(&engine_);
+    }
+    lifecycle_.note_create_failed();
+}
+
+FilamentEngineDecision XrFilamentEngine::create(
+    const FilamentSeamPlan& seam) {
+    if (lifecycle_.state() != FilamentEngineState::kIdle) {
+        // Let the lifecycle name the double-create.
+        return lifecycle_.create(
+            build_filament_engine_plan(
+                seam, platform_.registry()));
+    }
+    // Creation order (plan): configure the registry from
+    // the ready seam plan first — the platform answers
+    // createSwapChain from it once the Engine exists.
+    const FilamentSwapchainDecision configured =
+        platform_.configure(seam);
+    if (!configured.ok()) {
+        FilamentEngineDecision decision;
+        decision.blockers = configured.blockers;
+        return decision;
+    }
+    const FilamentEnginePlan plan =
+        build_filament_engine_plan(seam,
+                                   platform_.registry());
+    const FilamentEngineDecision begun =
+        lifecycle_.create(plan);
+    if (!begun.ok()) {
+        return begun;
+    }
+
+    filament::backend::VulkanSharedContext shared;
+    shared.instance =
+        static_cast<VkInstance>(plan.vk_instance);
+    shared.physicalDevice = static_cast<VkPhysicalDevice>(
+        plan.vk_physical_device);
+    shared.logicalDevice =
+        static_cast<VkDevice>(plan.vk_device);
+    shared.graphicsQueueFamilyIndex =
+        static_cast<uint32_t>(
+            plan.graphics_queue_family);
+    shared.graphicsQueueIndex = plan.graphics_queue_index;
+    shared.debugUtilsEnabled = plan.debug_utils_enabled;
+    shared.debugMarkersSupported =
+        plan.debug_markers_supported;
+    shared.multiviewSupported = plan.multiview_supported;
+
+    engine_ = filament::Engine::Builder()
+                  .backend(filament::Engine::Backend::VULKAN)
+                  .platform(&platform_)
+                  .sharedContext(&shared)
+                  .build();
+    if (engine_ == nullptr) {
+        rollback_create();
+        return failed(lifecycle_,
+                      "Filament Engine::Builder::build() "
+                      "returned null");
+    }
+
+    // Per-eye swapchains, left then right; the eye token
+    // is the native-window pointer the platform reads.
+    for (size_t eye = 0; eye < swapchains_.size(); ++eye) {
+        swapchains_[eye] =
+            engine_->createSwapChain(&eye_tokens_[eye]);
+        if (swapchains_[eye] == nullptr) {
+            rollback_create();
+            return failed(
+                lifecycle_,
+                eye == 0
+                    ? "Filament createSwapChain failed "
+                      "for the left eye"
+                    : "Filament createSwapChain failed "
+                      "for the right eye");
+        }
+    }
+    const FilamentEngineDecision noted =
+        lifecycle_.note_swapchains_created(
+            platform_.registry().live_count());
+    if (!noted.ok()) {
+        rollback_create();
+        return noted;
+    }
+    return noted;
+}
+
+FilamentEngineDecision XrFilamentEngine::destroy() {
+    FilamentSwapchainRegistry& registry =
+        platform_.registry();
+    if (registry.any_image_pending()) {
+        return failed(
+            lifecycle_,
+            "an OpenXR image is pending or acquired; "
+            "present it before destroying the Engine");
+    }
+    if (lifecycle_.state() ==
+        FilamentEngineState::kSwapchainsLive) {
+        for (filament::SwapChain*& swapchain :
+             swapchains_) {
+            if (swapchain != nullptr) {
+                engine_->destroy(swapchain);
+                swapchain = nullptr;
+            }
+        }
+        const FilamentEngineDecision noted =
+            lifecycle_.note_swapchains_destroyed(
+                registry.live_count(),
+                registry.any_image_pending());
+        if (!noted.ok()) {
+            return noted;
+        }
+    }
+    const FilamentEngineDecision decision =
+        lifecycle_.destroy(registry.live_count(),
+                           registry.any_image_pending());
+    if (!decision.ok()) {
+        return decision;
+    }
+    // Engine before platform (member order) and before
+    // the shell VkDevice/session (shell-owned): the
+    // plan's teardown order.
+    filament::Engine::destroy(&engine_);
+    return decision;
+}
+
+}  // namespace lpoculus
+
+#endif  // LINKPOINT_OCULUS_HAVE_FILAMENT
