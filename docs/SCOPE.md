@@ -1143,7 +1143,7 @@ for it. Full queue in docs/M19-CI.md.
   Vulkan; missing matc fails configure loudly) and
   embeds the package as a generated header — no loose
   .filamat beside the exe. CI filament-windows also
-  extracts bin/matc.exe (+ DLLs) from the pinned
+  extracts bin/matc.exe from the pinned
   tarball. Scene create adds material/instance/
   vertex+index buffers/renderable to the Scene
   (shadows off, bounding box = half extent); destroy

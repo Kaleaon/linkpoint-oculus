@@ -850,7 +850,7 @@ prefix's matc (desktop + Vulkan, missing matc fails
 configure loudly) and embeds the package as a generated
 header, so no loose .filamat ships. CI's
 filament-windows job now also extracts bin/matc.exe
-(+ DLLs) from the pinned tarball. Scene creation
+from the pinned tarball. Scene creation
 creates material/instance/buffers/renderable and adds
 it to the Scene; teardown removes it first. 10 new
 harness checks. Cube creation/rendering remain
