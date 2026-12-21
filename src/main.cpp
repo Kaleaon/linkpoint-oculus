@@ -92,6 +92,22 @@ std::string device_summary(const lpoculus::ProbeResult& probe,
         lpoculus::probe_vulkan_physical_devices(plan, loader));
 }
 
+// M19.10: one leg further — same plan, but the probe now
+// creates a VkDevice on the selected physical device (one
+// graphics queue, exactly the plan's device extensions),
+// obtains queue 0, and destroys device then instance. Every
+// blocker still blocks by name, so today this prints why
+// creation was not attempted; on a headset PC it proves the
+// logical-device leg the xrCreateSession step will consume.
+std::string logical_device_summary(
+    const lpoculus::ProbeResult& probe,
+    const lpoculus::VulkanLoaderProbe& loader) {
+    const lpoculus::VulkanSessionPlan plan =
+        lpoculus::build_vulkan_session_plan(probe, {}, {}, {});
+    return lpoculus::vulkan_device_create_summary(
+        lpoculus::probe_create_vulkan_device(plan, loader));
+}
+
 // Flushes the report queue and deletes the files of the reports
 // that were accepted (2xx). Runs on a background thread at launch
 // and after login, never on the UI thread or the crash path.
@@ -161,11 +177,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         lpoculus::vulkan_loader_summary(loader);
     const std::string instance_text = instance_summary(probe, loader);
     const std::string device_text = device_summary(probe, loader);
+    const std::string logical_device_text =
+        logical_device_summary(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
     lpoculus::LpLog::i("startup", instance_text);
     lpoculus::LpLog::i("startup", device_text);
+    lpoculus::LpLog::i("startup", logical_device_text);
     // Flush at launch on a background thread: a crashed run's queue
     // goes out first, without blocking the mirror window.
     lpoculus::DiagnosticsReporter* reporter_ptr = reporter.get();
@@ -194,17 +213,21 @@ int main() {
         lpoculus::vulkan_loader_summary(loader);
     const std::string instance_text = instance_summary(probe, loader);
     const std::string device_text = device_summary(probe, loader);
+    const std::string logical_device_text =
+        logical_device_summary(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
     lpoculus::LpLog::i("startup", instance_text);
     lpoculus::LpLog::i("startup", device_text);
+    lpoculus::LpLog::i("startup", logical_device_text);
     // Console build: no HTTP client, so this keeps everything
     // queued (and prints the count) instead of pretending to send.
     flush_and_prune(report_dir, reporter.get());
-    std::printf("%s\n%s\n%s\n%s\n%s\n", probe_text.c_str(),
+    std::printf("%s\n%s\n%s\n%s\n%s\n%s\n", probe_text.c_str(),
                 base_text.c_str(), loader_text.c_str(),
-                instance_text.c_str(), device_text.c_str());
+                instance_text.c_str(), device_text.c_str(),
+                logical_device_text.c_str());
     std::printf("diagnostics: %zu queued report(s) in %s\n",
                 reporter->pending_count(), report_dir.c_str());
     return 0;

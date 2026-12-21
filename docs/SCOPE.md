@@ -674,6 +674,31 @@ for it. Full queue in docs/M19-CI.md.
   selection feeds the next leg's ready plan.
   UNVERIFIED-ON-HEADSET stands — see docs/M19-CI.md.
 
+
+- [x] M19.10 Vulkan logical-device creation probe
+  (Dec 21, 2026): extends the M19.9 `vulkan_device_probe`
+  module one leg further — from the selected physical device
+  + graphics queue family it builds the exact
+  `VkDeviceCreateInfo` inputs (one queue at priority 1.0,
+  exactly the plan's device extensions, no layers, no
+  enabled features; both create-info structs spelled locally
+  with 40/72-byte size asserts, no Vulkan headers), resolving
+  `vkCreateDevice`/`vkDestroyDevice`/`vkGetDeviceQueue`
+  alongside the M19.9 six before creating anything. Only a
+  selected device with ready create inputs reaches
+  `vkCreateDevice`; queue 0 of the graphics family is
+  obtained and recorded, then device and instance are
+  destroyed (RAII, device before instance). Blocked inputs,
+  no usable device, and an unloadable loader are named, not
+  attempted; a `VK_SUCCESS` with a null device handle is
+  malformed, not success. Startup reports the outcome beside
+  the physical-device line. Still no session or swapchain;
+  next is the `xrCreateSession` leg consuming instance +
+  device + queue (with the `xrGetVulkanGraphicsDeviceKHR`
+  cross-check), the Filament seam, and the `lp_*` surfaces.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand
+  — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

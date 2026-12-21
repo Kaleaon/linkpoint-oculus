@@ -1,5 +1,6 @@
-// vulkan_device_probe.h — M19.9: which physical device would
-// the M2 session leg run on?
+// vulkan_device_probe.h — M19.9/M19.10: which physical device
+// would the M2 session leg run on, and can a logical device
+// be created on it?
 //
 // M19.6's plan blocks on "queue families not reported (no
 // physical device enumerated yet)" until a device is
@@ -12,9 +13,15 @@
 // blocks, named), creates the instance, enumerates physical
 // devices, reads each one's properties / queue families /
 // device extensions, selects the best device for the plan,
-// then destroys the instance. Still a probe: no VkDevice, no
-// session, no swapchain; the selection (device + graphics
-// queue family) is what the next leg feeds back into
+// then destroys the instance. M19.10 extends the same module
+// one leg further: from the selected device + graphics queue
+// family it builds the exact VkDeviceCreateInfo inputs (one
+// queue, priority 1.0, exactly the plan's device extensions,
+// no layers, no enabled features), creates the VkDevice,
+// obtains queue 0 of that family, and destroys device then
+// instance. Still a probe: no session, no swapchain, nothing
+// kept alive; the selection (device + graphics queue family)
+// is what the next leg feeds back into
 // build_vulkan_session_plan to make a fully ready plan.
 //
 // Selection is pure (plain structs, no Vulkan headers) so the
@@ -182,5 +189,148 @@ VulkanDeviceProbe probe_vulkan_physical_devices(
 // blocker> (+N more)", or "Vulkan physical device probe
 // failed: vkCreateInstance VK_ERROR_INCOMPATIBLE_DRIVER (-9)".
 std::string vulkan_device_summary(const VulkanDeviceProbe& probe);
+
+
+// VkStructureType values for the two structs spelled below.
+constexpr int32_t kVkStructureTypeDeviceQueueCreateInfo = 2;
+constexpr int32_t kVkStructureTypeDeviceCreateInfo = 3;
+
+// VkDeviceQueueCreateInfo, spelled locally so this header
+// needs no Vulkan headers. Field order/types mirror
+// vulkan_core.h (sType, pNext, flags, queueFamilyIndex,
+// queueCount, pQueuePriorities); the size assert pins the
+// 64-bit ABI the driver reads through.
+struct VkDeviceQueueCreateInfoMirror {
+    int32_t s_type = kVkStructureTypeDeviceQueueCreateInfo;
+    const void* p_next = nullptr;
+    uint32_t flags = 0;
+    uint32_t queue_family_index = 0;
+    uint32_t queue_count = 0;
+    const float* p_queue_priorities = nullptr;
+};
+static_assert(sizeof(void*) != 8 ||
+                  sizeof(VkDeviceQueueCreateInfoMirror) == 40,
+              "VkDeviceQueueCreateInfo ABI is 40 bytes on 64-bit");
+
+// VkDeviceCreateInfo, spelled locally the same way (sType,
+// pNext, flags, queueCreateInfoCount, pQueueCreateInfos,
+// enabledLayerCount, ppEnabledLayerNames,
+// enabledExtensionCount, ppEnabledExtensionNames,
+// pEnabledFeatures). No layers are ever enabled by this shell
+// and no features are requested yet (p_enabled_features stays
+// nullptr — features arrive with the leg that needs them, by
+// name); extensions are exactly the plan's merged list.
+struct VkDeviceCreateInfoMirror {
+    int32_t s_type = kVkStructureTypeDeviceCreateInfo;
+    const void* p_next = nullptr;
+    uint32_t flags = 0;
+    uint32_t queue_create_info_count = 0;
+    const VkDeviceQueueCreateInfoMirror* p_queue_create_infos =
+        nullptr;
+    uint32_t enabled_layer_count = 0;
+    const char* const* pp_enabled_layer_names = nullptr;
+    uint32_t enabled_extension_count = 0;
+    const char* const* pp_enabled_extension_names = nullptr;
+    const void* p_enabled_features = nullptr;
+};
+static_assert(sizeof(void*) != 8 ||
+                  sizeof(VkDeviceCreateInfoMirror) == 72,
+              "VkDeviceCreateInfo ABI is 72 bytes on 64-bit");
+
+// The pure inputs vkCreateDevice will take, built from a plan
+// and its selected physical device. One queue (index 0 of the
+// graphics family) at priority 1.0 — the only queue the M2
+// session leg has named a use for. `blockers` is every reason
+// creation must not be attempted; empty = ready.
+struct VulkanDeviceCreateInputs {
+    int32_t graphics_queue_family = kNoQueueFamily;
+    uint32_t queue_count = 1;
+    float queue_priority = 1.0f;
+    std::vector<std::string> device_extensions;
+    std::vector<std::string> blockers;
+
+    bool ready() const { return blockers.empty(); }
+};
+
+// Builds the inputs from a plan, the selected device (nullptr
+// = none selected), and the chosen graphics queue family.
+// Every fault blocks by name, never guessed past: no selected
+// device, no/out-of-range queue family, a chosen family
+// without the graphics bit or with zero queues, a plan that
+// chose no API version (0.0), a device API below the plan's,
+// each missing device extension by name, and an unreported
+// extension list while the plan requires some. Fields are
+// filled even when blocked, so the caller can log what would
+// have been asked; ready() is the only go signal.
+VulkanDeviceCreateInputs build_vulkan_device_create_inputs(
+    const VulkanSessionPlan& plan,
+    const PhysicalDeviceInfo* selected,
+    int32_t graphics_queue_family);
+
+// Outcome of one create-and-destroy logical-device probe.
+// `attempted` means vkCreateDevice was actually called;
+// blocked inputs, an unloadable loader, a failed instance
+// creation, and no usable physical device are not attempts
+// (each named in blockers/reason). A created device is always
+// destroyed before returning (`device_destroyed`), and the
+// instance after it — this leg never keeps either.
+struct VulkanDeviceCreateProbe {
+    bool attempted = false;
+    bool device_created = false;
+    bool device_destroyed = false;
+    // vkGetDeviceQueue(family, 0) answered a non-null queue.
+    bool queue_obtained = false;
+    // VkResult from vkCreateDevice when attempted.
+    bool result_reported = false;
+    int32_t result = 0;
+    bool instance_created = false;
+    bool instance_destroyed = false;
+    bool devices_enumerated = false;
+    size_t enumerated_device_count = 0;
+    // The device selection fed to vkCreateDevice (or that
+    // would have been, when create inputs blocked).
+    bool device_selected = false;
+    std::string selected_device_name;
+    int32_t selected_device_type = kPhysicalDeviceTypeOther;
+    int32_t graphics_queue_family = kNoQueueFamily;
+    // Enabled device extensions (the plan's list) count.
+    size_t device_extension_count = 0;
+    // Library name that was opened (or would have been).
+    std::string loader_name;
+    // Blockers that kept creation from being attempted.
+    std::vector<std::string> blockers;
+    // Why the loader/entry points/instance/selection/queue
+    // were unusable, or empty.
+    std::string reason;
+};
+
+// Creates a VkInstance from the plan (tolerating only the
+// queue-families blocker, as the M19.9 probe does),
+// enumerates and selects a physical device, and — only when
+// a device is selected and the create inputs are ready —
+// creates a VkDevice on it, obtains queue 0 of the graphics
+// family, then destroys device and instance. All entry points
+// (the M19.9 six plus vkCreateDevice / vkDestroyDevice /
+// vkGetDeviceQueue) resolve before anything is created.
+// Blocked inputs return unattempted with their blockers; no
+// usable device and a bogus loader are named, not attempted.
+// `path` overrides the loader library name (the harness's
+// honesty check); empty = vulkan-1.dll / libvulkan.so.1. RAII
+// throughout: device dies before instance before library
+// close on every path.
+VulkanDeviceCreateProbe probe_create_vulkan_device(
+    const VulkanSessionPlan& plan, const VulkanLoaderProbe& loader,
+    const std::string& path = "");
+
+// One human line for the mirror status area / console, e.g.
+// "Vulkan logical device created and destroyed (probe):
+// <name> (discrete GPU, graphics queue family 0, 2 device
+// extensions, queue obtained)", "Vulkan logical device not
+// attempted: <first blocker> (+N more)", "Vulkan logical
+// device creation failed: vkCreateDevice
+// VK_ERROR_DEVICE_LOST (-4)", or "Vulkan logical device:
+// none of 1 device usable: <first rejection reason>".
+std::string vulkan_device_create_summary(
+    const VulkanDeviceCreateProbe& probe);
 
 }  // namespace lpoculus

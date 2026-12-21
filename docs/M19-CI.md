@@ -293,6 +293,55 @@ executable — compiled under MSVC on that first run.
   no ICD) — no device result is faked.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
 
+
+- [x] **M19.10 Vulkan logical-device creation probe**
+  (Dec 21, 2026): the `VkDevice` leg M19.9's selection feeds.
+  The same `vulkan_device_probe.h/.cpp` module gains the pure
+  create-inputs builder and the live probe, sharing M19.9's
+  enumeration path (extracted into one internal helper;
+  M19.9 behaviour and summary strings unchanged and
+  regression-pinned by its harness section). The builder
+  turns plan + selected device + graphics queue family into
+  the exact inputs — one queue, priority 1.0, device
+  extensions exactly the plan's merged list, no layers, no
+  enabled features (`VkDeviceQueueCreateInfo` /
+  `VkDeviceCreateInfo` spelled locally, 40/72-byte asserts on
+  64-bit, no Vulkan headers, no link-time dependency) — or
+  names every blocker: no selected device, no/out-of-range
+  queue family, a chosen family without the graphics bit or
+  with zero queues, plan API 0.0, device API below the plan's,
+  each missing device extension by name, unreported
+  extensions while the plan requires some (the API/extension
+  reasons are the same strings selection rejects with, shared
+  in code). The live leg tolerates only the queue-families
+  blocker for its instance inputs, resolves all nine entry
+  points (the M19.9 six plus `vkCreateDevice` /
+  `vkDestroyDevice` / `vkGetDeviceQueue`) before creating
+  anything, enumerates and selects as M19.9 does, and only
+  then calls `vkCreateDevice` on the selected physical
+  device, obtains queue 0 of the graphics family
+  (`vkGetDeviceQueue`, non-null recorded, null named), and
+  destroys device then instance under RAII. Blocked inputs,
+  no usable device, a bogus loader, and a failed instance
+  creation are named and never attempted; a `VK_SUCCESS`
+  with a null device handle is malformed, not success.
+  Startup logs/prints the outcome beside the physical-device
+  line; with no runtime the plan's gate blockers still block,
+  so startup honestly reports "not attempted". Still no
+  session or swapchain — next is the `xrCreateSession` leg
+  consuming instance + device + queue (with the
+  `xrGetVulkanGraphicsDeviceKHR` cross-check), the Filament
+  seam, and the `lp_*` surfaces. 23 new harness checks
+  (mirror sizes/sTypes, builder happy path, each blocker
+  named, summary shapes, blocked-plan/bogus-loader honesty, a
+  live minimal probe accepting an honest absent-loader/no-ICD
+  outcome); stub 9647 checks / 0 failures, SDK 9645 / 0. The
+  live minimal attempt on the dev VM honestly answers
+  `vkCreateInstance` `VK_ERROR_INCOMPATIBLE_DRIVER` (-9, no
+  ICD), so device creation is not attempted — no device
+  result is faked. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

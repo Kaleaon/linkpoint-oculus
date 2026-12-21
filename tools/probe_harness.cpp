@@ -2043,6 +2043,242 @@ int main(int argc, char** argv) {
                            !live.reason.empty()),
               "vkdevice: live enumerate/select probe is consistent");
     }
+    // --- M19.10 Vulkan logical-device creation probe -----------------
+    {
+        // Create-info mirrors: sizes and sTypes are the ABI the
+        // driver reads through (64-bit; the header asserts pin
+        // the same numbers at compile time).
+        const VkDeviceQueueCreateInfoMirror queue_mirror;
+        const VkDeviceCreateInfoMirror device_mirror;
+        check(queue_mirror.s_type == 2 &&
+                  device_mirror.s_type == 3 &&
+                  kVkStructureTypeDeviceQueueCreateInfo == 2 &&
+                  kVkStructureTypeDeviceCreateInfo == 3,
+              "vklogicaldevice: create-info sTypes are 2 and 3");
+        check(sizeof(void*) != 8 ||
+                  (sizeof(VkDeviceQueueCreateInfoMirror) == 40 &&
+                   sizeof(VkDeviceCreateInfoMirror) == 72),
+              "vklogicaldevice: create-info mirrors are 40/72 bytes");
+        check(queue_mirror.flags == 0 && queue_mirror.p_next == nullptr &&
+                  device_mirror.flags == 0 &&
+                  device_mirror.enabled_layer_count == 0 &&
+                  device_mirror.pp_enabled_layer_names == nullptr &&
+                  device_mirror.p_enabled_features == nullptr,
+              "vklogicaldevice: no layers or features by default");
+
+        VulkanSessionPlan plan;
+        plan.api_major = 1;
+        plan.api_minor = 3;
+        plan.device_extensions = {"VK_KHR_swapchain",
+                                  "VK_KHR_external_memory"};
+        PhysicalDeviceInfo device;
+        device.name = "Discrete";
+        device.device_type = kPhysicalDeviceTypeDiscreteGpu;
+        device.api_major = 1;
+        device.api_minor = 3;
+        device.queue_families = {{kQueueComputeBit, 1},
+                                 {kQueueGraphicsBit, 2}};
+        device.device_extensions = {"VK_KHR_external_memory",
+                                    "VK_KHR_swapchain",
+                                    "VK_EXT_extra"};
+        device.extensions_reported = true;
+
+        const VulkanDeviceCreateInputs happy =
+            build_vulkan_device_create_inputs(plan, &device, 1);
+        check(happy.ready() && happy.graphics_queue_family == 1 &&
+                  happy.queue_count == 1 &&
+                  happy.queue_priority == 1.0f,
+              "vklogicaldevice: one queue at priority 1.0, ready");
+        check(happy.device_extensions == plan.device_extensions,
+              "vklogicaldevice: extensions exactly the plan's list");
+
+        // Each blocker named, alone where the fault is alone.
+        const VulkanDeviceCreateInputs no_device =
+            build_vulkan_device_create_inputs(plan, nullptr, 0);
+        check(!no_device.ready() && no_device.blockers.size() == 1 &&
+                  no_device.blockers[0] ==
+                      "no physical device selected",
+              "vklogicaldevice: no selected device blocks by name");
+        const VulkanDeviceCreateInputs no_family =
+            build_vulkan_device_create_inputs(plan, &device,
+                                              kNoQueueFamily);
+        check(no_family.blockers.size() == 1 &&
+                  no_family.blockers[0] ==
+                      "no graphics queue family selected",
+              "vklogicaldevice: no queue family blocks by name");
+        const VulkanDeviceCreateInputs bad_family =
+            build_vulkan_device_create_inputs(plan, &device, 5);
+        check(bad_family.blockers.size() == 1 &&
+                  bad_family.blockers[0].find(
+                      "graphics queue family 5 out of range for 2") ==
+                      0,
+              "vklogicaldevice: out-of-range family blocks by name");
+        const VulkanDeviceCreateInputs compute_family =
+            build_vulkan_device_create_inputs(plan, &device, 0);
+        check(compute_family.blockers.size() == 1 &&
+                  compute_family.blockers[0] ==
+                      "queue family 0 lacks VK_QUEUE_GRAPHICS_BIT",
+              "vklogicaldevice: non-graphics family blocks by name");
+        PhysicalDeviceInfo zero_queues = device;
+        zero_queues.queue_families = {{kQueueGraphicsBit, 0}};
+        const VulkanDeviceCreateInputs zero_queue =
+            build_vulkan_device_create_inputs(plan, &zero_queues, 0);
+        check(zero_queue.blockers.size() == 1 &&
+                  zero_queue.blockers[0] ==
+                      "queue family 0 reports zero queues",
+              "vklogicaldevice: zero queue count blocks by name");
+        VulkanSessionPlan versionless = plan;
+        versionless.api_major = 0;
+        versionless.api_minor = 0;
+        const VulkanDeviceCreateInputs no_version =
+            build_vulkan_device_create_inputs(versionless, &device, 1);
+        check(no_version.blockers.size() == 1 &&
+                  no_version.blockers[0].find("(0.0)") !=
+                      std::string::npos,
+              "vklogicaldevice: plan API 0.0 blocks by name");
+        PhysicalDeviceInfo old_api = device;
+        old_api.api_minor = 1;
+        const VulkanDeviceCreateInputs low_api =
+            build_vulkan_device_create_inputs(plan, &old_api, 1);
+        check(low_api.blockers.size() == 1 &&
+                  low_api.blockers[0].find(
+                      "device API 1.1 is below the plan's requested "
+                      "1.3") == 0,
+              "vklogicaldevice: device API below plan blocks by name");
+        PhysicalDeviceInfo missing_ext = device;
+        missing_ext.device_extensions = {"VK_KHR_swapchain"};
+        const VulkanDeviceCreateInputs missing =
+            build_vulkan_device_create_inputs(plan, &missing_ext, 1);
+        check(missing.blockers.size() == 1 &&
+                  missing.blockers[0] ==
+                      "missing device extension VK_KHR_external_memory",
+              "vklogicaldevice: missing extension blocks by name");
+        PhysicalDeviceInfo unreported = device;
+        unreported.extensions_reported = false;
+        unreported.device_extensions = {};
+        const VulkanDeviceCreateInputs unreported_inputs =
+            build_vulkan_device_create_inputs(plan, &unreported, 1);
+        check(unreported_inputs.blockers.size() == 1 &&
+                  unreported_inputs.blockers[0].find(
+                      "device extensions unreported") == 0,
+              "vklogicaldevice: unreported extensions block by name");
+        // Multiple faults surface together, never first-only.
+        const VulkanDeviceCreateInputs hopeless =
+            build_vulkan_device_create_inputs(versionless, nullptr,
+                                              kNoQueueFamily);
+        check(hopeless.blockers.size() == 3,
+              "vklogicaldevice: every blocker surfaces together");
+
+        // Summary shapes for each outcome.
+        VulkanDeviceCreateProbe made;
+        made.attempted = made.device_created =
+            made.device_destroyed = made.queue_obtained = true;
+        made.device_selected = true;
+        made.selected_device_name = "Discrete";
+        made.selected_device_type = kPhysicalDeviceTypeDiscreteGpu;
+        made.graphics_queue_family = 1;
+        made.device_extension_count = 2;
+        check(vulkan_device_create_summary(made) ==
+                  "Vulkan logical device created and destroyed "
+                  "(probe): Discrete (discrete GPU, graphics queue "
+                  "family 1, 2 device extensions, queue obtained)",
+              "vklogicaldevice: created summary line is exact");
+        VulkanDeviceCreateProbe failed;
+        failed.attempted = true;
+        failed.result_reported = true;
+        failed.result = -4;
+        check(vulkan_device_create_summary(failed) ==
+                  "Vulkan logical device creation failed: "
+                  "vkCreateDevice VK_ERROR_DEVICE_LOST (-4)",
+              "vklogicaldevice: failure summary names the VkResult");
+        VulkanDeviceCreateProbe not_attempted;
+        not_attempted.blockers = {"first blocker", "second blocker"};
+        check(vulkan_device_create_summary(not_attempted) ==
+                  "Vulkan logical device not attempted: first "
+                  "blocker (+1 more)",
+              "vklogicaldevice: not-attempted summary counts extras");
+        VulkanDeviceCreateProbe none_usable;
+        none_usable.devices_enumerated = true;
+        none_usable.enumerated_device_count = 1;
+        none_usable.reason =
+            "missing device extension VK_KHR_external_memory";
+        check(vulkan_device_create_summary(none_usable) ==
+                  "Vulkan logical device: none of 1 device usable: "
+                  "missing device extension VK_KHR_external_memory",
+              "vklogicaldevice: none-usable summary leads with reason");
+        VulkanDeviceCreateProbe instance_failed;
+        instance_failed.reason =
+            "vkCreateInstance VK_ERROR_INCOMPATIBLE_DRIVER (-9)";
+        check(vulkan_device_create_summary(instance_failed) ==
+                  "Vulkan logical device not attempted: "
+                  "vkCreateInstance VK_ERROR_INCOMPATIBLE_DRIVER (-9)",
+              "vklogicaldevice: instance failure named, not attempted");
+
+        // Blocked plan and bogus loader: named, not attempted.
+        VulkanLoaderProbe loader;
+        loader.loader_present = true;
+        loader.loader_name = "libvulkan.so.1";
+        loader.version_reported = true;
+        loader.api_major = 1;
+        loader.api_minor = 3;
+        loader.instance_extensions_reported = true;
+        VulkanSessionPlan queue_blocked = plan;
+        queue_blocked.blockers = {
+            "queue families not reported (no physical device "
+            "enumerated yet)"};
+        VulkanSessionPlan also_blocked = queue_blocked;
+        also_blocked.blockers.push_back("view 0: no usable size");
+        const VulkanDeviceCreateProbe blocked_probe =
+            probe_create_vulkan_device(also_blocked, loader);
+        check(!blocked_probe.attempted &&
+                  !blocked_probe.device_created &&
+                  blocked_probe.blockers.size() == 1 &&
+                  vulkan_device_create_summary(blocked_probe).find(
+                      "Vulkan logical device not attempted:") == 0,
+              "vklogicaldevice: blocked plan never reaches vkCreateDevice");
+        const VulkanDeviceCreateProbe bogus = probe_create_vulkan_device(
+            queue_blocked, loader, "/nonexistent/libvulkan.so.1");
+        check(!bogus.attempted && !bogus.device_created &&
+                  !bogus.reason.empty() &&
+                  vulkan_device_create_summary(bogus).find(
+                      "Vulkan logical device not attempted:") == 0,
+              "vklogicaldevice: bogus loader path named, not attempted");
+
+        // Live probe: a minimal plan (API 1.0, no extensions,
+        // queue blocker only) against this machine's real
+        // loader. Whatever the machine answers it must answer
+        // consistently — a created device implies destroyed +
+        // instance destroyed + queue obtained or named, an
+        // attempted failure carries its result, and no attempt
+        // means named blockers/reason (CI runners may have no
+        // Vulkan loader or no ICD, where vkCreateInstance
+        // honestly answers VK_ERROR_INCOMPATIBLE_DRIVER and
+        // device creation is not attempted — never faked).
+        VulkanSessionPlan minimal;
+        minimal.api_major = 1;
+        minimal.api_minor = 0;
+        minimal.blockers = queue_blocked.blockers;
+        const VulkanLoaderProbe live_loader = probe_vulkan_loader();
+        const VulkanDeviceCreateProbe live =
+            probe_create_vulkan_device(minimal, live_loader);
+        std::printf("vklogicaldevice live: %s\n",
+                    vulkan_device_create_summary(live).c_str());
+        check(live.device_created
+                  ? (live.attempted && live.device_destroyed &&
+                     live.instance_created &&
+                     live.instance_destroyed && live.device_selected &&
+                     live.result_reported && live.result == 0 &&
+                     (live.queue_obtained || !live.reason.empty()))
+                  : live.attempted
+                        ? (live.result_reported &&
+                           (live.result != 0 || !live.reason.empty()) &&
+                           live.instance_destroyed)
+                        : (!live.blockers.empty() ||
+                           !live.reason.empty()) &&
+                              (!live.instance_created ||
+                               live.instance_destroyed),
+              "vklogicaldevice: live create/destroy probe is consistent");
+    }
     // --- Base bridge honesty + login request shape -------------------
     {
         BaseBridge base;
