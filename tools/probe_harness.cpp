@@ -243,6 +243,7 @@
 #include "linkpoint_oculus/filament_engine_plan.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
 #include "linkpoint_oculus/filament_frame_probe.h"
+#include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
 #include "linkpoint_oculus/filament_seam_probe.h"
@@ -4960,7 +4961,7 @@ int main(int argc, char** argv) {
                   "content submitted over 30 of 30 "
                   "frames, Touch not attempted: no Touch "
                   "setup ran, locomotion not applied, "
-                  "aim rays not shown; "
+                  "aim rays not shown, panel not hovered; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
         // M19.30: every summary shape names the joined
@@ -5002,7 +5003,7 @@ int main(int argc, char** argv) {
                   "Filament frame not attempted: no "
                   "runtime, Touch not attempted, "
                   "locomotion not applied, aim rays "
-                  "not shown",
+                  "not shown, panel not hovered",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
         // XR-space offset (see filament_frame_plan.h for
@@ -5776,6 +5777,320 @@ int main(int argc, char** argv) {
                       std::string::npos,
                   "aimray: unrendered summary names last "
                   "blocker");
+        }
+
+        // --- M19.36: laser-pointer panel ----------
+        // One world-fixed quad + the M3 UiPointer per
+        // hand (filament_panel_plan.h).
+        {
+            const FilamentPanelPlan panel_plan =
+                build_filament_panel_plan(4096);
+            const float* pa = panel_plan.vertices[0].position;
+            const float* pb = panel_plan.vertices[1].position;
+            const float* pc = panel_plan.vertices[2].position;
+            const double cross_z =
+                (pb[0] - pa[0]) * (pc[1] - pa[1]) -
+                (pb[1] - pa[1]) * (pc[0] - pa[0]);
+            bool panel_white = true;
+            double centroid[3] = {0.0, 0.0, 0.0};
+            for (const FilamentCubeVertex& vertex :
+                 panel_plan.vertices) {
+                panel_white =
+                    panel_white &&
+                    vertex.color[0] == 1.0f &&
+                    vertex.color[3] == 1.0f;
+                for (int axis = 0; axis < 3; ++axis)
+                    centroid[axis] += vertex.position[axis];
+            }
+            check(panel_plan.ready() && panel_white &&
+                      cross_z > 0.0 &&
+                      panel_plan.indices[0] == 0 &&
+                      panel_plan.indices[1] == 1 &&
+                      panel_plan.indices[2] == 2 &&
+                      panel_plan.indices[3] == 0 &&
+                      panel_plan.indices[4] == 2 &&
+                      panel_plan.indices[5] == 3 &&
+                      near3(centroid, 0.0, 0.0, 0.0) &&
+                      near3(panel_plan.bounding_center, 0.0,
+                            0.0, 0.0) &&
+                      near3(panel_plan.bounding_half_extent,
+                            0.45, 0.3, 0.001) &&
+                      panel_plan.creation_order.size() == 6 &&
+                      panel_plan.teardown_order.size() == 6 &&
+                      panel_plan.creation_order.back() ==
+                          FilamentPanelCreateStep::
+                              kAddToScene &&
+                      panel_plan.teardown_order.front() ==
+                          FilamentPanelTeardownStep::
+                              kRemoveFromScene &&
+                      panel_plan.teardown_order.back() ==
+                          FilamentPanelTeardownStep::
+                              kDestroyVertexBuffer,
+                  "panel: quad plan ready, CCW from +z, "
+                  "centred vertices, orders pinned");
+            check(!build_filament_panel_plan(0).ready() &&
+                      filament_panel_plan_summary(
+                          build_filament_panel_plan(0))
+                              .find("material package is "
+                                    "empty") !=
+                          std::string::npos &&
+                      filament_panel_plan_summary(panel_plan)
+                              .find("plan ready") !=
+                          std::string::npos,
+                  "panel: empty material package blocks "
+                  "by name");
+            // Translation-only world matrix: identity
+            // basis, centre in the translation column.
+            const double* pm = panel_plan.world_matrix;
+            check(near(pm[0], 1.0) && near(pm[5], 1.0) &&
+                      near(pm[10], 1.0) && near(pm[15], 1.0) &&
+                      near(pm[1], 0.0) && near(pm[4], 0.0) &&
+                      near3(&pm[12], -1.2, 1.5, -2.0),
+                  "panel: world matrix translation only");
+            const double* idle_c = filament_panel_state_color(
+                FilamentPanelState::kIdle);
+            const double* hover_c =
+                filament_panel_state_color(
+                    FilamentPanelState::kHover);
+            const double* pressed_c =
+                filament_panel_state_color(
+                    FilamentPanelState::kPressed);
+            check(idle_c != hover_c && hover_c != pressed_c &&
+                      !near(idle_c[0], hover_c[0]) &&
+                      !near(hover_c[1], pressed_c[1]) &&
+                      near(idle_c[3], 1.0) &&
+                      std::string(filament_panel_state_name(
+                          FilamentPanelState::kPressed)) ==
+                          "pressed" &&
+                      near(panel_plan.u_colors[1][2],
+                           hover_c[2]),
+                  "panel: state colours distinct, names "
+                  "pinned");
+            // XR->SL is the exact inverse of SL->XR.
+            const double xr_pt[3] = {-1.2, 1.5, -2.0};
+            double sl_pt[3], back_pt[3];
+            const double nan_pt[3] = {
+                std::numeric_limits<double>::quiet_NaN(),
+                0.0, 0.0};
+            check(xr_point_to_sl(xr_pt, sl_pt) &&
+                      near3(sl_pt, 2.0, 1.2, 1.5) &&
+                      sl_point_to_xr(sl_pt, back_pt) &&
+                      near3(back_pt, -1.2, 1.5, -2.0) &&
+                      !xr_point_to_sl(nullptr, sl_pt) &&
+                      !xr_point_to_sl(nan_pt, sl_pt),
+                  "panel: XR->SL inverse map pinned");
+            const UiPanel ui_panel = filament_panel_ui_panel();
+            check(valid_ui_panel(ui_panel) &&
+                      ui_panel.id == kFilamentPanelId &&
+                      near3(ui_panel.center, 2.0, 1.2, 1.5) &&
+                      near(ui_panel.orientation[2], 1.0) &&
+                      near(ui_panel.orientation[3], 0.0) &&
+                      near(ui_panel.width_m, 0.9) &&
+                      near(ui_panel.height_m, 0.6),
+                  "panel: UiPanel conversion pinned");
+            // Fixtures: a finished input frame carrying
+            // trigger bits, and a ray plan whose left
+            // hand aims from XR (0,1.5,0) at a target.
+            auto panel_session = [](bool left_trigger,
+                                    bool right_trigger) {
+                InputSession session;
+                ControllerState left, right;
+                for (ControllerState* st : {&left, &right}) {
+                    st->pose.position_valid = true;
+                    st->pose.orientation_valid = true;
+                }
+                if (left_trigger)
+                    left.buttons_down |= kButtonTrigger;
+                if (right_trigger)
+                    right.buttons_down |= kButtonTrigger;
+                session.begin_frame();
+                session.update_controller(kLeftHand, left);
+                session.update_controller(kRightHand, right);
+                session.end_frame();
+                return session;
+            };
+            auto aim_at = [](int hand, double tx, double ty,
+                             double tz) {
+                FilamentRayFramePlan rays;
+                FilamentRayHandPlan& ray = rays.hands[hand];
+                ray.visible = true;
+                ray.origin[0] = 0.0;
+                ray.origin[1] = 1.5;
+                ray.origin[2] = 0.0;
+                const double d[3] = {tx - ray.origin[0],
+                                     ty - ray.origin[1],
+                                     tz - ray.origin[2]};
+                const double len = std::sqrt(
+                    d[0] * d[0] + d[1] * d[1] +
+                    d[2] * d[2]);
+                for (int axis = 0; axis < 3; ++axis)
+                    ray.direction[axis] = d[axis] / len;
+                return rays;
+            };
+            const FilamentRayFramePlan at_centre =
+                aim_at(kLeftHand, -1.2, 1.5, -2.0);
+            const FilamentRayFramePlan away =
+                aim_at(kLeftHand, 0.0, 1.5, -2.0);
+            const FilamentRayFramePlan hidden;
+            // Known ray: origin -> centre is u=v=0.5.
+            FilamentPanelInteraction panel;
+            FilamentPanelFrameOutcome outcome = panel.update(
+                at_centre, panel_session(false, false));
+            check(outcome.hover[kLeftHand] &&
+                      !outcome.hover[kRightHand] &&
+                      outcome.state ==
+                          FilamentPanelState::kHover &&
+                      std::fabs(panel.hover(kLeftHand).u -
+                                0.5) < 1e-6 &&
+                      std::fabs(panel.hover(kLeftHand).v -
+                                0.5) < 1e-6 &&
+                      filament_panel_outcome_summary(outcome)
+                              .find("panel hover left, state "
+                                    "hover") == 0,
+                  "panel: centre ray hovers u=v=0.5");
+            // Right edge: u near 1 (u along XR +x);
+            // top edge: v near 1 (v up).
+            outcome = panel.update(
+                aim_at(kLeftHand, -1.2 + 0.44, 1.5, -2.0),
+                panel_session(false, false));
+            check(outcome.hover[kLeftHand] &&
+                      std::fabs(panel.hover(kLeftHand).u -
+                                (0.5 + 0.44 / 0.9)) < 1e-6 &&
+                      std::fabs(panel.hover(kLeftHand).v -
+                                0.5) < 1e-6,
+                  "panel: right-edge ray u near 1");
+            outcome = panel.update(
+                aim_at(kLeftHand, -1.2, 1.5 + 0.29, -2.0),
+                panel_session(false, false));
+            check(outcome.hover[kLeftHand] &&
+                      std::fabs(panel.hover(kLeftHand).v -
+                                (0.5 + 0.29 / 0.6)) < 1e-6 &&
+                      std::fabs(panel.hover(kLeftHand).u -
+                                0.5) < 1e-6,
+                  "panel: top-edge ray v near 1");
+            // Hover exit: aim away, state back to idle.
+            outcome = panel.update(
+                away, panel_session(false, false));
+            check(!outcome.hover[kLeftHand] &&
+                      outcome.state ==
+                          FilamentPanelState::kIdle &&
+                      filament_panel_outcome_summary(outcome)
+                              .find("panel not hovered") == 0,
+                  "panel: hover exit to idle");
+            // Press + release on the panel = one click.
+            FilamentPanelInteraction clicker;
+            clicker.update(at_centre,
+                           panel_session(false, false));
+            outcome = clicker.update(
+                at_centre, panel_session(true, false));
+            check(outcome.presses == 1 &&
+                      outcome.clicks == 0 &&
+                      outcome.state ==
+                          FilamentPanelState::kPressed,
+                  "panel: press on panel, state pressed");
+            outcome = clicker.update(
+                at_centre, panel_session(false, false));
+            check(outcome.presses == 0 &&
+                      outcome.clicks == 1 &&
+                      outcome.state ==
+                          FilamentPanelState::kHover,
+                  "panel: release on panel clicks");
+            // Press on, release off: no click.
+            FilamentPanelInteraction dragger;
+            dragger.update(at_centre,
+                           panel_session(false, false));
+            dragger.update(at_centre,
+                           panel_session(true, false));
+            outcome = dragger.update(
+                away, panel_session(true, false));
+            check(!outcome.hover[kLeftHand] &&
+                      outcome.state ==
+                          FilamentPanelState::kPressed,
+                  "panel: press held off panel stays "
+                  "pressed");
+            outcome = dragger.update(
+                away, panel_session(false, false));
+            check(outcome.clicks == 0 &&
+                      outcome.state ==
+                          FilamentPanelState::kIdle,
+                  "panel: release off panel, no click");
+            // Hidden ray clears hover; release while
+            // hidden invents no click.
+            FilamentPanelInteraction loser;
+            loser.update(at_centre,
+                         panel_session(false, false));
+            loser.update(at_centre,
+                         panel_session(true, false));
+            outcome = loser.update(
+                hidden, panel_session(true, false));
+            check(!outcome.hover[kLeftHand] &&
+                      outcome.clicks == 0 &&
+                      outcome.state ==
+                          FilamentPanelState::kPressed,
+                  "panel: hidden ray clears hover, press "
+                  "outstanding");
+            outcome = loser.update(
+                hidden, panel_session(false, false));
+            check(outcome.clicks == 0 &&
+                      outcome.state ==
+                          FilamentPanelState::kIdle,
+                  "panel: hidden release, no click "
+                  "invented");
+            // Non-converted frame: hover clears, press
+            // releases click-free.
+            FilamentPanelInteraction stale;
+            stale.update(at_centre,
+                         panel_session(false, false));
+            stale.update(at_centre,
+                         panel_session(true, false));
+            outcome = stale.update_no_ray();
+            check(!outcome.hover[kLeftHand] &&
+                      outcome.clicks == 0 &&
+                      outcome.state ==
+                          FilamentPanelState::kIdle,
+                  "panel: no-ray frame clears, no click");
+            // Right hand independent; trigger bit is
+            // per hand (right trigger cannot press a
+            // left hover).
+            FilamentPanelInteraction both;
+            outcome = both.update(
+                aim_at(kRightHand, -1.2, 1.5, -2.0),
+                panel_session(false, false));
+            check(outcome.hover[kRightHand] &&
+                      !outcome.hover[kLeftHand] &&
+                      outcome.state ==
+                          FilamentPanelState::kHover,
+                  "panel: right hand hovers alone");
+            FilamentPanelInteraction crossed;
+            crossed.update(at_centre,
+                           panel_session(false, false));
+            outcome = crossed.update(
+                at_centre, panel_session(false, true));
+            check(outcome.presses == 0 &&
+                      outcome.state ==
+                          FilamentPanelState::kHover,
+                  "panel: other hand's trigger does not "
+                  "press");
+            // Summary segment: rendered counts named;
+            // zero everywhere says not hovered.
+            FilamentFrameProbe panel_probe;
+            panel_probe.panel_left_hover_frames = 20;
+            panel_probe.panel_right_hover_frames = 5;
+            panel_probe.panel_presses = 2;
+            panel_probe.panel_clicks = 1;
+            check(filament_frame_summary(panel_probe)
+                          .find("panel hover left 20 "
+                                "frame(s), right 5 "
+                                "frame(s), 2 press(es), 1 "
+                                "click(s)") !=
+                      std::string::npos,
+                  "panel: summary counts hover/press/"
+                  "click");
+            const FilamentFrameProbe untouched_probe;
+            check(filament_frame_summary(untouched_probe)
+                          .find("panel not hovered") !=
+                      std::string::npos,
+                  "panel: untouched summary not hovered");
         }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;

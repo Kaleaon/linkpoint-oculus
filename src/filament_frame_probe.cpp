@@ -20,9 +20,13 @@
 // the firing hand + this frame's located views.
 // M19.35: each converted frame's aim-ray plan is built
 // there too and fed to the scene in the acquired
-// observer before the eyes render.
+// observer before the eyes render. M19.36: the panel
+// interaction updates there from the same rays +
+// triggers; its colour state feeds the scene beside
+// the rays.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
+#include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
 
 #include <cstdio>
@@ -218,6 +222,28 @@ static std::string aim_ray_segment(
     return out;
 }
 
+// M19.36: the panel segment, appended after the
+// aim-ray segment in every summary shape. Counts
+// cover rendered frames only; no rendered hover or
+// click says not hovered plainly.
+static std::string panel_segment(
+    const FilamentFrameProbe& probe) {
+    if (probe.panel_left_hover_frames == 0 &&
+        probe.panel_right_hover_frames == 0 &&
+        probe.panel_presses == 0 &&
+        probe.panel_clicks == 0)
+        return ", panel not hovered";
+    return ", panel hover left " +
+           std::to_string(probe.panel_left_hover_frames) +
+           " frame(s), right " +
+           std::to_string(probe.panel_right_hover_frames) +
+           " frame(s), " +
+           std::to_string(probe.panel_presses) +
+           " press(es), " +
+           std::to_string(probe.panel_clicks) +
+           " click(s)";
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -225,7 +251,8 @@ static std::string aim_ray_segment(
 // `name_reason` is false only on the not-attempted
 // shape, whose blocker is already the line's subject.
 // M19.31: the locomotion segment rides along in every
-// shape; M19.35: the aim-ray segment after it.
+// shape; M19.35: the aim-ray segment after it;
+// M19.36: the panel segment last.
 static std::string touch_segment(
     const FilamentFrameProbe& probe,
     bool name_reason = true) {
@@ -243,6 +270,7 @@ static std::string touch_segment(
                                : ", Touch not torn down";
         out += locomotion_segment(probe);
         out += aim_ray_segment(probe);
+        out += panel_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -256,6 +284,7 @@ static std::string touch_segment(
                    std::to_string(touch.xr_result) + ")";
         out += locomotion_segment(probe);
         out += aim_ray_segment(probe);
+        out += panel_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -269,6 +298,7 @@ static std::string touch_segment(
     }
     out += locomotion_segment(probe);
     out += aim_ray_segment(probe);
+    out += panel_segment(probe);
     return out;
 }
 
@@ -361,6 +391,12 @@ FilamentFrameProbe probe_filament_frame(
     };
     FilamentRayFramePlan ray_frame =
         hidden_rays("aim not read yet");
+    // M19.36: panel interaction state across frames
+    // (two UiPointers, panel added once) and this
+    // frame's outcome, held until a present-verified
+    // rendered frame counts it.
+    FilamentPanelInteraction panel;
+    FilamentPanelFrameOutcome panel_outcome;
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
     out.filament_linked = true;
     auto engine = std::make_unique<XrFilamentEngine>();
@@ -549,12 +585,19 @@ FilamentFrameProbe probe_filament_frame(
                     out.aim_ray_last_blocker =
                         ray_frame.hands[hand].blocker;
             }
+            // M19.36: panel from the same post-offset
+            // rays + this frame's trigger bits.
+            panel_outcome =
+                panel.update(ray_frame, touch.input());
         } else {
             // No conversion this frame: hide both rays
             // rather than drawing a stale aim.
             ray_frame = hidden_rays(
                 "aim not read (Touch frame did not "
                 "convert)");
+            // No input truth: hover clears, an
+            // outstanding press releases click-free.
+            panel_outcome = panel.update_no_ray();
         }
         layer_built = false;
         eyes_rendered = 0;
@@ -601,6 +644,7 @@ FilamentFrameProbe probe_filament_frame(
             if (created.ok()) {
                 out.scene_created = true;
                 out.cube_created = scene->cube_created();
+                out.panel_created = scene->panel_created();
             } else {
                 out.engine_broken = true;
                 note_reason(
@@ -662,6 +706,17 @@ FilamentFrameProbe probe_filament_frame(
             out.engine_broken = true;
             note_reason("Filament aim-ray update refused: " +
                         join_first(rays_updated.blockers) +
+                        "; clear fallback");
+            return;
+        }
+        // M19.36: panel colour state beside the rays,
+        // before the eyes render; same refusal shape.
+        const FilamentSceneDecision panel_updated =
+            scene->update_panel(panel_outcome.state);
+        if (!panel_updated.ok()) {
+            out.engine_broken = true;
+            note_reason("Filament panel update refused: " +
+                        join_first(panel_updated.blockers) +
                         "; clear fallback");
             return;
         }
@@ -809,6 +864,16 @@ FilamentFrameProbe probe_filament_frame(
             ++out.aim_ray_right_shown_frames;
         else
             ++out.aim_ray_right_hidden_frames;
+        // M19.36: panel hover/press/click counted only
+        // now, on the same present-verified frame.
+        if (panel_outcome.hover[kLeftHand])
+            ++out.panel_left_hover_frames;
+        if (panel_outcome.hover[kRightHand])
+            ++out.panel_right_hover_frames;
+        out.panel_presses +=
+            static_cast<uint32_t>(panel_outcome.presses);
+        out.panel_clicks +=
+            static_cast<uint32_t>(panel_outcome.clicks);
 #endif
     };
 

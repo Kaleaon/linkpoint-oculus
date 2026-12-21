@@ -94,7 +94,16 @@
 // Shown/hidden counts cover only frames Filament
 // actually rendered (presents verified), so the
 // summary never claims a ray was seen on a
-// clear-fallback frame.
+// clear-fallback frame. M19.36: the located observer
+// also feeds each hand's post-offset ray + trigger
+// to the panel interaction (filament_panel_plan.h —
+// the M3 UiPointer per hand against the one
+// world-fixed panel); the acquired observer sets the
+// panel colour state before the eyes render. Hover
+// frames per hand and press/click counts cover only
+// present-verified rendered frames, same discipline;
+// a non-converted frame clears hover via
+// update_no_ray(false).
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -183,6 +192,17 @@ struct FilamentFrameProbe {
     uint32_t aim_ray_left_hidden_frames = 0;
     uint32_t aim_ray_right_hidden_frames = 0;
     std::string aim_ray_last_blocker;
+    // M19.36: panel created with the scene; hover
+    // frames per hand + press/click counts on frames
+    // Filament rendered (presents verified) only.
+    // Zero everywhere = no rendered frame ever hovered
+    // or clicked the panel; the summary says not
+    // hovered.
+    bool panel_created = false;
+    uint32_t panel_left_hover_frames = 0;
+    uint32_t panel_right_hover_frames = 0;
+    uint32_t panel_presses = 0;
+    uint32_t panel_clicks = 0;
     std::vector<std::string> decision_blockers;
     XrSwapchainClearProbe clear_probe;
     std::vector<std::string> blockers;

@@ -1,0 +1,240 @@
+// filament_panel_plan.h — M19.36: laser-pointer
+// panel interaction for the Filament scene, planned
+// without Filament headers. The M19.35 aim rays get
+// something to point at: ONE world-fixed quad panel
+// in XR reference space, and the existing M3
+// UiPointer (xr_ui.h) per hand doing the hit-test +
+// hover/press/click state machine — nothing here
+// reimplements hit-testing.
+//
+// Space decisions, stated once and harness-pinned:
+//   * The panel is content, like the cube: world-
+//     fixed at XR centre (-1.2, 1.5, -2.0), 0.9 x
+//     0.6 m, axis-aligned facing +z toward the user
+//     (clear of the spike cube at ~(0, 1.7, -1.5)).
+//     Local geometry is centred on the origin in the
+//     z=0 plane (x = width, y = height); the world
+//     matrix is column-major translation only — the
+//     centre lives in the matrix, never baked into
+//     the vertices. Front face is CCW seen from +z
+//     (the shared material's default back-face
+//     culling), so the panel is single-sided: walk
+//     behind it and it is gone, by design.
+//   * Interaction runs in SL space, where UiPointer
+//     lives. The XR panel converts to a UiPanel via
+//     the inverse of the cube/ray SL->XR map
+//     (x,y,z) -> (-y,z,-x), i.e. XR->SL
+//     (x,y,z) -> (-z,-x,y): centre (2.0, 1.2, 1.5).
+//     Orientation quaternion (0,0,1,0) [x,y,z,w]
+//     (180 deg about SL z) puts the panel's local
+//     +X (its facing) along SL -X, which is XR +z
+//     toward the user; local +Y (u, left-to-right)
+//     lands along XR +x and local +Z (v, bottom-to-
+//     top) along XR +y. Harness pins known rays:
+//     XR origin -> panel centre is u=v=0.5, toward
+//     the XR right edge u near 1, top edge v near 1.
+//   * Each hand feeds its POST-OFFSET ray (the
+//     FilamentRayHandPlan origin/direction M19.35
+//     already carries) converted XR->SL, with the
+//     trigger from that hand's kButtonTrigger bit in
+//     the finished InputSession. Post-offset is
+//     correct: the camera composes offset * located
+//     (M19.31), the ray rides the same offset, and
+//     the panel is world-fixed — all three in one
+//     world frame. A hidden ray (absent/invalid aim)
+//     goes through UiPointer::update_no_ray(trigger)
+//     so hover clears and no click is invented; a
+//     non-converted frame is update_no_ray(false)
+//     for both hands.
+//   * Panel colour state: pressed (a press is
+//     outstanding on the panel from either hand,
+//     tracked from UiPointer events until its
+//     release) beats hover (either hand's ray on
+//     the panel) beats idle. The scene sets the
+//     instance uColor from this state before the
+//     eyes render; vertex colours are white, shared
+//     cube material, own instance — as the rays.
+//
+// The panel entity is created IN the scene at scene
+// create (always visible, idle colour); teardown
+// removes/destroys it before the cube material dies
+// (its instance borrows that material — order like
+// the rays). Refusals/blockers name the empty
+// material package, as filament_ray_plan.
+// UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+// stand; panel rendering and hover feel are not
+// exercised without a runtime answering.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "linkpoint_oculus/filament_cube_plan.h"
+#include "linkpoint_oculus/filament_ray_plan.h"
+#include "linkpoint_oculus/xr_input.h"
+#include "linkpoint_oculus/xr_ui.h"
+
+namespace lpoculus {
+
+// Panel placement (XR reference space, metres) and
+// size. Id 0 is the one panel both pointers carry.
+constexpr int kFilamentPanelId = 0;
+constexpr double kFilamentPanelCenterXr[3] = {-1.2, 1.5,
+                                              -2.0};
+constexpr double kFilamentPanelWidthM = 0.9;
+constexpr double kFilamentPanelHeightM = 0.6;
+
+constexpr size_t kFilamentPanelVertexCount = 4;
+constexpr size_t kFilamentPanelIndexCount = 6;
+
+// Colour state, in u_colors index order. Idle slate,
+// hover violet-blue, pressed green — distinct from
+// each other, the orange cube, and both ray colours.
+enum class FilamentPanelState {
+    kIdle = 0,
+    kHover = 1,
+    kPressed = 2,
+};
+
+constexpr double kFilamentPanelIdleColor[4] = {0.25, 0.30,
+                                               0.38, 1.0};
+constexpr double kFilamentPanelHoverColor[4] = {0.35, 0.45,
+                                                0.95, 1.0};
+constexpr double kFilamentPanelPressedColor[4] = {
+    0.25, 0.85, 0.40, 1.0};
+
+const char* filament_panel_state_name(
+    FilamentPanelState state);
+
+// The state's uColor (one of the constants above).
+const double* filament_panel_state_color(
+    FilamentPanelState state);
+
+enum class FilamentPanelCreateStep {
+    kCreateVertexBuffer,
+    kCreateIndexBuffer,
+    kCreateInstance,
+    kCreateEntityTransform,
+    kCreateRenderable,
+    kAddToScene,
+};
+
+enum class FilamentPanelTeardownStep {
+    kRemoveFromScene,
+    kDestroyRenderable,
+    kDestroyTransformEntity,
+    kDestroyInstance,
+    kDestroyIndexBuffer,
+    kDestroyVertexBuffer,
+};
+
+// Static creation plan: centred quad geometry (same
+// interleaved pos3+colour4 layout as the cube/rays),
+// per-state colours, translation-only world matrix,
+// local bounding box (z half-extent is a culling
+// margin — the quad itself is flat), and the
+// creation/teardown orders the scene executes. The
+// material is the cube's (shared); the plan blocks
+// by name on an empty material package, because
+// without it there is no material to instance.
+struct FilamentPanelPlan {
+    std::array<FilamentCubeVertex,
+               kFilamentPanelVertexCount>
+        vertices{};
+    std::array<uint32_t, kFilamentPanelIndexCount>
+        indices{};
+    double u_colors[3][4] = {{0.25, 0.30, 0.38, 1.0},
+                             {0.35, 0.45, 0.95, 1.0},
+                             {0.25, 0.85, 0.40, 1.0}};
+    double world_matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0,
+                               0, 0, 1, 0, 0, 0, 0, 1};
+    double bounding_center[3] = {0.0, 0.0, 0.0};
+    double bounding_half_extent[3] = {0.45, 0.3, 0.001};
+    std::vector<FilamentPanelCreateStep> creation_order;
+    std::vector<FilamentPanelTeardownStep> teardown_order;
+    std::vector<std::string> blockers;
+
+    bool ready() const { return blockers.empty(); }
+};
+
+FilamentPanelPlan build_filament_panel_plan(
+    size_t material_package_size);
+
+std::string filament_panel_plan_summary(
+    const FilamentPanelPlan& plan);
+
+// XR -> SL point/direction conversion, the inverse
+// of sl_point_to_xr: (x,y,z) -> (-z,-x,y). False on
+// null/non-finite.
+bool xr_point_to_sl(const double xr[3], double sl[3]);
+
+// The panel as the M3 UiPointer sees it (SL space):
+// centre (2.0, 1.2, 1.5), orientation (0,0,1,0),
+// 0.9 x 0.6 m. See the header space decisions.
+UiPanel filament_panel_ui_panel();
+
+// One frame's panel outcome: per-hand hover truth,
+// press/click events that frame (either hand), and
+// the colour state the scene should show. The frame
+// leg counts hover/presses/clicks only on
+// present-verified rendered frames (M19.35
+// discipline) — this outcome is that frame's claim,
+// held until the render proves it.
+struct FilamentPanelFrameOutcome {
+    bool hover[2] = {false, false};
+    int presses = 0;
+    int clicks = 0;
+    FilamentPanelState state = FilamentPanelState::kIdle;
+};
+
+// Both hands' pointers against the one panel. Owns
+// two UiPointers (panel added once at construction)
+// and the per-hand press-outstanding truth the
+// colour state needs (UiPointer exposes events, not
+// its pressed flag — a press event sets it, the
+// matching release event clears it).
+class FilamentPanelInteraction {
+public:
+    FilamentPanelInteraction();
+
+    // One converted frame: each hand's post-offset
+    // ray (visible) converted XR->SL with its
+    // kButtonTrigger bit, or update_no_ray(trigger)
+    // when that hand's ray is hidden.
+    FilamentPanelFrameOutcome update(
+        const FilamentRayFramePlan& rays,
+        const InputSession& input);
+
+    // One non-converted frame: no input truth, so
+    // both hands update_no_ray(false) — hover clears,
+    // an outstanding press releases without a click.
+    FilamentPanelFrameOutcome update_no_ray();
+
+    FilamentPanelState state() const { return state_; }
+    // Current hover hit for a hand (panel_id -1 when
+    // not hovering) — u/v for diagnostics/harness.
+    const UiHit& hover(int hand) const {
+        return pointers_[hand == kRightHand ? kRightHand
+                                            : kLeftHand]
+            .hover();
+    }
+
+private:
+    FilamentPanelFrameOutcome collect();
+
+    std::array<UiPointer, 2> pointers_;
+    bool press_outstanding_[2] = {false, false};
+    FilamentPanelState state_ = FilamentPanelState::kIdle;
+};
+
+// One human line for an outcome, e.g. "panel hover
+// left, state hover", "panel pressed, state pressed,
+// 1 press(es), 0 click(s)", "panel not hovered,
+// state idle".
+std::string filament_panel_outcome_summary(
+    const FilamentPanelFrameOutcome& outcome);
+
+}  // namespace lpoculus

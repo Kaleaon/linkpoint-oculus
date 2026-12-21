@@ -1350,6 +1350,37 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
 
+- [x] M19.36 Laser-pointer panel interaction
+  (Dec 21, 2026): the aim rays get something to
+  point at — one world-fixed quad panel in XR space
+  (centre (-1.2, 1.5, -2.0), 0.9 x 0.6 m, facing
+  +z toward the user, clear of the spike cube;
+  translation-only world matrix, centred vertices,
+  front face CCW from +z, single-sided). Pure
+  filament_panel_plan; interaction reuses the M3
+  UiPointer per hand (no hit-testing reimplemented):
+  the panel converts XR->SL (inverse cube map,
+  centre (2.0, 1.2, 1.5), orientation (0,0,1,0) so
+  u runs along XR +x and v up — known-ray u/v
+  harness-pinned), each hand feeds its post-offset
+  ray converted XR->SL with its kButtonTrigger bit,
+  a hidden ray goes through update_no_ray(trigger),
+  a non-converted frame update_no_ray(false) both
+  hands. Panel colour state idle slate / hover /
+  pressed (press outstanding beats hover) on its
+  own instance of the shared cube material; created
+  in scene, always visible, torn down before the
+  cube material dies. Frame leg counts hover frames
+  per hand and presses/clicks only on
+  present-verified rendered frames; summary names
+  the panel outcome in every shape. 21 new harness
+  checks; stub 10024/0, SDK 10021/0. No runtime
+  here, so panel rendering/hover feel not
+  exercised. Next is first hardware run.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

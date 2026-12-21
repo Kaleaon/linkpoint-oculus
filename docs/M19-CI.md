@@ -1151,6 +1151,28 @@ a ray.
 UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 stand.
 
+## M19.36 — Laser-pointer panel (Dec 21, 2026)
+
+One world-fixed quad panel joins the Filament scene
+(filament_panel_plan, pure and harness-pinned —
+XR->SL conversion with known-ray u/v pins, the M3
+UiPointer per hand fed post-offset rays + trigger
+bits, hidden/non-converted frames through
+update_no_ray), created in scene sharing the cube
+material with its own instance; update_panel sets
+the idle/hover/pressed uColor before the eyes
+render. Hover/press/click counts cover
+present-verified rendered frames only, and every
+frame-summary shape names the panel outcome. CI's
+filament-windows job is the compile/link proof for
+the scene wiring (MaterialInstance::setParameter
+uColor, same call the cube/rays already make); no
+runtime on the runner draws or hovers the panel.
+
+21 new harness checks (stub 10024 / 0, SDK 10021 / 0).
+UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -74,6 +74,7 @@
 #include "linkpoint_oculus/filament_cube_plan.h"
 #include "linkpoint_oculus/filament_engine.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
+#include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
 
@@ -95,10 +96,11 @@ public:
     // and configure them from a ready plan. Any refusal
     // leaves no scene objects behind.
     // Also creates the M19.27 spike cube from the same
-    // SceneConfig the plan was built with and the
-    // M19.35 aim rays (out of scene until shown); a
-    // cube/ray-plan refusal fails creation by name
-    // (no half scene).
+    // SceneConfig the plan was built with, the M19.35
+    // aim rays (out of scene until shown), and the
+    // M19.36 panel (in scene, idle colour); a
+    // cube/ray/panel-plan refusal fails creation by
+    // name (no half scene).
     FilamentSceneDecision create(XrFilamentEngine& engine,
                                  const FilamentScenePlan& plan,
                                  const SceneConfig& scene_config);
@@ -113,6 +115,15 @@ public:
     FilamentSceneDecision update_aim_rays(
         XrFilamentEngine& engine,
         const FilamentRayFramePlan& rays);
+
+    // M19.36: set the panel's instance uColor from
+    // the interaction state before the eyes render
+    // (between frames, never mid-eye). The panel is
+    // world-fixed and always in the scene; only its
+    // colour moves. Refuses by name when the scene
+    // is not live with the panel created.
+    FilamentSceneDecision update_panel(
+        FilamentPanelState state);
 
     // Render one eye into its Filament swapchain from
     // the frame coordinator's plan: camera pose +
@@ -151,6 +162,9 @@ public:
     bool aim_ray_in_scene(int hand) const {
         return hand >= 0 && hand < 2 && ray_in_scene_[hand];
     }
+    bool panel_created() const {
+        return panel_entity_.getId() != 0;
+    }
     bool live() const {
         return lifecycle_.state() !=
                FilamentSceneState::kIdle;
@@ -172,6 +186,13 @@ private:
     filament::IndexBuffer* ray_indices_ = nullptr;
     std::array<utils::Entity, 2> ray_entities_{};
     std::array<bool, 2> ray_in_scene_{{false, false}};
+    // M19.36 panel: shared cube material, own
+    // instance/entity, own quad buffers, in scene
+    // from creation.
+    filament::MaterialInstance* panel_instance_ = nullptr;
+    filament::VertexBuffer* panel_vertices_ = nullptr;
+    filament::IndexBuffer* panel_indices_ = nullptr;
+    utils::Entity panel_entity_{};
     SceneConfig scene_config_{};
     filament::Renderer* renderer_ = nullptr;
     filament::Scene* scene_ = nullptr;
