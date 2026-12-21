@@ -238,8 +238,10 @@
 //     those cases, and must not call them for an event
 //     the watch will see, or it counts twice; with a
 //     summary but no notifier / player the caller keeps
-//     noting by hand. The teleport note stays hand-called
-//     until its watch lands (M17.5).
+//     noting by hand. Since M17.5 the teleport note is
+//     the watch's when a teleport panel is wired the
+//     same way; with a summary but no panel the caller
+//     keeps noting teleports by hand.
 //   * open_avatar_details(event) — the app opens the
 //     M9.2 avatar details panel for the avatar a M8.3
 //     friends-panel click just faced (M13.2): the kFaced
@@ -1346,6 +1348,11 @@ public:
     // or with no session running — the counters untouched,
     // last_error set. Not a clock call: it never moves
     // the app's clock floor, and it emits no app event.
+    // Since M17.5 the per-frame watch owns this note
+    // whenever a teleport panel is wired — the caller
+    // must not call this for a panel teleport the watch
+    // will see, or it counts twice — and this call
+    // remains the path only when no panel is wired.
     bool note_teleport();
 
     // Open the avatar details panel for the avatar a
@@ -2374,6 +2381,22 @@ private:
     // overwrites the stop in the player's events buffer,
     // so the tick walk would never see the stop.
     void reset_summary_gesture_watch();
+
+    // Drain the wired teleport panel's events into the
+    // session summary (M17.5): a kTeleported event notes
+    // one genuine teleport; kWentBack / kWentForward /
+    // kClosed are drained and discarded, never noted.
+    // The drain clears the panel buffer (clear_events),
+    // so every click counts exactly once — including a
+    // repeat teleport to the same landmark, whose event
+    // is byte-identical to the last. No-op when no
+    // summary or no panel is wired (with no panel the
+    // caller keeps noting by hand); with a panel but no
+    // summary the buffer is still drained, so a stale
+    // click never surfaces in a later session. The watch
+    // emits no app event, and a refused note never fails
+    // a frame.
+    void note_new_teleports();
 
     // Forward the mic's events from the last mic call
     // into events_, mapping kMuted / kUnmuted /

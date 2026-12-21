@@ -109,17 +109,25 @@ linkpoint-base.
   a gesture to the grid still waits on the `lp_*`
   animation surface. Harness 9357 checks, 0 failures
   (84 new).
-- [ ] **M17.5 session summary teleport watch owned by
-  the app**: the third of the three M13.1 watches —
-  `tick()` drains the wired teleport panel's events
-  and notes a genuine teleport into the wired summary,
-  so the caller stops calling `note_teleport()` by
-  hand. `kTeleported` is noted; `kWentBack` /
-  `kWentForward` are history navigation, never noted
-  — the panel already tells them apart, "so the app
-  can tell a history step from a fresh teleport"
-  (M11.7). Sending the move to the grid still waits
-  on the core agent-update path.
+- [x] **M17.5 session summary teleport watch owned by
+  the app** (Dec 20, 2026): the third of the three
+  M13.1 watches — `tick()` drains the wired teleport
+  panel's events and notes a genuine teleport into
+  the wired summary, so the caller stops calling
+  `note_teleport()` by hand. `kTeleported` is noted;
+  `kWentBack` / `kWentForward` are history navigation,
+  never noted — the panel already tells them apart,
+  "so the app can tell a history step from a fresh
+  teleport" (M11.7). The watch consumes the buffer
+  (new `TeleportPanel::clear_events()`), so every
+  click counts exactly once, including a repeat
+  teleport to the same landmark whose event is
+  byte-identical to the last — a remember-the-last-
+  event watch would undercount that repeat. Sending
+  the move to the grid still waits on the core
+  agent-update path. See
+  docs/M17-SUMMARY-TELEPORT-WATCH.md. Harness 9427
+  checks, 0 failures (70 new).
 - [ ] **M17.6 friends panel mute toggle**: the
   decision the M8.3 doc deferred — "No mute toggle on
   the panel: the queue asked for the mute *state* in

@@ -508,11 +508,15 @@ deferred. Full queue in docs/M17-APP.md.
   the player's leftover events — harness 9357 checks,
   0 failures (84 new) — see
   docs/M17-SUMMARY-GESTURE-WATCH.md).
-- [ ] M17.5 session summary teleport watch owned by
-  the app (the third M13.1 watch: `tick()` drains the
-  wired teleport panel's events and notes a genuine
-  teleport into the summary, so the caller stops
-  calling `note_teleport()` by hand).
+- [x] M17.5 session summary teleport watch owned by
+  the app (Dec 20, 2026 — the third M13.1 watch:
+  `tick()` drains the wired teleport panel's events
+  and notes a genuine teleport into the summary, so
+  the caller stops calling `note_teleport()` by hand;
+  the watch consumes the buffer via the new
+  `clear_events()`, so an identical repeat teleport
+  still counts — harness 9427 checks, 0 failures
+  (70 new) — see docs/M17-SUMMARY-TELEPORT-WATCH.md).
 - [ ] M17.6 friends panel mute toggle (the M8.3
   deferred decision: a row action toggles the focused
   avatar's local mute in the roster's mute set).

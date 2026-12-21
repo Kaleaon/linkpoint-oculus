@@ -246,6 +246,13 @@ public:
         return history_ != nullptr && history_->can_go_forward();
     }
     const std::vector<TeleportPanelEvent>& events() const { return events_; }
+    // Drain the event buffer (M17.5): the app's per-frame
+    // summary watch reads events(), notes a genuine
+    // teleport, then clears, so the same click is never
+    // noted twice. handle_click() also clears first, so
+    // an event nobody drained is replaced by the next
+    // click, never replayed.
+    void clear_events() { events_.clear(); }
     const std::string& last_error() const { return last_error_; }
 
     static const char* event_name(TeleportPanelEventKind kind);

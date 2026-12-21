@@ -209,6 +209,24 @@ void VrApp::reset_summary_gesture_watch() {
     summary_gesture_last_at_s_ = -1.0;
 }
 
+void VrApp::note_new_teleports() {
+    TeleportPanel* panel = wired_panels_.teleport;
+    if (panel == nullptr) return;
+    // Copy before clearing: the drain consumes the
+    // buffer whether or not a summary is wired, so a
+    // click is never noted twice and never left stale.
+    const std::vector<TeleportPanelEvent> events = panel->events();
+    panel->clear_events();
+    if (summary_ == nullptr) return;
+    for (const TeleportPanelEvent& e : events) {
+        if (e.kind != TeleportPanelEventKind::kTeleported) continue;
+        // A refused note never fails a frame (unreachable
+        // for a valid app: note_teleport refuses only on
+        // a mis-wired summary, which validity excludes).
+        (void)summary_->note_teleport();
+    }
+}
+
 void VrApp::forward_mic_events() {
     if (mic_ == nullptr) return;
     for (const MicEvent& e : mic_->events()) {
@@ -495,6 +513,14 @@ bool VrApp::start_session(double now_s) {
     // too — a play in the new session never reads as
     // already noted from the last one.
     reset_summary_gesture_watch();
+    // M17.5: the teleport watch's memory is the panel
+    // buffer itself — drain it unnoted at the start, so
+    // a click from before the session (or the last
+    // session's unticked tail) never counts in this one,
+    // the way the chat resync above never toasts old
+    // history.
+    if (wired_panels_.teleport != nullptr)
+        wired_panels_.teleport->clear_events();
     stopped_summary_block_.clear();
     stopped_summary_time_s_ = -1.0;
     last_now_s_ = now_s;
@@ -794,6 +820,16 @@ bool VrApp::tick(double now_s, bool had_input) {
     // emits no app event, and a refused note never fails
     // a frame.
     note_new_gesture_starts();
+    // M17.5: drain the wired teleport panel's events
+    // into the session summary — a genuine teleport
+    // notes once, history navigation and Close are
+    // drained unnoted. The panel has no per-frame clear
+    // of its own, so the watch consumes the buffer
+    // (clear_events); a refused tick never reaches here,
+    // so the click stays buffered and the next good tick
+    // counts it. The watch emits no app event, and a
+    // refused note never fails a frame.
+    note_new_teleports();
     // M14.6: advance the wired gesture player once per
     // frame, so a one-shot gesture finishes on a frame
     // and the finish is forwarded as the app's own event.

@@ -43,7 +43,12 @@ publishes its block at the stop.
   call it for a play the watch will see, or the play
   counts twice) — see
   docs/M17-SUMMARY-GESTURE-WATCH.md. The teleport note
-  stays hand-called until its watch lands (M17.5).
+  is the same since M17.5: when a teleport panel is
+  wired, `tick()` drains its events and notes a
+  genuine teleport itself, so the caller stops calling
+  `note_teleport()` by hand (and must not call it for
+  a panel teleport the watch will see, or it counts
+  twice) — see docs/M17-SUMMARY-TELEPORT-WATCH.md.
 - **Live read.** `summary_block(now_s)` reads the
   summary's block live — the five lines in order, the
   time read live from the play-time clock. "" when no
@@ -125,12 +130,11 @@ and notes refused).
   player too (M17.4): `play_gesture()` notes the play
   at call time and `tick()` notes the panel-driven
   starts, so the caller stops calling `note_gesture()`
-  by hand when a player is wired. The teleport history
-  is still unwatched: the caller that owns each event
-  calls the matching note. Wiring that call site into
-  the frame loop is the next chunk (M17.5; the note call
-  site rides the same per-frame join the chat and
-  gesture watches ride).
+  by hand when a player is wired. The app now watches
+  the teleport panel too (M17.5): `tick()` drains its
+  events and notes a genuine teleport, so the caller
+  stops calling `note_teleport()` by hand when a panel
+  is wired. All three M13.1 watches are landed.
 - Sending anything in the summary to the grid is out
   of scope — the summary is a mirror-window block,
   not a grid statistic. No `lp_*` surface is involved.

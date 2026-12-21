@@ -32606,6 +32606,307 @@ int main(int argc, char** argv) {
         }
     }
 
+
+    // --- M17.5 session summary teleport watch owned by the app ---------
+    // tick() drains the wired teleport panel's events and
+    // notes a genuine teleport into the wired summary, so
+    // the caller stops calling note_teleport() by hand.
+    // The watch consumes (clear_events): every click
+    // counts exactly once, including a repeat teleport
+    // to the same landmark whose event is byte-identical
+    // to the last — the case a remember-the-last-event
+    // watch would undercount. Back / Forward / Close are
+    // drained unnoted. Two clicks before any tick count
+    // only the second (the panel keeps only the latest
+    // click). A refused tick leaves the click buffered
+    // for the next good tick.
+    {
+        auto make_app = [](PlayTimeSession* session, IdleTracker* idle,
+                           SessionSummary* summary,
+                           const VrAppPanels& wired) {
+            return VrApp(session, idle, nullptr, nullptr, nullptr,
+                         VrAppHooks(), summary, nullptr, wired);
+        };
+        auto mark = [](const char* id, const char* name, double x,
+                       double y, double z) {
+            Landmark m;
+            m.id = id;
+            m.name = name;
+            m.region = "Caledon";
+            m.position[0] = x;
+            m.position[1] = y;
+            m.position[2] = z;
+            return m;
+        };
+        // Rows with one landmark + history: Home, Back,
+        // Forward, Apple, Close (v centres below).
+        const double v_home = 0.9, v_back = 0.7, v_fwd = 0.5,
+                     v_apple = 0.3, v_close = 0.1;
+
+        // The basic watch: a panel click counts on the
+        // first tick after it, not before; the buffer is
+        // drained; a second tick counts nothing twice;
+        // the watch emits no app event.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            TeleportPanel panel(&store, &rig, &history);
+            check(store.add_landmark(mark("l1", "Apple", 10, 20, 30)),
+                  "appsummteleport: landmark added");
+            panel.refresh();
+            PlayTimeStore pstore;
+            PlayTimeSession session(&pstore);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrAppPanels wired;
+            wired.teleport = &panel;
+            VrApp app = make_app(&session, &idle, &summary, wired);
+            check(app.is_valid(), "appsummteleport: basic app valid");
+            check(app.start_session(100.0),
+                  "appsummteleport: basic start runs");
+            check(panel.handle_click(0.5, v_apple),
+                  "appsummteleport: basic Apple click runs");
+            check(summary.teleports() == 0,
+                  "appsummteleport: click counts nothing before "
+                  "a tick");
+            check(app.tick(101.0, false),
+                  "appsummteleport: basic tick runs");
+            check(summary.teleports() == 1,
+                  "appsummteleport: tick counts the teleport");
+            check(panel.events().empty(),
+                  "appsummteleport: tick drains the buffer");
+            check(app.events().empty(),
+                  "appsummteleport: tick emits nothing");
+            check(app.tick(102.0, false),
+                  "appsummteleport: basic second tick runs");
+            check(summary.teleports() == 1,
+                  "appsummteleport: second tick counts nothing "
+                  "twice");
+            // Identical repeat: the same landmark again
+            // produces a byte-identical event and still
+            // counts — consume, not remember.
+            check(panel.handle_click(0.5, v_apple),
+                  "appsummteleport: repeat Apple click runs");
+            check(app.tick(103.0, false),
+                  "appsummteleport: repeat tick runs");
+            check(summary.teleports() == 2,
+                  "appsummteleport: identical repeat counts "
+                  "again");
+        }
+
+        // History navigation and Close are drained
+        // unnoted.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            TeleportPanel panel(&store, &rig, &history);
+            check(store.add_landmark(mark("l1", "Apple", 10, 20, 30)),
+                  "appsummteleport: history landmark added");
+            panel.refresh();
+            PlayTimeStore pstore;
+            PlayTimeSession session(&pstore);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrAppPanels wired;
+            wired.teleport = &panel;
+            VrApp app = make_app(&session, &idle, &summary, wired);
+            check(app.start_session(100.0),
+                  "appsummteleport: history start runs");
+            check(panel.handle_click(0.5, v_apple),
+                  "appsummteleport: history Apple click runs");
+            check(app.tick(101.0, false),
+                  "appsummteleport: history tick runs");
+            check(summary.teleports() == 1,
+                  "appsummteleport: history teleport counted");
+            check(panel.handle_click(0.5, v_back),
+                  "appsummteleport: Back click runs");
+            check(app.tick(102.0, false),
+                  "appsummteleport: Back tick runs");
+            check(summary.teleports() == 1,
+                  "appsummteleport: Back never noted");
+            check(panel.events().empty(),
+                  "appsummteleport: Back drained");
+            check(panel.handle_click(0.5, v_fwd),
+                  "appsummteleport: Forward click runs");
+            check(app.tick(103.0, false),
+                  "appsummteleport: Forward tick runs");
+            check(summary.teleports() == 1,
+                  "appsummteleport: Forward never noted");
+            check(panel.handle_click(0.5, v_close),
+                  "appsummteleport: Close click runs");
+            check(app.tick(104.0, false),
+                  "appsummteleport: Close tick runs");
+            check(summary.teleports() == 1,
+                  "appsummteleport: Close never noted");
+            check(panel.events().empty(),
+                  "appsummteleport: Close drained");
+        }
+
+        // Two clicks before any tick count only the
+        // second — the panel keeps only the latest click.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            TeleportPanel panel(&store, &rig, &history);
+            check(store.add_landmark(mark("l1", "Apple", 10, 20, 30)),
+                  "appsummteleport: lost landmark added");
+            panel.refresh();
+            PlayTimeStore pstore;
+            PlayTimeSession session(&pstore);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrAppPanels wired;
+            wired.teleport = &panel;
+            VrApp app = make_app(&session, &idle, &summary, wired);
+            check(app.start_session(100.0),
+                  "appsummteleport: lost start runs");
+            check(panel.handle_click(0.5, v_home),
+                  "appsummteleport: lost Home click runs");
+            check(panel.handle_click(0.5, v_apple),
+                  "appsummteleport: lost Apple click runs");
+            check(app.tick(101.0, false),
+                  "appsummteleport: lost tick runs");
+            check(summary.teleports() == 1,
+                  "appsummteleport: two clicks one tick count "
+                  "only the second");
+        }
+
+        // A refused (backwards) tick notes nothing and
+        // leaves the click buffered; the next good tick
+        // counts it.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            TeleportPanel panel(&store, &rig, &history);
+            check(store.add_landmark(mark("l1", "Apple", 10, 20, 30)),
+                  "appsummteleport: refused landmark added");
+            panel.refresh();
+            PlayTimeStore pstore;
+            PlayTimeSession session(&pstore);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrAppPanels wired;
+            wired.teleport = &panel;
+            VrApp app = make_app(&session, &idle, &summary, wired);
+            check(app.start_session(100.0),
+                  "appsummteleport: refused start runs");
+            check(app.tick(101.0, false),
+                  "appsummteleport: refused first tick runs");
+            check(panel.handle_click(0.5, v_apple),
+                  "appsummteleport: refused Apple click runs");
+            check(!app.tick(50.0, false),
+                  "appsummteleport: backwards tick refused");
+            check(summary.teleports() == 0,
+                  "appsummteleport: refused tick notes nothing");
+            check(panel.events().size() == 1,
+                  "appsummteleport: refused tick leaves the "
+                  "click buffered");
+            check(app.tick(102.0, false),
+                  "appsummteleport: recovery tick runs");
+            check(summary.teleports() == 1,
+                  "appsummteleport: next good tick counts it");
+        }
+
+        // No panel wired: the caller keeps noting by
+        // hand. No summary wired: the tick still drains,
+        // so no stale click surfaces later.
+        {
+            PlayTimeStore pstore;
+            PlayTimeSession session(&pstore);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrApp app = make_app(&session, &idle, &summary,
+                                 VrAppPanels());
+            check(app.start_session(100.0),
+                  "appsummteleport: no-panel start runs");
+            check(app.note_teleport(),
+                  "appsummteleport: hand note still runs");
+            check(summary.teleports() == 1,
+                  "appsummteleport: hand note counts");
+            check(app.tick(101.0, false),
+                  "appsummteleport: no-panel tick runs");
+            check(summary.teleports() == 1,
+                  "appsummteleport: no-panel tick adds nothing");
+        }
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportPanel panel(&store, &rig);
+            check(store.add_landmark(mark("l1", "Apple", 10, 20, 30)),
+                  "appsummteleport: no-summary landmark added");
+            panel.refresh();
+            PlayTimeStore pstore;
+            PlayTimeSession session(&pstore);
+            IdleTracker idle(IdleConfig{30.0});
+            VrAppPanels wired;
+            wired.teleport = &panel;
+            VrApp app = make_app(&session, &idle, nullptr, wired);
+            check(app.start_session(100.0),
+                  "appsummteleport: no-summary start runs");
+            // Rows without history: Home, Apple, Close.
+            check(panel.handle_click(0.5, 0.5),
+                  "appsummteleport: no-summary Apple click runs");
+            check(app.tick(101.0, false),
+                  "appsummteleport: no-summary tick runs");
+            check(panel.events().empty(),
+                  "appsummteleport: no-summary tick still drains");
+        }
+
+        // A click before the session never counts in it,
+        // and a second session starts clean: stop
+        // snapshots, start resets and drains.
+        {
+            LandmarkStore store;
+            AvatarRig rig;
+            TeleportHistory history(&rig);
+            TeleportPanel panel(&store, &rig, &history);
+            check(store.add_landmark(mark("l1", "Apple", 10, 20, 30)),
+                  "appsummteleport: second landmark added");
+            panel.refresh();
+            PlayTimeStore pstore;
+            PlayTimeSession session(&pstore);
+            IdleTracker idle(IdleConfig{30.0});
+            SessionSummary summary(session.clock());
+            VrAppPanels wired;
+            wired.teleport = &panel;
+            VrApp app = make_app(&session, &idle, &summary, wired);
+            check(panel.handle_click(0.5, v_apple),
+                  "appsummteleport: pre-session click runs");
+            check(app.start_session(100.0),
+                  "appsummteleport: second start runs");
+            check(panel.events().empty(),
+                  "appsummteleport: start drains the stale click");
+            check(app.tick(101.0, false),
+                  "appsummteleport: second quiet tick runs");
+            check(summary.teleports() == 0,
+                  "appsummteleport: pre-session click never "
+                  "counts");
+            check(panel.handle_click(0.5, v_apple),
+                  "appsummteleport: in-session click runs");
+            check(app.tick(102.0, false),
+                  "appsummteleport: in-session tick runs");
+            check(summary.teleports() == 1,
+                  "appsummteleport: in-session click counts");
+            check(app.stop_session(200.0),
+                  "appsummteleport: stop runs");
+            check(app.stopped_summary_block().find(
+                      "Teleports: 1") != std::string::npos,
+                  "appsummteleport: stop snapshots the count");
+            check(summary.teleports() == 0,
+                  "appsummteleport: stop resets the counter");
+            check(app.start_session(300.0),
+                  "appsummteleport: restart runs");
+            check(app.tick(301.0, false),
+                  "appsummteleport: restart quiet tick runs");
+            check(summary.teleports() == 0,
+                  "appsummteleport: restart counts no history");
+        }
+    }
+
     check(!default_report_dir().empty(), "diag: default report dir set");
     check(default_log_file().find("linkpoint-oculus.log") !=
               std::string::npos,
