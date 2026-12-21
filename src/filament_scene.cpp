@@ -11,6 +11,11 @@
 
 #include <filament/Engine.h>
 #include <filament/Viewport.h>
+#include <backend/DriverEnums.h>
+
+// Generated at build time: matc output for
+// materials/cube.mat, embedded (CMakeLists M19.27).
+#include "cube_material_package.h"
 #include <math/mat4.h>
 #include <math/vec4.h>
 #include <utils/EntityManager.h>
@@ -43,6 +48,31 @@ filament::math::float4 to_float4(const ClearColor& color) {
 void XrFilamentScene::rollback_create(
     filament::Engine* engine) {
     if (engine != nullptr) {
+        if (scene_ != nullptr && cube_entity_) {
+            scene_->remove(cube_entity_);
+        }
+        if (cube_entity_) {
+            engine->getRenderableManager().destroy(cube_entity_);
+            engine->getTransformManager().destroy(cube_entity_);
+            utils::EntityManager::get().destroy(cube_entity_);
+            cube_entity_ = utils::Entity{};
+        }
+        if (cube_indices_ != nullptr) {
+            engine->destroy(cube_indices_);
+            cube_indices_ = nullptr;
+        }
+        if (cube_vertices_ != nullptr) {
+            engine->destroy(cube_vertices_);
+            cube_vertices_ = nullptr;
+        }
+        if (cube_instance_ != nullptr) {
+            engine->destroy(cube_instance_);
+            cube_instance_ = nullptr;
+        }
+        if (cube_material_ != nullptr) {
+            engine->destroy(cube_material_);
+            cube_material_ = nullptr;
+        }
         for (size_t eye = 0; eye < 2; ++eye) {
             if (views_[eye] != nullptr) {
                 engine->destroy(views_[eye]);
@@ -77,7 +107,16 @@ void XrFilamentScene::rollback_create(
 
 FilamentSceneDecision XrFilamentScene::create(
     XrFilamentEngine& engine,
-    const FilamentScenePlan& plan) {
+    const FilamentScenePlan& plan,
+    const SceneConfig& scene_config) {
+    const FilamentCubePlan cube_plan =
+        build_filament_cube_plan(scene_config,
+                                 kCubeMaterialPackage_size);
+    if (!cube_plan.ready()) {
+        return failed(lifecycle_,
+                      cube_plan.blockers[0].c_str());
+    }
+    scene_config_ = scene_config;
     if (engine.engine() == nullptr ||
         engine.state() !=
             FilamentEngineState::kSwapchainsLive) {
@@ -124,6 +163,79 @@ FilamentSceneDecision XrFilamentScene::create(
         views_[eye]->setBlendMode(
             filament::View::BlendMode::OPAQUE);
     }
+
+    // M19.27 cube, in plan order. Buffer data is copied
+    // by Filament's upload; the plan arrays outlive the
+    // setBuffer calls here, and no callback frees them.
+    cube_material_ = filament::Material::Builder()
+                         .package(kCubeMaterialPackage,
+                                  kCubeMaterialPackage_size)
+                         .build(*filament_engine);
+    cube_instance_ = cube_material_->createInstance();
+    cube_instance_->setParameter(
+        "uColor",
+        filament::math::float4(
+            static_cast<float>(cube_plan.u_color[0]),
+            static_cast<float>(cube_plan.u_color[1]),
+            static_cast<float>(cube_plan.u_color[2]),
+            static_cast<float>(cube_plan.u_color[3])));
+    cube_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(
+                static_cast<uint32_t>(kFilamentCubeVertexCount))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    cube_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            cube_plan.vertices.data(),
+            sizeof(cube_plan.vertices)));
+    cube_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(
+                static_cast<uint32_t>(kFilamentCubeIndexCount))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    cube_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            cube_plan.indices.data(),
+            sizeof(cube_plan.indices)));
+    cube_entity_ = utils::EntityManager::get().create();
+    double world[16];
+    filament_cube_world_matrix(scene_config_, 0, world);
+    filament_engine->getTransformManager().create(
+        cube_entity_, filament::TransformManager::Instance{},
+        filament::math::mat4(
+            filament::math::double4(world[0], world[1],
+                                    world[2], world[3]),
+            filament::math::double4(world[4], world[5],
+                                    world[6], world[7]),
+            filament::math::double4(world[8], world[9],
+                                    world[10], world[11]),
+            filament::math::double4(world[12], world[13],
+                                    world[14], world[15])));
+    const float half =
+        static_cast<float>(cube_plan.half_extent);
+    filament::RenderableManager::Builder(1)
+        .boundingBox({{0.0f, 0.0f, 0.0f}, {half, half, half}})
+        .material(0, cube_instance_)
+        .geometry(0,
+                  filament::RenderableManager::PrimitiveType::
+                      TRIANGLES,
+                  cube_vertices_, cube_indices_)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*filament_engine, cube_entity_);
+    scene_->addEntity(cube_entity_);
     return begun;
 }
 
@@ -175,6 +287,31 @@ FilamentSceneDecision XrFilamentScene::render_eye(
     options.discard = plan_.renderer_discard;
     renderer_->setClearOptions(options);
 
+    // M19.27 cube spin: frame index = completed frames,
+    // so both eyes see the same cube this frame.
+    if (cube_entity_) {
+        double world[16];
+        if (filament_cube_world_matrix(
+                scene_config_,
+                lifecycle_.frames_completed(), world)) {
+            auto& transforms =
+                engine.engine()->getTransformManager();
+            transforms.setTransform(
+                transforms.getInstance(cube_entity_),
+                filament::math::mat4(
+                    filament::math::double4(
+                        world[0], world[1], world[2], world[3]),
+                    filament::math::double4(
+                        world[4], world[5], world[6], world[7]),
+                    filament::math::double4(
+                        world[8], world[9], world[10],
+                        world[11]),
+                    filament::math::double4(
+                        world[12], world[13], world[14],
+                        world[15])));
+        }
+    }
+
     if (!renderer_->beginFrame(
             engine.swapchain(eye_index))) {
         // Frame pacing refused: endFrame must not be
@@ -201,6 +338,27 @@ FilamentSceneDecision XrFilamentScene::destroy(
     // Scene, Renderer — before swapchains/Engine.
     filament::Engine* filament_engine = engine.engine();
     if (filament_engine != nullptr) {
+        // Cube first (its plan teardown order), while the
+        // Scene it was added to is still alive.
+        if (scene_ != nullptr && cube_entity_) {
+            scene_->remove(cube_entity_);
+        }
+        if (cube_entity_) {
+            filament_engine->getRenderableManager().destroy(
+                cube_entity_);
+            filament_engine->getTransformManager().destroy(
+                cube_entity_);
+            utils::EntityManager::get().destroy(cube_entity_);
+            cube_entity_ = utils::Entity{};
+        }
+        filament_engine->destroy(cube_indices_);
+        cube_indices_ = nullptr;
+        filament_engine->destroy(cube_vertices_);
+        cube_vertices_ = nullptr;
+        filament_engine->destroy(cube_instance_);
+        cube_instance_ = nullptr;
+        filament_engine->destroy(cube_material_);
+        cube_material_ = nullptr;
         for (size_t eye = 0; eye < 2; ++eye) {
             filament_engine->destroy(views_[eye]);
             views_[eye] = nullptr;

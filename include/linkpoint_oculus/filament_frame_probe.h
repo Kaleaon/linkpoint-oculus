@@ -55,7 +55,10 @@
 // carries depth + depthFormat; a depth failure fails
 // Engine creation by name and this leg takes the named
 // clear fallback. Depth is destroyed after the Engine
-// in teardown, or leaks by name with it.
+// in teardown, or leaks by name with it. M19.27: scene
+// creation also creates the spike cube (embedded matc
+// material, flat-shaded vertex colours, SL->XR world
+// transform, spin from completed-frame count).
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -99,6 +102,8 @@ struct FilamentFrameProbe {
     int64_t depth_format = kNoFormat;
     bool scene_attempted = false;
     bool scene_created = false;
+    // M19.27: spike cube created with the scene.
+    bool cube_created = false;
     bool scene_destroyed = false;
     bool engine_broken = false;
     bool teardown_leaked = false;

@@ -238,6 +238,7 @@
 #include "linkpoint_oculus/vulkan_session_plan.h"
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
+#include "linkpoint_oculus/filament_cube_plan.h"
 #include "linkpoint_oculus/filament_depth_plan.h"
 #include "linkpoint_oculus/filament_engine_plan.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
@@ -4787,6 +4788,128 @@ int main(int argc, char** argv) {
                   depth.destroy().ok(),
               "filamentdepth: bogus loader named, nothing "
               "faked, destroy idempotent");
+    }
+
+    // --- M19.27: spike cube content ----------------------------------
+    {
+        double xr[3];
+        const double sl[3] = {1.5, 0.0, 1.7};
+        check(sl_point_to_xr(sl, xr) && near(xr[0], 0.0) &&
+                  near(xr[1], 1.7) && near(xr[2], -1.5) &&
+                  !sl_point_to_xr(nullptr, xr) &&
+                  !sl_point_to_xr(sl, nullptr),
+              "filamentcube: SL (1.5,0,1.7) -> XR "
+              "(0,1.7,-1.5), null refused");
+        const SceneConfig config;
+        const FilamentCubePlan plan =
+            build_filament_cube_plan(config, 43585);
+        check(plan.ready() && near(plan.half_extent, 0.25) &&
+                  near(plan.u_color[0], 0.9) &&
+                  near(plan.u_color[3], 1.0) &&
+                  plan.creation_order.size() == 7 &&
+                  plan.teardown_order.size() == 7 &&
+                  plan.creation_order.front() ==
+                      FilamentCubeCreateStep::kCreateMaterial &&
+                  plan.teardown_order.front() ==
+                      FilamentCubeTeardownStep::kRemoveFromScene &&
+                  plan.teardown_order.back() ==
+                      FilamentCubeTeardownStep::kDestroyMaterial,
+              "filamentcube: ready plan, uColor, create/"
+              "teardown order pinned");
+        bool geometry_ok = true;
+        for (size_t i = 0; i < kFilamentCubeVertexCount; ++i) {
+            for (int axis = 0; axis < 3; ++axis) {
+                if (std::abs(plan.vertices[i].position[axis]) >
+                    0.25001f)
+                    geometry_ok = false;
+            }
+            if (plan.vertices[i].color[3] != 1.0f)
+                geometry_ok = false;
+        }
+        for (size_t i = 0; i < kFilamentCubeIndexCount; ++i) {
+            if (plan.indices[i] >= kFilamentCubeVertexCount)
+                geometry_ok = false;
+        }
+        check(geometry_ok,
+              "filamentcube: 24 vertices inside half extent, "
+              "36 indices in range, alpha 1");
+        // Face shades: mesh face order -X,+X,-Y,+Y,-Z,+Z
+        // against light (-1,1,1)/sqrt3: lit faces 0,3,5 at
+        // 0.35+0.65/sqrt3, the rest ambient 0.35; uniform
+        // within each face (flat shading).
+        bool shades_ok = true;
+        for (size_t face = 0; face < 6; ++face) {
+            const float expected =
+                (face == 0 || face == 3 || face == 5)
+                    ? 0.7252f
+                    : 0.35f;
+            for (size_t corner = 0; corner < 4; ++corner) {
+                const float shade =
+                    plan.vertices[face * 4 + corner].color[0];
+                if (std::abs(shade - expected) > 0.001f)
+                    shades_ok = false;
+            }
+        }
+        check(shades_ok,
+              "filamentcube: flat face shades lit 0.725 / "
+              "ambient 0.35, uniform per face");
+        // Winding stays outward after SL->XR conversion.
+        bool outward = true;
+        for (size_t tri = 0; tri < 12; ++tri) {
+            const FilamentCubeVertex& a =
+                plan.vertices[plan.indices[tri * 3 + 0]];
+            const FilamentCubeVertex& b =
+                plan.vertices[plan.indices[tri * 3 + 1]];
+            const FilamentCubeVertex& c =
+                plan.vertices[plan.indices[tri * 3 + 2]];
+            double e1[3], e2[3], centre[3];
+            for (int axis = 0; axis < 3; ++axis) {
+                e1[axis] = b.position[axis] - a.position[axis];
+                e2[axis] = c.position[axis] - a.position[axis];
+                centre[axis] = (a.position[axis] +
+                                b.position[axis] +
+                                c.position[axis]) /
+                               3.0;
+            }
+            const double normal[3] = {
+                e1[1] * e2[2] - e1[2] * e2[1],
+                e1[2] * e2[0] - e1[0] * e2[2],
+                e1[0] * e2[1] - e1[1] * e2[0]};
+            if (normal[0] * centre[0] + normal[1] * centre[1] +
+                    normal[2] * centre[2] <=
+                0.0)
+                outward = false;
+        }
+        check(outward,
+              "filamentcube: every triangle winds outward "
+              "in XR space");
+        check(!build_filament_cube_plan(config, 0).ready(),
+              "filamentcube: empty material package blocks "
+              "by name");
+        SceneConfig bad = config;
+        bad.cube_size = 0.0;
+        check(!build_filament_cube_plan(bad, 43585).ready(),
+              "filamentcube: invalid SceneConfig blocks");
+        double world[16];
+        check(filament_cube_world_matrix(config, 0, world) &&
+                  near(world[12], 0.0) && near(world[13], 1.7) &&
+                  near(world[14], -1.5) && near(world[15], 1.0),
+              "filamentcube: frame 0 centre column-major "
+              "(0,1.7,-1.5)");
+        double world90[16], world0[16];
+        check(filament_cube_world_matrix(config, 90, world90) &&
+                  filament_cube_world_matrix(config, 0, world0) &&
+                  !near(world90[0], world0[0]) &&
+                  near(world90[12], 0.0) &&
+                  near(world90[14], -1.5) &&
+                  !filament_cube_world_matrix(config, 0, nullptr),
+              "filamentcube: spin rotates in place, centre "
+              "fixed, null refused");
+        check(filament_cube_plan_summary(plan) ==
+                  "Filament cube plan ready: 24 vertices, 36 "
+                  "indices, flat-shaded vertex colours, unlit "
+                  "material, SL->XR world transform",
+              "filamentcube: ready summary is exact");
     }
 
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)

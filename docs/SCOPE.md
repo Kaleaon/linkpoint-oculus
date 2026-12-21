@@ -1126,6 +1126,35 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
 
+- [x] M19.27 Cube content (Dec 21, 2026): the M2
+  spike cube joins the Filament scene over the M19.26
+  depth. Pure filament_cube_plan expands the mesh to
+  24 vertices / 36 indices with per-face flat-shaded
+  vertex colours (ambient 0.35 + diffuse 0.65 bake
+  against a fixed SL light), converts positions
+  SL z-up -> OpenXR/Filament y-up ((x,y,z) ->
+  (-y,z,-x); determinant +1, outward winding pinned
+  by harness), and builds the column-major world
+  matrix per frame (centre (0, 1.7, -1.5) — eye
+  height, 1.5 m ahead — spin from completed-frame
+  count, both eyes identical). materials/cube.mat is
+  unlit (uColor = cube colour, times vertex colour);
+  CMake compiles it with the prefix's matc (desktop +
+  Vulkan; missing matc fails configure loudly) and
+  embeds the package as a generated header — no loose
+  .filamat beside the exe. CI filament-windows also
+  extracts bin/matc.exe (+ DLLs) from the pinned
+  tarball. Scene create adds material/instance/
+  vertex+index buffers/renderable to the Scene
+  (shadows off, bounding box = half extent); destroy
+  removes the cube first, in plan order. Frame probe
+  records cube_created and names the spike cube in
+  its summary. 10 new harness checks. Cube creation/
+  rendering not exercised — no runtime. Next is the
+  `lp_*` surfaces / first hardware run.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

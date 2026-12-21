@@ -165,7 +165,8 @@ jobs:
           echo "${FILAMENT_WINDOWS_SHA256}  filament-windows.tgz" | sha256sum -c -
           mkdir filament-extract
           tar -xzf filament-windows.tgz -C filament-extract \
-            --wildcards 'include/*' 'lib/x86_64/md/*'
+            --wildcards 'include/*' 'lib/x86_64/md/*' \
+            'bin/matc.exe' 'bin/*.dll'
           git clone --depth 1 --branch "v${FILAMENT_VERSION}" \
             --filter=blob:none --sparse \
             https://github.com/google/filament.git filament-src
@@ -175,6 +176,7 @@ jobs:
           prefix=$(dirname "$(dirname "$(dirname "$engine_h")")")
           cp -r filament-src/libs/bluevk/include/. "$prefix/include/"
           test -f "$prefix/include/bluevk/BlueVK.h"
+          test -f "$prefix/bin/matc.exe"
           echo "Filament prefix: $prefix"
           find "$prefix/lib" -maxdepth 3 -type d | sort
           echo "FILAMENT_PREFIX=${{ github.workspace }}/$prefix" >> "$GITHUB_ENV"

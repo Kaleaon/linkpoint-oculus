@@ -1,0 +1,22 @@
+// cube.mat — M19.27 spike cube material.
+// Unlit: uColor (SceneConfig cube colour) times the
+// per-face flat shade baked into the vertex colour
+// (filament_cube_plan.h). Compiled by the pinned
+// Filament matc at build time (desktop + Vulkan, the
+// only backend the seam uses) and embedded into the
+// binary; no runtime material file to lose.
+material {
+    name : cube,
+    shadingModel : unlit,
+    requires : [ color ],
+    parameters : [
+        { type : float4, name : uColor }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = materialParams.uColor * getColor();
+    }
+}

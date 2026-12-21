@@ -134,6 +134,7 @@ add_library(lpoculus_core STATIC
     src/filament_engine_plan.cpp
     src/filament_engine.cpp
     src/filament_scene_plan.cpp
+    src/filament_cube_plan.cpp
     src/filament_scene.cpp
     src/filament_frame_plan.cpp
     src/filament_frame_probe.cpp
@@ -263,6 +264,51 @@ if(LPOCULUS_HAVE_FILAMENT)
         target_link_libraries(lpoculus_core PUBLIC
             opengl32 gdi32 user32)
     endif()
+    # M19.27 cube material: compile materials/cube.mat with
+    # the prefix's matc (desktop + Vulkan — the seam's only
+    # backend) and embed the package as a generated header,
+    # so the viewer carries its material instead of looking
+    # for a loose .filamat beside the exe. A prefix without
+    # matc fails configure loudly, same rule as the headers.
+    find_program(_lpoculus_matc
+        NAMES matc matc.exe
+        PATHS ${LINKPOINT_OCULUS_FILAMENT_DIR}/bin
+        NO_DEFAULT_PATH)
+    if(NOT _lpoculus_matc)
+        message(FATAL_ERROR
+            "linkpoint-oculus: LINKPOINT_OCULUS_FILAMENT_DIR is set "
+            "(${LINKPOINT_OCULUS_FILAMENT_DIR}) but no matc was found "
+            "under its bin/ — the cube material cannot be compiled; "
+            "point it at a full Filament prefix or unset it")
+    endif()
+    set(_lpoculus_cube_filamat
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/cube.filamat)
+    set(_lpoculus_cube_header
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/cube_material_package.h)
+    add_custom_command(
+        OUTPUT ${_lpoculus_cube_filamat}
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            ${CMAKE_CURRENT_BINARY_DIR}/generated
+        COMMAND ${_lpoculus_matc} -p desktop -a vulkan
+            -o ${_lpoculus_cube_filamat}
+            ${CMAKE_CURRENT_SOURCE_DIR}/materials/cube.mat
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/materials/cube.mat
+        COMMENT "matc: materials/cube.mat -> cube.filamat"
+        VERBATIM)
+    add_custom_command(
+        OUTPUT ${_lpoculus_cube_header}
+        COMMAND ${CMAKE_COMMAND}
+            -DINPUT=${_lpoculus_cube_filamat}
+            -DOUTPUT=${_lpoculus_cube_header}
+            -DSYMBOL=kCubeMaterialPackage
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_binary.cmake
+        DEPENDS ${_lpoculus_cube_filamat}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_binary.cmake
+        COMMENT "embed: cube.filamat -> cube_material_package.h"
+        VERBATIM)
+    target_sources(lpoculus_core PRIVATE ${_lpoculus_cube_header})
+    target_include_directories(lpoculus_core PRIVATE
+        ${CMAKE_CURRENT_BINARY_DIR}/generated)
 endif()
 
 # --- The viewer ------------------------------------------------------------

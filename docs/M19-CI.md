@@ -836,6 +836,26 @@ recreated. 18 new harness checks; stub 9879/0, SDK
 9877/0. Depth creation/rendering remain unexercised
 without a runtime.
 
+M19.27 adds cube content: the M2 spike cube joins the
+scene. New `filament_cube_plan` (pure, always compiled)
+expands the cube mesh to 24 vertices with per-face
+flat-shaded vertex colours (ambient + diffuse bake),
+converts positions SL z-up -> OpenXR/Filament y-up
+((x,y,z) -> (-y,z,-x), winding preserved), and builds
+the column-major world matrix per frame (centre
+(0, 1.7, -1.5), spin from completed-frame count).
+`materials/cube.mat` is an unlit material (uColor times
+vertex colour); CMake compiles it with the Filament
+prefix's matc (desktop + Vulkan, missing matc fails
+configure loudly) and embeds the package as a generated
+header, so no loose .filamat ships. CI's
+filament-windows job now also extracts bin/matc.exe
+(+ DLLs) from the pinned tarball. Scene creation
+creates material/instance/buffers/renderable and adds
+it to the Scene; teardown removes it first. 10 new
+harness checks. Cube creation/rendering remain
+unexercised without a runtime.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

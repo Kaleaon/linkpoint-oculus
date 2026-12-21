@@ -133,6 +133,7 @@ std::string filament_frame_summary(
         if (probe.depth_created)
             out += ", platform depth format " +
                    std::to_string(probe.depth_format);
+        if (probe.cube_created) out += ", spike cube";
         if (probe.frames_fallback_cleared > 0)
             out += ", " +
                    std::to_string(
@@ -334,9 +335,10 @@ FilamentFrameProbe probe_filament_frame(
                 return;
             }
             const FilamentSceneDecision created =
-                scene->create(*engine, scene_plan);
+                scene->create(*engine, scene_plan, config);
             if (created.ok()) {
                 out.scene_created = true;
+                out.cube_created = scene->cube_created();
             } else {
                 out.engine_broken = true;
                 note_reason(

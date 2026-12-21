@@ -20,6 +20,13 @@
 //   renderer->render(view); renderer->endFrame()
 //   engine->destroy(ptr) per object;
 //   engine->destroyCameraComponent(entity)
+// M19.27 cube (filament_cube_plan.h): Material::Builder
+//   .package(embedded matc output).build, createInstance,
+//   VertexBuffer/IndexBuffer builders + setBufferAt/
+//   setBuffer, RenderableManager::Builder(1).boundingBox/
+//   .material/.geometry/.castShadows/.receiveShadows,
+//   TransformManager create/setTransform, scene->
+//   addEntity/remove — all verified vs the 1.81 headers.
 //
 // All decisions (may we create, render this eye now, may
 // we destroy) come from the pure FilamentScenePlan /
@@ -44,13 +51,21 @@
 
 #include <array>
 
+#include <filament/Box.h>
 #include <filament/Camera.h>
+#include <filament/IndexBuffer.h>
+#include <filament/Material.h>
+#include <filament/MaterialInstance.h>
+#include <filament/RenderableManager.h>
+#include <filament/TransformManager.h>
+#include <filament/VertexBuffer.h>
 #include <filament/Renderer.h>
 #include <filament/Scene.h>
 #include <filament/Skybox.h>
 #include <filament/View.h>
 #include <utils/Entity.h>
 
+#include "linkpoint_oculus/filament_cube_plan.h"
 #include "linkpoint_oculus/filament_engine.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
@@ -72,8 +87,12 @@ public:
     // Create Renderer/Scene/Skybox, per-eye View+Camera,
     // and configure them from a ready plan. Any refusal
     // leaves no scene objects behind.
+    // Also creates the M19.27 spike cube from the same
+    // SceneConfig the plan was built with; a cube-plan
+    // refusal fails creation by name (no half scene).
     FilamentSceneDecision create(XrFilamentEngine& engine,
-                                 const FilamentScenePlan& plan);
+                                 const FilamentScenePlan& plan,
+                                 const SceneConfig& scene_config);
 
     // Render one eye into its Filament swapchain from
     // the frame coordinator's plan: camera pose +
@@ -104,6 +123,7 @@ public:
     FilamentSceneState state() const {
         return lifecycle_.state();
     }
+    bool cube_created() const { return cube_entity_.getId() != 0; }
     bool live() const {
         return lifecycle_.state() !=
                FilamentSceneState::kIdle;
@@ -112,6 +132,12 @@ public:
 private:
     void rollback_create(filament::Engine* engine);
 
+    filament::Material* cube_material_ = nullptr;
+    filament::MaterialInstance* cube_instance_ = nullptr;
+    filament::VertexBuffer* cube_vertices_ = nullptr;
+    filament::IndexBuffer* cube_indices_ = nullptr;
+    utils::Entity cube_entity_{};
+    SceneConfig scene_config_{};
     filament::Renderer* renderer_ = nullptr;
     filament::Scene* scene_ = nullptr;
     filament::Skybox* skybox_ = nullptr;
