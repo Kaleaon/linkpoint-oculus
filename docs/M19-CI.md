@@ -1276,6 +1276,23 @@ unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.42 — thumbstick-click recenter
+
+Either hand's thumbstick-click press edge sets
+`recenter_requested` on the locomotion intent
+(held click never re-fires). The frame leg resets
+offset/yaw to identity before rays/panel/camera
+compose, superseding that frame's move/snap/
+teleport intent; the marker hides as "recentered
+this frame" and the summary names recenter frames
+in every shape. No runtime draws or reads it here,
+so gesture feel is unexercised.
+
+8 new harness checks (stub 10077 / 0, SDK
+10074 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -167,7 +167,8 @@ static std::string locomotion_segment(
     const FilamentFrameProbe& probe) {
     if (!probe.touch.attached &&
         probe.locomotion_frames_applied == 0 &&
-        probe.locomotion_frames_refused == 0)
+        probe.locomotion_frames_refused == 0 &&
+        probe.locomotion_recenter_frames == 0)
         return ", locomotion not applied";
     std::string out =
         ", locomotion applied " +
@@ -192,6 +193,11 @@ static std::string locomotion_segment(
         out += ", locomotion refused " +
                std::to_string(
                    probe.locomotion_frames_refused) +
+               " frame(s)";
+    if (probe.locomotion_recenter_frames > 0)
+        out += ", recentered " +
+               std::to_string(
+                   probe.locomotion_recenter_frames) +
                " frame(s)";
     return out;
 }
@@ -682,19 +688,41 @@ FilamentFrameProbe probe_filament_frame(
             // from the firing hand + this frame's views;
             // a build refusal strips by name (the aim
             // error is the blocker, not a generic one).
+            const bool recentered =
+                touch.input().locomotion()
+                    .recenter_requested;
             FilamentTeleportAim aim;
             std::string aim_error;
             const FilamentTeleportAim* aim_ptr = nullptr;
-            if (touch.input().locomotion().teleport_fired &&
+            if (!recentered &&
+                touch.input().locomotion().teleport_fired &&
                 filament_teleport_aim_from_input(
                     touch.input(), views, &aim,
                     &aim_error))
                 aim_ptr = &aim;
-            const FilamentLocomotionApplyResult applied =
-                locomotion.apply_intent_at(
+            // M19.42: a thumbstick-click recenter
+            // supersedes this frame's move/snap/
+            // teleport intent — offset and yaw reset
+            // to identity before rays/panel/camera
+            // compose, so the whole frame agrees on
+            // the reset rig. reset() also clears the
+            // display-time memory, so the next frame's
+            // dt defaults by name rather than spanning
+            // the reset.
+            FilamentLocomotionApplyResult applied;
+            if (recentered) {
+                locomotion.reset();
+                ++out.locomotion_recenter_frames;
+                applied.applied = true;
+            } else {
+                applied = locomotion.apply_intent_at(
                     touch.input().locomotion(),
                     live.predicted_display_time, aim_ptr);
-            if (applied.applied) {
+            }
+            if (recentered) {
+                // Counted above, not as an applied
+                // locomotion frame.
+            } else if (applied.applied) {
                 ++out.locomotion_frames_applied;
                 if (applied.teleport_applied)
                     ++out.locomotion_teleport_applied_frames;
@@ -751,6 +779,9 @@ FilamentFrameProbe probe_filament_frame(
                 marker_frame = hidden_marker(
                     "locomotion intent refused this "
                     "frame");
+            if (recentered)
+                marker_frame = hidden_marker(
+                    "recentered this frame");
             if (!marker_frame.visible &&
                 touch.input().locomotion().teleport_armed)
                 out.teleport_marker_last_blocker =

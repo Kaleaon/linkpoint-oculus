@@ -1518,6 +1518,25 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.42 Thumbstick-click recenter (Dec 21,
+  2026): either hand's thumbstick-click press edge
+  sets `recenter_requested` on the locomotion
+  intent (held click never re-fires; other buttons
+  never request it). The Filament frame leg honours
+  it before rays/panel/camera compose: offset and
+  yaw reset to identity, that frame's move/snap/
+  teleport intent superseded (no aim built, marker
+  hidden as "recentered this frame"), display-time
+  memory cleared so the next dt defaults by name.
+  Recenter frames counted and named in the summary
+  in every shape; a recenter counts as a locomotion
+  intent frame in the Touch session. 8 new harness
+  checks; stub 10077/0, SDK 10074/0. No runtime
+  here, so the gesture feel is not exercised. Next
+  is first hardware run. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

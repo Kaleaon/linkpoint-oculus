@@ -217,6 +217,15 @@ bool InputSession::end_frame() {
     intent.teleport_hand =
         left_fired ? kLeftHand
                    : (right_fired ? kRightHand : -1);
+    // M19.42: thumbstick-click press edge on either
+    // hand requests a recenter; the edge (not the
+    // held bit) is the gesture, so holding the click
+    // resets once.
+    intent.recenter_requested =
+        (finished_[kLeftHand].pressed &
+         kButtonThumbstick) != 0 ||
+        (finished_[kRightHand].pressed &
+         kButtonThumbstick) != 0;
 
     locomotion_ = intent;
     pending_updated_[0] = false;

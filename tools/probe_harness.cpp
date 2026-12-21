@@ -7278,6 +7278,72 @@ int main(int argc, char** argv) {
                       std::string::npos,
                   "grips: summary segment counts + "
                   "blocker");
+            // M19.42 recenter: thumbstick-click press
+            // edge on either hand requests it; holding
+            // never re-fires; release + press re-arms;
+            // other buttons never request it.
+            InputSession recenter_session;
+            auto recenter_frame = [&](uint32_t left_buttons,
+                                      uint32_t right_buttons) {
+                ControllerState left;
+                ControllerState right;
+                left.buttons_down = left_buttons;
+                right.buttons_down = right_buttons;
+                return recenter_session.begin_frame() &&
+                       recenter_session.update_controller(
+                           kLeftHand, left) &&
+                       recenter_session.update_controller(
+                           kRightHand, right) &&
+                       recenter_session.end_frame();
+            };
+            check(recenter_frame(0, 0) &&
+                      !recenter_session.locomotion()
+                           .recenter_requested,
+                  "recenter: idle frame requests nothing");
+            check(recenter_frame(kButtonThumbstick, 0) &&
+                      recenter_session.locomotion()
+                          .recenter_requested,
+                  "recenter: left stick click requests");
+            check(recenter_frame(kButtonThumbstick, 0) &&
+                      !recenter_session.locomotion()
+                           .recenter_requested,
+                  "recenter: held click does not re-fire");
+            check(recenter_frame(0, kButtonA) &&
+                      !recenter_session.locomotion()
+                           .recenter_requested,
+                  "recenter: other buttons never request");
+            check(recenter_frame(0, kButtonThumbstick) &&
+                      recenter_session.locomotion()
+                          .recenter_requested,
+                  "recenter: right stick click requests");
+            // Summary names recenters even when no
+            // locomotion frame applied, and stays
+            // silent about them at zero.
+            FilamentFrameProbe recenter_probe = joined_probe;
+            recenter_probe.locomotion_recenter_frames = 2;
+            check(filament_frame_summary(recenter_probe)
+                          .find("recentered 2 frame(s)") !=
+                          std::string::npos &&
+                      filament_frame_summary(joined_probe)
+                              .find("recentered") ==
+                          std::string::npos,
+                  "recenter: summary segment counts");
+            // The reset itself: a moved/turned state
+            // returns to exact identity.
+            FilamentLocomotionState recenter_state;
+            LocomotionIntent recenter_move;
+            recenter_move.move_forward = 1.0;
+            recenter_move.snap_turn_steps = 1;
+            recenter_move.snap_turn_degrees = 45.0;
+            check(recenter_state
+                          .apply_intent(recenter_move, 0.5)
+                          .applied &&
+                      !recenter_state.identity(),
+                  "recenter: move + snap leave identity");
+            recenter_state.reset();
+            check(recenter_state.identity() &&
+                      recenter_state.yaw_degrees() == 0.0,
+                  "recenter: reset restores identity");
         }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;

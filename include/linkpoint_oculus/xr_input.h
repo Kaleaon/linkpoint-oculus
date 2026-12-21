@@ -155,6 +155,10 @@ bool valid_input_config(const InputConfig& cfg);
 // the squeeze-armed hand the same way (left wins when both
 // are armed) so the landing marker previews the hand that
 // would fire on a tie; -1 when neither hand is armed.
+// recenter_requested (M19.42) is true only on the frame
+// either hand's thumbstick-click press edge lands —
+// the shell's reset-view gesture; holding the click
+// never re-fires it.
 struct LocomotionIntent {
     double move_forward = 0.0;
     double move_strafe = 0.0;
@@ -164,6 +168,7 @@ struct LocomotionIntent {
     bool teleport_fired = false;
     int teleport_hand = -1;
     int teleport_armed_hand = -1;
+    bool recenter_requested = false;
 };
 
 // --- Per-frame input session ------------------------------------------

@@ -934,12 +934,14 @@ bool XrTouchSession::sync_frame(
     out.input_frames_finished = input_.frame_index();
     // Record (do not yet apply) locomotion intent: a
     // frame counts when the finished intent would move,
-    // snap-turn, or fire a teleport. Merely armed does
-    // not count.
+    // snap-turn, fire a teleport, or request a
+    // recenter (M19.42). Merely armed does not count.
     const LocomotionIntent& intent = input_.locomotion();
     if (intent.move_forward != 0.0 ||
         intent.move_strafe != 0.0 ||
-        intent.snap_turn_steps != 0 || intent.teleport_fired)
+        intent.snap_turn_steps != 0 ||
+        intent.teleport_fired ||
+        intent.recenter_requested)
         ++out.frames_with_locomotion_intent;
     return true;
 }

@@ -199,6 +199,10 @@ struct FilamentFrameProbe {
     // strip's blocker named.
     uint32_t locomotion_frames_applied = 0;
     uint32_t locomotion_frames_refused = 0;
+    // M19.42: thumbstick-click recenters applied in
+    // this leg (offset/yaw reset to identity; that
+    // frame's move/snap/teleport intent superseded).
+    uint32_t locomotion_recenter_frames = 0;
     uint32_t locomotion_teleport_applied_frames = 0;
     uint32_t locomotion_teleport_not_applied_frames = 0;
     std::string locomotion_last_teleport_blocker;
