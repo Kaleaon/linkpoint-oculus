@@ -22,7 +22,126 @@ constexpr double kPanelCorners[4][3] = {
      0.0},
 };
 
+// M19.38 built-in 5x7 glyphs, one byte per row
+// (bit 4 = leftmost column), rows top-to-bottom.
+// Only the letters SPIN/RAYS/CUBE/LINKPOINT need.
+struct Glyph {
+    char letter;
+    uint8_t rows[7];
+};
+constexpr Glyph kGlyphs[] = {
+    {'A', {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}},
+    {'B', {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}},
+    {'C', {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}},
+    {'E', {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}},
+    {'I', {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}},
+    {'K', {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11}},
+    {'L', {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}},
+    {'N', {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11}},
+    {'O', {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}},
+    {'P', {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10}},
+    {'R', {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}},
+    {'S', {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}},
+    {'T', {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}},
+    {'U', {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}},
+    {'Y', {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04}},
+};
+
+const Glyph* find_glyph(char letter) {
+    for (const Glyph& glyph : kGlyphs)
+        if (glyph.letter == letter) return &glyph;
+    return nullptr;
+}
+
+// Append one string's lit-pixel quads (panel-local,
+// CCW from +z like the panel/buttons) centred at
+// (center_x, center_y) in the z plane. Caller has
+// validated the letters. Returns quads appended.
+size_t append_text(FilamentPanelPlan& plan,
+                   const char* text, double center_x,
+                   double center_y, double z,
+                   double pixel, double shade) {
+    size_t letters = 0;
+    while (text[letters] != '\0') ++letters;
+    const double width_units =
+        static_cast<double>(letters * 6 - 1);
+    const double x0 = center_x - width_units * pixel / 2;
+    const double y_top = center_y + 7 * pixel / 2;
+    size_t quads = 0;
+    for (size_t i = 0; i < letters; ++i) {
+        const Glyph* glyph = find_glyph(text[i]);
+        for (int row = 0; row < 7; ++row) {
+            for (int col = 0; col < 5; ++col) {
+                if ((glyph->rows[row] >> (4 - col) & 1) ==
+                    0)
+                    continue;
+                const double x =
+                    x0 + static_cast<double>(i * 6 + col) *
+                             pixel;
+                const double y =
+                    y_top -
+                    static_cast<double>(row + 1) * pixel;
+                const double corners[4][2] = {
+                    {x, y},
+                    {x + pixel, y},
+                    {x + pixel, y + pixel},
+                    {x, y + pixel}};
+                const uint32_t base = static_cast<uint32_t>(
+                    plan.text_vertices.size());
+                for (const auto& corner : corners) {
+                    FilamentCubeVertex vertex{};
+                    vertex.position[0] =
+                        static_cast<float>(corner[0]);
+                    vertex.position[1] =
+                        static_cast<float>(corner[1]);
+                    vertex.position[2] =
+                        static_cast<float>(z);
+                    vertex.color[0] =
+                        static_cast<float>(shade);
+                    vertex.color[1] =
+                        static_cast<float>(shade);
+                    vertex.color[2] =
+                        static_cast<float>(shade);
+                    vertex.color[3] = 1.0f;
+                    plan.text_vertices.push_back(vertex);
+                }
+                const uint32_t local[6] = {0, 1, 2, 0, 2, 3};
+                for (uint32_t index : local)
+                    plan.text_indices.push_back(base + index);
+                ++quads;
+            }
+        }
+    }
+    return quads;
+}
+
 }  // namespace
+
+bool filament_panel_glyph_supported(char letter) {
+    return find_glyph(letter) != nullptr;
+}
+
+bool filament_panel_glyph_pixel(char letter, int col,
+                                int row) {
+    const Glyph* glyph = find_glyph(letter);
+    if (glyph == nullptr || col < 0 || col > 4 || row < 0 ||
+        row > 6)
+        return false;
+    return (glyph->rows[row] >> (4 - col) & 1) != 0;
+}
+
+int filament_panel_text_quad_count(const char* text) {
+    if (text == nullptr || text[0] == '\0') return -1;
+    int quads = 0;
+    for (const char* p = text; *p != '\0'; ++p) {
+        const Glyph* glyph = find_glyph(*p);
+        if (glyph == nullptr) return -1;
+        for (uint8_t row : glyph->rows)
+            for (int col = 0; col < 5; ++col)
+                if ((row >> (4 - col) & 1) != 0) ++quads;
+    }
+    return quads;
+}
 
 const char* filament_panel_button_name(
     FilamentPanelButton button) {
@@ -194,6 +313,35 @@ FilamentPanelPlan build_filament_panel_plan(
     }
     plan.button_bounding_half_extent[0] = bw;
     plan.button_bounding_half_extent[1] = bh;
+    // M19.38 text: labels centred on their buttons
+    // (columns from the button geometry, never
+    // re-typed), then the title above them; one
+    // merged buffer, panel translation as world
+    // matrix, panel-sized bounding box.
+    for (size_t button = 0;
+         button < kFilamentPanelButtonCount; ++button) {
+        plan.label_quad_counts[button] = append_text(
+            plan, kFilamentPanelButtonLabels[button],
+            kFilamentPanelButtonCenterXM[button], 0.0,
+            kFilamentPanelLabelFrontZM,
+            kFilamentPanelLabelPixelM,
+            kFilamentPanelLabelShade);
+    }
+    plan.title_quad_count = append_text(
+        plan, kFilamentPanelTitle, 0.0,
+        kFilamentPanelTitleCenterYM,
+        kFilamentPanelButtonFrontZM,
+        kFilamentPanelTitlePixelM,
+        kFilamentPanelTitleShade);
+    for (int axis = 0; axis < 3; ++axis)
+        plan.text_world_matrix[12 + axis] =
+            kFilamentPanelCenterXr[axis];
+    plan.text_bounding_half_extent[0] =
+        kFilamentPanelWidthM / 2;
+    plan.text_bounding_half_extent[1] =
+        kFilamentPanelHeightM / 2;
+    plan.text_bounding_half_extent[2] =
+        kFilamentPanelLabelFrontZM + 0.005;
     return plan;
 }
 
@@ -211,8 +359,12 @@ std::string filament_panel_plan_summary(
     }
     return "Filament panel plan ready: one world-fixed "
            "quad with three toggle buttons (spin/rays/"
-           "cube), shared cube material, own instances, "
-           "idle/hover/pressed colours, created in scene";
+           "cube) labelled SPIN/RAYS/CUBE under a "
+           "LINKPOINT title (built-in 5x7 glyph quads, " +
+           std::to_string(plan.text_vertices.size() / 4) +
+           " text quads), shared cube material, own "
+           "instances, idle/hover/pressed colours, "
+           "created in scene";
 }
 
 bool xr_point_to_sl(const double xr[3], double sl[3]) {

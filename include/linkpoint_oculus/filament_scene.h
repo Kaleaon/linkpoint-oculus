@@ -169,7 +169,8 @@ public:
         return panel_entity_.getId() != 0 &&
                button_entities_[0].getId() != 0 &&
                button_entities_[1].getId() != 0 &&
-               button_entities_[2].getId() != 0;
+               button_entities_[2].getId() != 0 &&
+               text_entity_.getId() != 0;
     }
     bool cube_in_scene() const { return cube_in_scene_; }
     bool cube_spin_enabled() const {
@@ -213,6 +214,14 @@ private:
     filament::IndexBuffer* button_indices_ = nullptr;
     std::array<utils::Entity, kFilamentPanelButtonCount>
         button_entities_{};
+    // M19.38 panel text (SPIN/RAYS/CUBE + LINKPOINT
+    // title, glyph quads): shared cube material, own
+    // instance/entity/buffers, in scene from creation
+    // (created last, dies first).
+    filament::MaterialInstance* text_instance_ = nullptr;
+    filament::VertexBuffer* text_vertices_ = nullptr;
+    filament::IndexBuffer* text_indices_ = nullptr;
+    utils::Entity text_entity_{};
     bool cube_in_scene_ = false;
     bool cube_spin_enabled_ = true;
     uint64_t cube_spin_frame_ = 0;

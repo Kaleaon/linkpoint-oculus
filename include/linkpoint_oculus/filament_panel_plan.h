@@ -66,9 +66,24 @@
 // panel click that toggles nothing, by design.
 // Button colour: per-button hue (teal/amber/orange),
 // full when on, dark when off, brightened on hover,
-// green while pressed. No text yet — position +
-// colour + the summary line name them; a text atlas
-// is its own leg.
+// green while pressed.
+//
+// M19.38 panel text: SPIN / RAYS / CUBE labels on
+// the buttons plus a LINKPOINT title in the strip
+// above them, drawn as geometry from a built-in
+// 5x7 bitmap font (no font asset, no download):
+// one quad per lit pixel, all four strings merged
+// into ONE vertex/index buffer + entity sharing the
+// cube material (white uColor; vertex colour carries
+// dark-on-button / white-on-panel). Vertices are
+// panel-local (x/y about the panel centre, labels
+// 5 mm in front of the button faces, title at the
+// button-front depth on the panel face); the world
+// matrix is the panel translation. Created last,
+// torn down first (before buttons/panel/material).
+// Only the letters the four strings need exist;
+// anything else is refused by name of the helpers
+// below (no silent blank glyphs).
 //
 // The panel entity is created IN the scene at scene
 // create (always visible, idle colour); teardown
@@ -144,6 +159,41 @@ constexpr double kFilamentPanelButtonOnColors[3][4] = {
 
 const char* filament_panel_button_name(
     FilamentPanelButton button);
+
+// M19.38 text. Labels follow the button columns;
+// sizes derive from the button/panel geometry: a
+// 4-letter label is 23 pixel-units wide (5 + 1
+// spacing per letter, no trailing space), so the
+// 9 mm pixel spans 0.207 m inside the 0.24 m button
+// and 0.063 m tall; the 9-letter title (53 units)
+// at 7.5 mm spans 0.3975 m, centred in the strip
+// between the button tops and the panel top.
+constexpr const char* kFilamentPanelButtonLabels
+    [kFilamentPanelButtonCount] = {"SPIN", "RAYS",
+                                   "CUBE"};
+constexpr const char* kFilamentPanelTitle = "LINKPOINT";
+constexpr double kFilamentPanelLabelPixelM = 0.009;
+constexpr double kFilamentPanelTitlePixelM = 0.0075;
+constexpr double kFilamentPanelLabelFrontZM =
+    kFilamentPanelButtonFrontZM + 0.005;
+constexpr double kFilamentPanelTitleCenterYM =
+    (kFilamentPanelButtonHeightM / 2 +
+     kFilamentPanelHeightM / 2) /
+    2;
+// Vertex shades (uColor stays white): near-black on
+// the bright button hues, white title on the slate.
+constexpr double kFilamentPanelLabelShade = 0.05;
+constexpr double kFilamentPanelTitleShade = 1.0;
+
+// Built-in 5x7 glyphs: col 0..4 left-to-right, row
+// 0..6 top-to-bottom. False for unsupported letters
+// and out-of-range col/row.
+bool filament_panel_glyph_pixel(char letter, int col,
+                                int row);
+bool filament_panel_glyph_supported(char letter);
+// Lit-pixel (quad) count for a string, or -1 when
+// null/empty/any letter unsupported.
+int filament_panel_text_quad_count(const char* text);
 // Button under panel u/v, or -1 in a gap / above /
 // below / non-finite. u/v are UiHit coordinates.
 int filament_panel_button_at(double u, double v);
@@ -212,6 +262,18 @@ struct FilamentPanelPlan {
         [kFilamentPanelButtonCount][16] = {};
     double button_bounding_half_extent[3] = {0.12, 0.18,
                                              0.001};
+    // M19.38 text: labels (button order) then title,
+    // merged panel-local quads; counts let callers
+    // (and the harness) slice per string.
+    std::vector<FilamentCubeVertex> text_vertices;
+    std::vector<uint32_t> text_indices;
+    size_t label_quad_counts[kFilamentPanelButtonCount] =
+        {0, 0, 0};
+    size_t title_quad_count = 0;
+    double text_world_matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0,
+                                    0, 0, 1, 0, 0, 0, 0, 1};
+    double text_bounding_half_extent[3] = {0.45, 0.3,
+                                           0.02};
     std::vector<FilamentPanelCreateStep> creation_order;
     std::vector<FilamentPanelTeardownStep> teardown_order;
     std::vector<std::string> blockers;

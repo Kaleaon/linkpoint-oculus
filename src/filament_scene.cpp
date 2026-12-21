@@ -59,8 +59,34 @@ filament::math::mat4 to_mat4(const double m[16]) {
 void XrFilamentScene::rollback_create(
     filament::Engine* engine) {
     if (engine != nullptr) {
-        // Buttons first (created last; instances
-        // borrow the cube material).
+        // Panel text first (created last; its instance
+        // borrows the cube material).
+        if (scene_ != nullptr && text_entity_) {
+            scene_->remove(text_entity_);
+        }
+        if (text_entity_) {
+            engine->getRenderableManager().destroy(
+                text_entity_);
+            engine->getTransformManager().destroy(
+                text_entity_);
+            utils::EntityManager::get().destroy(
+                text_entity_);
+            text_entity_ = utils::Entity{};
+        }
+        if (text_instance_ != nullptr) {
+            engine->destroy(text_instance_);
+            text_instance_ = nullptr;
+        }
+        if (text_indices_ != nullptr) {
+            engine->destroy(text_indices_);
+            text_indices_ = nullptr;
+        }
+        if (text_vertices_ != nullptr) {
+            engine->destroy(text_vertices_);
+            text_vertices_ = nullptr;
+        }
+        // Buttons next (instances borrow the cube
+        // material).
         for (size_t button = kFilamentPanelButtonCount;
              button-- > 0;) {
             if (scene_ != nullptr &&
@@ -576,6 +602,72 @@ FilamentSceneDecision XrFilamentScene::create(
                    button_entities_[button]);
         scene_->addEntity(button_entities_[button]);
     }
+
+    // M19.38 panel text: merged glyph quads
+    // (SPIN/RAYS/CUBE labels + LINKPOINT title) from
+    // the plan, shared cube material with white
+    // uColor (vertex shade carries dark/white), own
+    // buffers/instance/entity, in scene. Static —
+    // update_panel never touches it.
+    text_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(static_cast<uint32_t>(
+                panel_plan.text_vertices.size()))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    text_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            panel_plan.text_vertices.data(),
+            panel_plan.text_vertices.size() *
+                sizeof(FilamentCubeVertex)));
+    text_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(static_cast<uint32_t>(
+                panel_plan.text_indices.size()))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    text_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            panel_plan.text_indices.data(),
+            panel_plan.text_indices.size() *
+                sizeof(uint32_t)));
+    text_instance_ = cube_material_->createInstance();
+    text_instance_->setParameter(
+        "uColor", filament::math::float4(1.0f, 1.0f, 1.0f,
+                                         1.0f));
+    text_entity_ = utils::EntityManager::get().create();
+    filament_engine->getTransformManager().create(
+        text_entity_, filament::TransformManager::Instance{},
+        to_mat4(panel_plan.text_world_matrix));
+    filament::RenderableManager::Builder(1)
+        .boundingBox(
+            {{0.0f, 0.0f, 0.0f},
+             {static_cast<float>(
+                  panel_plan.text_bounding_half_extent[0]),
+              static_cast<float>(
+                  panel_plan.text_bounding_half_extent[1]),
+              static_cast<float>(
+                  panel_plan
+                      .text_bounding_half_extent[2])}})
+        .material(0, text_instance_)
+        .geometry(0,
+                  filament::RenderableManager::
+                      PrimitiveType::TRIANGLES,
+                  text_vertices_, text_indices_)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*filament_engine, text_entity_);
+    scene_->addEntity(text_entity_);
     return begun;
 }
 
@@ -776,9 +868,27 @@ FilamentSceneDecision XrFilamentScene::destroy(
     // Scene, Renderer — before swapchains/Engine.
     filament::Engine* filament_engine = engine.engine();
     if (filament_engine != nullptr) {
-        // Buttons first (created last), then panel —
-        // instances borrow the cube material, so they
-        // die before it.
+        // Panel text first (created last), then
+        // buttons, then panel — instances borrow the
+        // cube material, so they die before it.
+        if (scene_ != nullptr && text_entity_) {
+            scene_->remove(text_entity_);
+        }
+        if (text_entity_) {
+            filament_engine->getRenderableManager()
+                .destroy(text_entity_);
+            filament_engine->getTransformManager()
+                .destroy(text_entity_);
+            utils::EntityManager::get().destroy(
+                text_entity_);
+            text_entity_ = utils::Entity{};
+        }
+        filament_engine->destroy(text_instance_);
+        text_instance_ = nullptr;
+        filament_engine->destroy(text_indices_);
+        text_indices_ = nullptr;
+        filament_engine->destroy(text_vertices_);
+        text_vertices_ = nullptr;
         for (size_t button = kFilamentPanelButtonCount;
              button-- > 0;) {
             if (scene_ != nullptr &&

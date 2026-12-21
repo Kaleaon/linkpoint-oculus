@@ -1405,6 +1405,24 @@ for it. Full queue in docs/M19-CI.md.
   text. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
+- [x] M19.38 Panel text labels (Dec 21, 2026):
+  SPIN / RAYS / CUBE on the buttons and a LINKPOINT
+  title above them, drawn as geometry from a
+  built-in 5x7 bitmap font (no font asset): one
+  quad per lit pixel, all four strings merged into
+  one buffer/entity sharing the cube material
+  (dark vertex shade on the bright buttons, white
+  title), labels 5 mm in front of the button faces,
+  created last / torn down first. Pure plan carries
+  glyph coverage (only the 15 needed letters;
+  anything else refused), per-string quad counts,
+  bounds inside buttons/panel, CCW winding. 6 new
+  harness checks; stub 10041/0, SDK 10038/0. No
+  runtime here, so label legibility not exercised.
+  Next is first hardware run.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

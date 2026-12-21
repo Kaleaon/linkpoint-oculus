@@ -6245,6 +6245,193 @@ int main(int argc, char** argv) {
                                 "off, cube on") !=
                       std::string::npos,
                   "panel buttons: summary clicks+toggles");
+            // --- M19.38: panel text labels ----------
+            // Glyph coverage: every letter the four
+            // strings need exists and lights pixels;
+            // unsupported/lowercase/out-of-range refuse.
+            bool glyphs_ok = true;
+            for (const char* text :
+                 {"SPIN", "RAYS", "CUBE", "LINKPOINT"})
+                glyphs_ok = glyphs_ok &&
+                            filament_panel_text_quad_count(
+                                text) > 0;
+            for (char letter : std::string("SPINRAYCUBELKOT"))
+                glyphs_ok =
+                    glyphs_ok &&
+                    filament_panel_glyph_supported(letter);
+            check(glyphs_ok &&
+                      !filament_panel_glyph_supported('?') &&
+                      !filament_panel_glyph_supported('s') &&
+                      !filament_panel_glyph_supported(' ') &&
+                      filament_panel_text_quad_count("SPIN?") ==
+                          -1 &&
+                      filament_panel_text_quad_count("") == -1 &&
+                      filament_panel_text_quad_count(nullptr) ==
+                          -1 &&
+                      filament_panel_glyph_pixel('S', 1, 0) &&
+                      !filament_panel_glyph_pixel('S', 0, 0) &&
+                      filament_panel_glyph_pixel('I', 2, 3) &&
+                      !filament_panel_glyph_pixel('I', 5, 0) &&
+                      !filament_panel_glyph_pixel('I', 0, 7) &&
+                      !filament_panel_glyph_pixel('?', 0, 0),
+                  "panel text: glyph coverage + refusals");
+            // Counts: per-string quads match the helper,
+            // merged buffers are 4 verts / 6 indices per
+            // quad, blocked plan carries no text.
+            const size_t text_quads =
+                panel_plan.label_quad_counts[0] +
+                panel_plan.label_quad_counts[1] +
+                panel_plan.label_quad_counts[2] +
+                panel_plan.title_quad_count;
+            check(panel_plan.label_quad_counts[0] ==
+                          static_cast<size_t>(
+                              filament_panel_text_quad_count(
+                                  "SPIN")) &&
+                      panel_plan.label_quad_counts[1] ==
+                          static_cast<size_t>(
+                              filament_panel_text_quad_count(
+                                  "RAYS")) &&
+                      panel_plan.label_quad_counts[2] ==
+                          static_cast<size_t>(
+                              filament_panel_text_quad_count(
+                                  "CUBE")) &&
+                      panel_plan.title_quad_count ==
+                          static_cast<size_t>(
+                              filament_panel_text_quad_count(
+                                  "LINKPOINT")) &&
+                      panel_plan.text_vertices.size() ==
+                          text_quads * 4 &&
+                      panel_plan.text_indices.size() ==
+                          text_quads * 6 &&
+                      build_filament_panel_plan(0)
+                          .text_vertices.empty(),
+                  "panel text: quad counts, merged buffers");
+            // Bounds: each label inside its button's
+            // x/y extent at label depth; title inside
+            // the panel, above the button tops, at
+            // button-front depth.
+            bool bounds_ok = true;
+            size_t quad_cursor = 0;
+            for (size_t button = 0;
+                 button < kFilamentPanelButtonCount;
+                 ++button) {
+                const double cx =
+                    kFilamentPanelButtonCenterXM[button];
+                for (size_t q = 0;
+                     q < panel_plan.label_quad_counts[button];
+                     ++q, ++quad_cursor)
+                    for (size_t v = 0; v < 4; ++v) {
+                        const auto& vertex = panel_plan
+                            .text_vertices[quad_cursor * 4 + v];
+                        bounds_ok =
+                            bounds_ok &&
+                            vertex.position[0] >=
+                                cx -
+                                    kFilamentPanelButtonWidthM /
+                                        2 &&
+                            vertex.position[0] <=
+                                cx +
+                                    kFilamentPanelButtonWidthM /
+                                        2 &&
+                            std::fabs(vertex.position[1]) <=
+                                kFilamentPanelButtonHeightM /
+                                    2 &&
+                            std::fabs(vertex.position[2] -
+                                      kFilamentPanelLabelFrontZM) <
+                                1e-6;
+                    }
+            }
+            for (size_t q = 0;
+                 q < panel_plan.title_quad_count;
+                 ++q, ++quad_cursor)
+                for (size_t v = 0; v < 4; ++v) {
+                    const auto& vertex = panel_plan
+                        .text_vertices[quad_cursor * 4 + v];
+                    bounds_ok =
+                        bounds_ok &&
+                        std::fabs(vertex.position[0]) <=
+                            kFilamentPanelWidthM / 2 &&
+                        vertex.position[1] >
+                            kFilamentPanelButtonHeightM / 2 &&
+                        vertex.position[1] <=
+                            kFilamentPanelHeightM / 2 &&
+                        std::fabs(vertex.position[2] -
+                                  kFilamentPanelButtonFrontZM) <
+                            1e-6;
+                }
+            check(bounds_ok && quad_cursor == text_quads,
+                  "panel text: labels in buttons, title "
+                  "above");
+            // Winding/facing: every quad CCW from +z
+            // (positive signed area), indices in range.
+            bool winding_ok = true;
+            for (size_t q = 0; q < text_quads; ++q) {
+                const auto& a =
+                    panel_plan.text_vertices[q * 4];
+                const auto& b =
+                    panel_plan.text_vertices[q * 4 + 1];
+                const auto& c =
+                    panel_plan.text_vertices[q * 4 + 2];
+                const double area2 =
+                    (b.position[0] - a.position[0]) *
+                        (c.position[1] - a.position[1]) -
+                    (b.position[1] - a.position[1]) *
+                        (c.position[0] - a.position[0]);
+                winding_ok = winding_ok && area2 > 0 &&
+                             panel_plan.text_indices[q * 6] ==
+                                 q * 4 &&
+                             panel_plan.text_indices[q * 6 + 5] ==
+                                 q * 4 + 3;
+            }
+            check(winding_ok,
+                  "panel text: quads CCW from +z");
+            // Shades + placement: dark labels, white
+            // title, panel-translation world matrix,
+            // summary names the labels.
+            const size_t title_first =
+                (text_quads - panel_plan.title_quad_count) *
+                4;
+            check(std::fabs(panel_plan.text_vertices[0]
+                                .color[0] -
+                            kFilamentPanelLabelShade) < 1e-6 &&
+                      std::fabs(panel_plan
+                                    .text_vertices[title_first]
+                                    .color[0] -
+                                kFilamentPanelTitleShade) <
+                          1e-6 &&
+                      near3(&panel_plan.text_world_matrix[12],
+                            -1.2, 1.5, -2.0) &&
+                      filament_panel_plan_summary(panel_plan)
+                              .find("SPIN/RAYS/CUBE") !=
+                          std::string::npos &&
+                      filament_panel_plan_summary(panel_plan)
+                              .find("LINKPOINT") !=
+                          std::string::npos,
+                  "panel text: shades, matrix, summary");
+            // Label width derives from the button: the
+            // SPIN span fits with margin both sides and
+            // is centred on its column.
+            double spin_min = 1e9, spin_max = -1e9;
+            for (size_t v = 0;
+                 v < panel_plan.label_quad_counts[0] * 4;
+                 ++v) {
+                spin_min = std::min(
+                    spin_min,
+                    static_cast<double>(
+                        panel_plan.text_vertices[v]
+                            .position[0]));
+                spin_max = std::max(
+                    spin_max,
+                    static_cast<double>(
+                        panel_plan.text_vertices[v]
+                            .position[0]));
+            }
+            check(spin_max - spin_min <=
+                          kFilamentPanelButtonWidthM - 0.02 &&
+                      std::fabs((spin_min + spin_max) / 2 -
+                                kFilamentPanelButtonCenterXM[0]) <
+                          1e-6,
+                  "panel text: SPIN centred, fits button");
         }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;

@@ -1189,6 +1189,22 @@ proof; no runtime draws or clicks them.
 10032 / 0). UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.38 panel text labels
+
+SPIN / RAYS / CUBE labels on the buttons plus a
+LINKPOINT title above them, as glyph-quad geometry
+from a built-in 5x7 bitmap font (no font asset or
+download): one merged buffer/entity sharing the
+cube material, dark labels on the bright hues,
+white title, created last and torn down first.
+CI's filament-windows job is the compile/link
+proof; no runtime draws them, so legibility at
+headset distance is unexercised.
+
+6 new harness checks (stub 10041 / 0, SDK
+10038 / 0). UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
