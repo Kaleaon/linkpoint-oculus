@@ -1,23 +1,32 @@
-# CI for linkpoint-oculus (M19.1, Dec 20, 2026).
+# CI for linkpoint-oculus (M19.1 Dec 20, 2026; OpenXR SDK M19.2).
 #
-# Until now nothing had ever compiled the Win32 half of this shell:
-# development happens on a Linux VM with no MSVC, no Windows SDK,
-# no OpenXR runtime and no headset, so src/mirror_window.cpp,
-# src/http_winhttp.cpp and the wWinMain entry were written against
-# the docs and labelled UNVERIFIED-ON-WINDOWS. This workflow is the
-# first Windows build: windows-latest (MSVC) builds the real viewer
-# executable and runs the probe harness against the mock base, and
-# ubuntu-latest builds the console entry and runs the same harness,
-# so a change that breaks either platform fails here instead of on
+# Development happens on a Linux VM with no MSVC, no Windows SDK,
+# no OpenXR runtime and no headset, so the Win32 half of this
+# shell (src/mirror_window.cpp, src/http_winhttp.cpp, the
+# wWinMain entry) was written against the docs and labelled
+# UNVERIFIED-ON-WINDOWS until this workflow first compiled it:
+# windows-latest (MSVC) builds the real viewer executable and
+# runs the probe harness against the mock base, ubuntu-latest
+# builds the console entry and runs the same harness, so a
+# change that breaks either platform fails here instead of on
 # Joe's PC.
 #
-# What CI does NOT prove: no OpenXR SDK is installed on the runner,
-# so the probe builds its honest no-runtime stub, and there is no
-# Rift and no real linkpoint_base.dll — UNVERIFIED-ON-HEADSET and
+# M19.2: the Khronos OpenXR SDK (pinned below, sha256-verified)
+# is built on the runner and LINKPOINT_OCULUS_REQUIRE_OPENXR=ON
+# makes configure fail rather than silently fall back to the
+# no-runtime probe stub — the real xr_probe.cpp path now
+# compiles and links the loader on both platforms. The loader
+# DLL is copied beside the Windows executables (CMake) and
+# shipped in the artifact, or the viewer would not start on a
+# machine with no SDK installed.
+#
+# What CI does NOT prove: there is no Rift, no OpenXR runtime
+# and no real linkpoint_base.dll on the runner, so the probe
+# answers honestly absent there — UNVERIFIED-ON-HEADSET and
 # UNVERIFIED-AGAINST-REAL-DLL stand until a hardware run. The
-# uploaded Windows executable is that same stub-probe build: it
-# opens the mirror window and says no runtime / not linked rather
-# than faking either.
+# uploaded Windows executable opens the mirror window and says
+# no runtime / not linked rather than faking either; on a PC
+# with a Rift runtime the same build probes it for real.
 name: CI
 
 on:
@@ -33,6 +42,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  OPENXR_SDK_VERSION: "1.1.65"
+  OPENXR_SDK_SHA256: "24594e93e43c93f734c55f6f857ed3950583f087636c36e1548ca7759bdbf329"
+
 jobs:
   build:
     name: ${{ matrix.os }}
@@ -44,8 +57,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Fetch OpenXR SDK source (pinned, sha256-verified)
+        shell: bash
+        run: |
+          curl -fsSL -o openxr-sdk.tar.gz \
+            "https://github.com/KhronosGroup/OpenXR-SDK-Source/releases/download/release-${OPENXR_SDK_VERSION}/OpenXR-SDK-Source-release-${OPENXR_SDK_VERSION}.tar.gz"
+          echo "${OPENXR_SDK_SHA256}  openxr-sdk.tar.gz" | sha256sum -c -
+          tar -xzf openxr-sdk.tar.gz
+          mv "OpenXR-SDK-Source-release-${OPENXR_SDK_VERSION}" openxr-sdk
+
+      - name: Build and install OpenXR loader
+        run: >-
+          cmake -S openxr-sdk -B openxr-build
+          -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_API_LAYERS=OFF
+          -DBUILD_TESTS=OFF
+          -DBUILD_CONFORMANCE_TESTS=OFF
+          -DBUILD_SDK_TESTS=OFF
+          -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/openxr-install"
+          && cmake --build openxr-build --config Release --parallel
+          && cmake --install openxr-build --config Release
+
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="${{ github.workspace }}/openxr-install"
+          -DLINKPOINT_OCULUS_REQUIRE_OPENXR=ON
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -58,6 +95,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linkpoint-oculus-windows-${{ github.sha }}
-          path: build/Release/linkpoint-oculus.exe
+          path: |
+            build/Release/linkpoint-oculus.exe
+            build/Release/openxr_loader.dll
           if-no-files-found: error
           retention-days: 14

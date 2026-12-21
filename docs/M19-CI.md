@@ -61,12 +61,40 @@ instead of 9. Everything else — the whole core
 library, `main.cpp`, `http_winhttp.cpp`, the harness
 executable — compiled under MSVC on that first run.
 
+- [x] **M19.2 OpenXR SDK in CI: the real probe path
+  compiles** (Dec 20, 2026): the workflow fetches the
+  Khronos OpenXR SDK source pinned at 1.1.65
+  (sha256-verified against the release digest), builds
+  and installs just the loader (no API layers, tests,
+  conformance or samples), and configures this shell
+  with `CMAKE_PREFIX_PATH` at that install plus the new
+  `LINKPOINT_OCULUS_REQUIRE_OPENXR=ON` — configure now
+  fails instead of silently falling back to the
+  no-runtime stub, so the real `xr_probe.cpp` path
+  cannot stop compiling unnoticed. CMake copies runtime
+  DLLs beside the Windows viewer and harness
+  (`TARGET_RUNTIME_DLLS`): the loader is a DLL, and
+  without `openxr_loader.dll` next to it the uploaded
+  executable would not even start on a machine with no
+  SDK; the artifact now ships both files. Verified
+  locally first on Linux against the same pinned SDK:
+  loader built and installed, shell configured with
+  the require flag, harness 9481 checks / 0 failures
+  (two fewer than the stub build — the SDK probe check
+  replaces the three stub-honesty checks), console
+  entry reports `xrCreateInstance failed` honestly
+  with no runtime present. The stub build still
+  configures and passes unchanged when no SDK is
+  given and the require flag is off.
+
 ## What CI does not prove
 
-- No OpenXR SDK on the runner: the probe builds its
-  honest no-runtime stub. The uploaded executable
-  opens the mirror window and says no runtime / not
-  linked; it does not fake either.
+- No OpenXR *runtime* on the runner: the real probe
+  runs and answers honestly absent there. The uploaded
+  executable opens the mirror window and says no
+  runtime / not linked; it does not fake either. On a
+  PC with a Rift runtime the same build probes it for
+  real — that run is still owed.
 - No Rift, no Touch controllers, no real
   `linkpoint_base.dll`: UNVERIFIED-ON-HEADSET and
   UNVERIFIED-AGAINST-REAL-DLL stand until a hardware

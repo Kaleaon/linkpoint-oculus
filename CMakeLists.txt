@@ -12,16 +12,52 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Install the OpenXR SDK on a Windows dev machine and pass
 # -DOPENXR_SDK_DIR=<path> (or have openxr_loader on the CMake path).
 set(OPENXR_SDK_DIR "" CACHE PATH "OpenXR SDK root (include/ + loader lib)")
+# CI sets this ON (M19.2): a configure that silently falls back to
+# the stub there would stop compiling the real probe path without
+# anyone noticing, which is the exact failure M19 exists to catch.
+option(LINKPOINT_OCULUS_REQUIRE_OPENXR
+       "Fail configure if the OpenXR SDK is not found" OFF)
 find_package(OpenXR QUIET)
 if(OpenXR_FOUND)
     set(LPOCULUS_HAVE_OPENXR ON)
+    message(STATUS "linkpoint-oculus: OpenXR SDK found "
+                   "(${OpenXR_VERSION}) — building the real probe")
 elseif(OPENXR_SDK_DIR)
     set(LPOCULUS_HAVE_OPENXR ON)
+    message(STATUS "linkpoint-oculus: OpenXR SDK at ${OPENXR_SDK_DIR} "
+                   "— building the real probe")
+elseif(LINKPOINT_OCULUS_REQUIRE_OPENXR)
+    message(FATAL_ERROR
+        "linkpoint-oculus: LINKPOINT_OCULUS_REQUIRE_OPENXR is ON but "
+        "no OpenXR SDK was found (set CMAKE_PREFIX_PATH to an SDK "
+        "install or OPENXR_SDK_DIR to an SDK root)")
 else()
     set(LPOCULUS_HAVE_OPENXR OFF)
     message(STATUS "linkpoint-oculus: OpenXR SDK not found — building with "
                    "the no-runtime probe stub (honest Absent, no fake session)")
 endif()
+
+# On Windows the loader is a DLL (Khronos default DYNAMIC_LOADER=ON):
+# an executable linked against it will not even start unless
+# openxr_loader.dll sits beside it. Copy runtime DLLs next to every
+# executable we ship or test, so the harness runs under ctest and
+# the uploaded viewer starts on a machine with no SDK installed.
+function(lpoculus_copy_runtime_dlls target)
+    if(WIN32 AND LPOCULUS_HAVE_OPENXR)
+        if(OpenXR_FOUND)
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    $<TARGET_RUNTIME_DLLS:${target}>
+                    $<TARGET_FILE_DIR:${target}>
+                COMMAND_EXPAND_LISTS)
+        elseif(EXISTS "${OPENXR_SDK_DIR}/bin/openxr_loader.dll")
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${OPENXR_SDK_DIR}/bin/openxr_loader.dll"
+                    $<TARGET_FILE_DIR:${target}>)
+        endif()
+    endif()
+endfunction()
 
 # --- linkpoint-base -------------------------------------------------------
 # The shared core compiles to a native Windows DLL (mingwX64) with a
@@ -140,6 +176,7 @@ else()
     message(STATUS "linkpoint-oculus: non-Windows build is the console "
                    "status entry only — the mirror window is Win32")
 endif()
+lpoculus_copy_runtime_dlls(linkpoint-oculus)
 
 # --- M1 probe harness -------------------------------------------------------
 # Platform-independent logic/link check: XR math vs the base seam's
@@ -396,6 +433,7 @@ endif()
 add_executable(probe_harness
     tools/probe_harness.cpp)
 target_link_libraries(probe_harness PRIVATE lpoculus_core)
+lpoculus_copy_runtime_dlls(probe_harness)
 
 enable_testing()
 # Fake linkpoint-base for the harness: answers lp_login from the

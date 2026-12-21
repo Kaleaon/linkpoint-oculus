@@ -2,10 +2,11 @@
 //
 //  * LINKPOINT_OCULUS_HAVE_OPENXR: real probe against the OpenXR
 //    loader (xrCreateInstance / xrGetSystem / xrGetSystemProperties).
-//    Windows + Rift is the target; this code is written against the
-//    OpenXR 1.x spec and is UNVERIFIED-ON-WINDOWS until it runs
-//    there — it has never been compiled against the SDK on the
-//    Linux development VM (no SDK, no headset, disk floor).
+//    Windows + Rift is the target. First compiled against the
+//    real SDK (1.1.65) Dec 20, 2026 (M19.2): locally on Linux and
+//    in CI on windows-latest, where it links the Khronos loader
+//    and answers honestly absent on a runner with no runtime.
+//    UNVERIFIED-ON-HEADSET until it runs against a Rift runtime.
 //  * otherwise: the honest no-runtime stub, same contract as the
 //    base seam's lp_xr_probe_no_runtime.
 #include "linkpoint_oculus/xr_probe.h"

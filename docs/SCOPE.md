@@ -569,6 +569,18 @@ for it. Full queue in docs/M19-CI.md.
   stand; a green Windows job retires
   UNVERIFIED-ON-WINDOWS for compilation and the harness
   only.
+- [x] M19.2 OpenXR SDK in CI (Dec 20, 2026): the
+  workflow builds the Khronos loader from the pinned,
+  sha256-verified 1.1.65 SDK source and configures
+  with `LINKPOINT_OCULUS_REQUIRE_OPENXR=ON`, so the
+  real `xr_probe.cpp` path compiles and links on both
+  runners and a silent fallback to the stub fails
+  configure. CMake copies `openxr_loader.dll` beside
+  the Windows executables and the artifact ships it.
+  Local Linux proof against the same SDK: harness
+  9481/0, probe honestly absent with no runtime.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+  stand — see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 
