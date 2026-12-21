@@ -26,6 +26,8 @@
 // the rays. M19.39: the teleport landing marker is
 // built there too, against the pre-frame locomotion
 // snapshot, and fed to the scene the same way.
+// M19.40: the ground grid is static scene content;
+// the probe only records its creation.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -292,6 +294,18 @@ static std::string teleport_marker_segment(
     return out;
 }
 
+// M19.40: the ground-grid segment, appended after
+// the teleport-marker segment in every summary
+// shape. The grid is static and in the scene from
+// creation, so there is no per-frame count: created
+// says in scene, otherwise not created plainly.
+static std::string ground_grid_segment(
+    const FilamentFrameProbe& probe) {
+    return probe.ground_grid_created
+               ? ", ground grid in scene"
+               : ", ground grid not created";
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -320,6 +334,7 @@ static std::string touch_segment(
         out += aim_ray_segment(probe);
         out += panel_segment(probe);
         out += teleport_marker_segment(probe);
+        out += ground_grid_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -335,6 +350,7 @@ static std::string touch_segment(
         out += aim_ray_segment(probe);
         out += panel_segment(probe);
         out += teleport_marker_segment(probe);
+        out += ground_grid_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -350,6 +366,7 @@ static std::string touch_segment(
     out += aim_ray_segment(probe);
     out += panel_segment(probe);
     out += teleport_marker_segment(probe);
+    out += ground_grid_segment(probe);
     return out;
 }
 
@@ -743,6 +760,8 @@ FilamentFrameProbe probe_filament_frame(
                 out.panel_created = scene->panel_created();
                 out.teleport_marker_created =
                     scene->teleport_marker_created();
+                out.ground_grid_created =
+                    scene->ground_grid_created();
             } else {
                 out.engine_broken = true;
                 note_reason(

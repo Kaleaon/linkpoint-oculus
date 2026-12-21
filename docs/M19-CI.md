@@ -1227,6 +1227,26 @@ distance is unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.40 ground grid
+
+A world-fixed ground grid (1 m spacing over
++/-8 m, thin flat quads 5 mm over y = 0, below the
+teleport marker ring, slate lines with red x /
+blue z axes) joins the scene at creation, static,
+so locomotion/teleport/snap turns have a floor
+reference on the first hardware run. Created
+before the marker (marker stays last-created /
+first-torn-down), shared cube material, summary
+names it in every shape. CI's filament-windows
+job is the compile/link proof; no runtime draws
+the grid, so legibility at headset distance is
+unexercised.
+
+6 new harness checks (stub 10058 / 0, SDK
+10055 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

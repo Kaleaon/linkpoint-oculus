@@ -88,6 +88,33 @@ void XrFilamentScene::rollback_create(
             engine->destroy(marker_vertices_);
             marker_vertices_ = nullptr;
         }
+        // Ground grid next (created before the
+        // marker, in scene from creation; its instance
+        // borrows the cube material).
+        if (scene_ != nullptr && grid_entity_) {
+            scene_->remove(grid_entity_);
+        }
+        if (grid_entity_) {
+            engine->getRenderableManager().destroy(
+                grid_entity_);
+            engine->getTransformManager().destroy(
+                grid_entity_);
+            utils::EntityManager::get().destroy(
+                grid_entity_);
+            grid_entity_ = utils::Entity{};
+        }
+        if (grid_instance_ != nullptr) {
+            engine->destroy(grid_instance_);
+            grid_instance_ = nullptr;
+        }
+        if (grid_indices_ != nullptr) {
+            engine->destroy(grid_indices_);
+            grid_indices_ = nullptr;
+        }
+        if (grid_vertices_ != nullptr) {
+            engine->destroy(grid_vertices_);
+            grid_vertices_ = nullptr;
+        }
         // Panel text next (its instance borrows the
         // cube material).
         if (scene_ != nullptr && text_entity_) {
@@ -281,6 +308,13 @@ FilamentSceneDecision XrFilamentScene::create(
     if (!panel_plan.ready()) {
         return failed(lifecycle_,
                       panel_plan.blockers[0].c_str());
+    }
+    const FilamentGroundGridPlan grid_plan =
+        build_filament_ground_grid_plan(
+            kCubeMaterialPackage_size);
+    if (!grid_plan.ready()) {
+        return failed(lifecycle_,
+                      grid_plan.blockers[0].c_str());
     }
     const FilamentTeleportMarkerPlan marker_plan =
         build_filament_teleport_marker_plan(
@@ -705,6 +739,82 @@ FilamentSceneDecision XrFilamentScene::create(
         .build(*filament_engine, text_entity_);
     scene_->addEntity(text_entity_);
 
+    // M19.40 ground grid, in plan order: merged line
+    // quads, an instance of the cube's material
+    // (white; vertex colours carry slate/red/blue),
+    // entity + identity transform (quads already sit
+    // at world height), renderable, in scene. Static
+    // — no per-frame update touches it. Created
+    // before the marker so the marker stays
+    // last-created / first-torn-down.
+    grid_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(static_cast<uint32_t>(
+                grid_plan.vertices.size()))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    grid_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            grid_plan.vertices.data(),
+            grid_plan.vertices.size() *
+                sizeof(FilamentCubeVertex)));
+    grid_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(static_cast<uint32_t>(
+                grid_plan.indices.size()))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    grid_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            grid_plan.indices.data(),
+            grid_plan.indices.size() * sizeof(uint32_t)));
+    grid_instance_ = cube_material_->createInstance();
+    grid_instance_->setParameter(
+        "uColor",
+        filament::math::float4(
+            static_cast<float>(grid_plan.u_color[0]),
+            static_cast<float>(grid_plan.u_color[1]),
+            static_cast<float>(grid_plan.u_color[2]),
+            static_cast<float>(grid_plan.u_color[3])));
+    grid_entity_ = utils::EntityManager::get().create();
+    filament_engine->getTransformManager().create(
+        grid_entity_,
+        filament::TransformManager::Instance{},
+        filament::math::mat4());
+    filament::RenderableManager::Builder(1)
+        .boundingBox(
+            {{static_cast<float>(
+                  grid_plan.bounding_center[0]),
+              static_cast<float>(
+                  grid_plan.bounding_center[1]),
+              static_cast<float>(
+                  grid_plan.bounding_center[2])},
+             {static_cast<float>(
+                  grid_plan.bounding_half_extent[0]),
+              static_cast<float>(
+                  grid_plan.bounding_half_extent[1]),
+              static_cast<float>(
+                  grid_plan.bounding_half_extent[2])}})
+        .material(0, grid_instance_)
+        .geometry(0,
+                  filament::RenderableManager::
+                      PrimitiveType::TRIANGLES,
+                  grid_vertices_, grid_indices_)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*filament_engine, grid_entity_);
+    scene_->addEntity(grid_entity_);
+
     // M19.39 teleport landing marker, in plan order:
     // ring buffers, an instance of the cube's material
     // (green), entity + identity transform, renderable.
@@ -1019,9 +1129,10 @@ FilamentSceneDecision XrFilamentScene::destroy(
     filament::Engine* filament_engine = engine.engine();
     if (filament_engine != nullptr) {
         // Teleport marker first (created last; removal
-        // only when in scene), then panel text, then
-        // buttons, then panel — instances borrow the
-        // cube material, so they die before it.
+        // only when in scene), then ground grid, then
+        // panel text, then buttons, then panel —
+        // instances borrow the cube material, so they
+        // die before it.
         if (scene_ != nullptr && marker_in_scene_) {
             scene_->remove(marker_entity_);
             marker_in_scene_ = false;
@@ -1041,6 +1152,24 @@ FilamentSceneDecision XrFilamentScene::destroy(
         marker_indices_ = nullptr;
         filament_engine->destroy(marker_vertices_);
         marker_vertices_ = nullptr;
+        if (scene_ != nullptr && grid_entity_) {
+            scene_->remove(grid_entity_);
+        }
+        if (grid_entity_) {
+            filament_engine->getRenderableManager()
+                .destroy(grid_entity_);
+            filament_engine->getTransformManager()
+                .destroy(grid_entity_);
+            utils::EntityManager::get().destroy(
+                grid_entity_);
+            grid_entity_ = utils::Entity{};
+        }
+        filament_engine->destroy(grid_instance_);
+        grid_instance_ = nullptr;
+        filament_engine->destroy(grid_indices_);
+        grid_indices_ = nullptr;
+        filament_engine->destroy(grid_vertices_);
+        grid_vertices_ = nullptr;
         if (scene_ != nullptr && text_entity_) {
             scene_->remove(text_entity_);
         }

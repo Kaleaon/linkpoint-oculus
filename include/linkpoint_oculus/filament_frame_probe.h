@@ -112,7 +112,10 @@
 // feeds it to the scene beside the rays/panel. A
 // non-converted frame hides it. Shown/hidden counts
 // cover only present-verified rendered frames, same
-// discipline.
+// discipline. M19.40: the scene also carries the
+// static world-fixed ground grid
+// (filament_ground_grid_plan.h) from creation; the
+// probe only records that it was created.
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -226,6 +229,11 @@ struct FilamentFrameProbe {
     uint32_t teleport_marker_shown_frames = 0;
     uint32_t teleport_marker_hidden_frames = 0;
     std::string teleport_marker_last_blocker;
+    // M19.40: ground grid created with the scene and
+    // in it from creation (static, world-fixed; no
+    // per-frame decision to count). False = no scene
+    // ever created it; the summary says not created.
+    bool ground_grid_created = false;
     std::vector<std::string> decision_blockers;
     XrSwapchainClearProbe clear_probe;
     std::vector<std::string> blockers;
@@ -257,8 +265,9 @@ FilamentFrameProbe probe_filament_frame(
 // not applied, aim rays not shown". Every shape names
 // the joined Touch outcome (M19.30), the locomotion
 // application (M19.31), the aim-ray outcome
-// (M19.35), the panel outcome (M19.36), and the
-// teleport-marker outcome (M19.39).
+// (M19.35), the panel outcome (M19.36), the
+// teleport-marker outcome (M19.39), and the
+// ground-grid outcome (M19.40).
 std::string filament_frame_summary(
     const FilamentFrameProbe& probe);
 

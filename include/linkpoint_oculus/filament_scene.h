@@ -53,6 +53,13 @@
 // the scene); update_teleport_marker feeds each
 // frame's marker plan in the same way, so the ring
 // joins/leaves the scene with the armed preview.
+// M19.40: create also creates the ground grid
+// (filament_ground_grid_plan.h — shared cube
+// material, white instance, vertex-coloured lines,
+// in the scene from creation, static); it is created
+// before the marker so the marker stays last-created
+// / first-torn-down, and the grid dies right after
+// it.
 // Scene
 // creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
@@ -81,6 +88,7 @@
 #include "linkpoint_oculus/filament_cube_plan.h"
 #include "linkpoint_oculus/filament_engine.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
+#include "linkpoint_oculus/filament_ground_grid_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
@@ -106,9 +114,10 @@ public:
     // Also creates the M19.27 spike cube from the same
     // SceneConfig the plan was built with, the M19.35
     // aim rays (out of scene until shown), the
-    // M19.36 panel (in scene, idle colour), and the
+    // M19.36 panel (in scene, idle colour), the
+    // M19.40 ground grid (in scene, static), and the
     // M19.39 teleport marker (out of scene until an
-    // armed preview resolves); a cube/ray/panel/
+    // armed preview resolves); a cube/ray/panel/grid/
     // marker-plan refusal fails creation by name (no
     // half scene).
     FilamentSceneDecision create(XrFilamentEngine& engine,
@@ -200,6 +209,9 @@ public:
     bool teleport_marker_in_scene() const {
         return marker_in_scene_;
     }
+    bool ground_grid_created() const {
+        return grid_entity_.getId() != 0;
+    }
     bool cube_in_scene() const { return cube_in_scene_; }
     bool cube_spin_enabled() const {
         return cube_spin_enabled_;
@@ -250,6 +262,14 @@ private:
     filament::VertexBuffer* text_vertices_ = nullptr;
     filament::IndexBuffer* text_indices_ = nullptr;
     utils::Entity text_entity_{};
+    // M19.40 ground grid: shared cube material, own
+    // instance/entity/buffers, in scene from creation
+    // (created before the marker, dies right after
+    // it).
+    filament::MaterialInstance* grid_instance_ = nullptr;
+    filament::VertexBuffer* grid_vertices_ = nullptr;
+    filament::IndexBuffer* grid_indices_ = nullptr;
+    utils::Entity grid_entity_{};
     // M19.39 teleport marker: shared cube material,
     // own instance/entity/buffers, out of scene until
     // shown (created last, dies first).

@@ -243,6 +243,7 @@
 #include "linkpoint_oculus/filament_engine_plan.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
 #include "linkpoint_oculus/filament_frame_probe.h"
+#include "linkpoint_oculus/filament_ground_grid_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
@@ -4963,7 +4964,8 @@ int main(int argc, char** argv) {
                   "frames, Touch not attempted: no Touch "
                   "setup ran, locomotion not applied, "
                   "aim rays not shown, panel not hovered, "
-                  "teleport marker not shown; "
+                  "teleport marker not shown, ground "
+                  "grid not created; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
         // M19.30: every summary shape names the joined
@@ -5006,7 +5008,8 @@ int main(int argc, char** argv) {
                   "runtime, Touch not attempted, "
                   "locomotion not applied, aim rays "
                   "not shown, panel not hovered, "
-                  "teleport marker not shown",
+                  "teleport marker not shown, ground "
+                  "grid not created",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
         // XR-space offset (see filament_frame_plan.h for
@@ -6790,6 +6793,181 @@ int main(int argc, char** argv) {
                       std::string::npos,
                   "teleport marker: summary counts + last "
                   "blocker");
+        }
+        // --- M19.40: ground grid ---------------------
+        // World-fixed line quads on y = 0 so locomotion
+        // is perceptible; axis lines coloured/wider,
+        // below the marker ring, named refusals
+        // (filament_ground_grid_plan.h).
+        {
+            auto nearf = [](double a, double b) {
+                return std::fabs(a - b) < 1e-6;
+            };
+            const FilamentGroundGridPlan grid_plan =
+                build_filament_ground_grid_plan(4096);
+            bool geometry_ok =
+                grid_plan.ready() &&
+                grid_plan.lines_per_direction ==
+                    kFilamentGroundGridLinesPerDirection &&
+                grid_plan.line_count() ==
+                    kFilamentGroundGridLineCount &&
+                grid_plan.vertices.size() ==
+                    kFilamentGroundGridVertexCount &&
+                grid_plan.indices.size() ==
+                    kFilamentGroundGridIndexCount;
+            for (const auto& vertex : grid_plan.vertices) {
+                geometry_ok =
+                    geometry_ok &&
+                    nearf(vertex.position[1],
+                         kFilamentGroundGridHeightM) &&
+                    std::fabs(vertex.position[0]) <=
+                        kFilamentGroundGridExtentM +
+                            kFilamentGroundGridAxisHalfWidthM +
+                            1e-6 &&
+                    std::fabs(vertex.position[2]) <=
+                        kFilamentGroundGridExtentM +
+                            kFilamentGroundGridAxisHalfWidthM +
+                            1e-6 &&
+                    vertex.color[3] == 1.0f;
+            }
+            for (size_t tri = 0;
+                 tri < grid_plan.indices.size(); tri += 3) {
+                const auto& a = grid_plan.vertices
+                    [grid_plan.indices[tri]];
+                const auto& b = grid_plan.vertices
+                    [grid_plan.indices[tri + 1]];
+                const auto& c = grid_plan.vertices
+                    [grid_plan.indices[tri + 2]];
+                // Top-face normal +y: cross(b-a, c-a).y.
+                const double normal_y =
+                    static_cast<double>(b.position[2] -
+                                        a.position[2]) *
+                        (c.position[0] - a.position[0]) -
+                    static_cast<double>(b.position[0] -
+                                        a.position[0]) *
+                        (c.position[2] - a.position[2]);
+                geometry_ok = geometry_ok && normal_y > 0.0 &&
+                    grid_plan.indices[tri] <
+                        kFilamentGroundGridVertexCount;
+            }
+            check(geometry_ok &&
+                      kFilamentGroundGridHeightM <
+                          kFilamentTeleportMarkerHeightM &&
+                      nearf(grid_plan.bounding_half_extent[0],
+                           kFilamentGroundGridExtentM) &&
+                      nearf(grid_plan.bounding_half_extent[2],
+                           kFilamentGroundGridExtentM) &&
+                      nearf(grid_plan.u_color[0], 1.0),
+                  "ground grid: counts/bounds/winding, "
+                  "below marker ring");
+            // Line placement: first x-line at z = -8,
+            // next 1 m over; the x axis (line 8) wider
+            // and red; the z axis (line 17 + 8) wider
+            // and blue; ordinary lines slate.
+            const auto& first = grid_plan.vertices[0];
+            const auto& second_line =
+                grid_plan.vertices[4];
+            const auto& x_axis =
+                grid_plan.vertices[8 * 4];
+            const auto& z_axis =
+                grid_plan.vertices[(17 + 8) * 4];
+            check(nearf(first.position[0],
+                       -kFilamentGroundGridExtentM) &&
+                      nearf(first.position[2],
+                           -kFilamentGroundGridExtentM -
+                               kFilamentGroundGridLineHalfWidthM) &&
+                      nearf(second_line.position[2] -
+                               first.position[2],
+                           kFilamentGroundGridSpacingM) &&
+                      nearf(x_axis.position[2],
+                           -kFilamentGroundGridAxisHalfWidthM) &&
+                      nearf(x_axis.color[0],
+                           kFilamentGroundGridXAxisColor[0]) &&
+                      nearf(z_axis.position[0],
+                           kFilamentGroundGridAxisHalfWidthM) &&
+                      nearf(z_axis.position[2],
+                           -kFilamentGroundGridExtentM) &&
+                      nearf(z_axis.color[2],
+                           kFilamentGroundGridZAxisColor[2]) &&
+                      nearf(first.color[0],
+                           kFilamentGroundGridLineColor[0]) &&
+                      filament_ground_grid_plan_summary(
+                          grid_plan)
+                              .find("34 lines") !=
+                          std::string::npos,
+                  "ground grid: spacing/extents, axis "
+                  "colours + width");
+            // Creation ends in scene; teardown starts
+            // by leaving it (marker still created after
+            // / torn down before the grid in the scene).
+            check(grid_plan.creation_order.size() == 6 &&
+                      grid_plan.creation_order.back() ==
+                          FilamentGroundGridCreateStep::
+                              kAddToScene &&
+                      grid_plan.teardown_order.size() == 6 &&
+                      grid_plan.teardown_order.front() ==
+                          FilamentGroundGridTeardownStep::
+                              kRemoveFromScene,
+                  "ground grid: creation/teardown order");
+            // Refusals by name: empty material, bad
+            // extent/spacing, non-dividing spacing,
+            // width swallowing spacing, sunk height.
+            FilamentGroundGridParams bad;
+            bad.extent_m = 0.0;
+            const bool extent_refused =
+                !build_filament_ground_grid_plan(4096, bad)
+                     .ready();
+            bad = FilamentGroundGridParams();
+            bad.spacing_m = 3.0;
+            const bool divide_refused =
+                !build_filament_ground_grid_plan(4096, bad)
+                     .ready();
+            bad = FilamentGroundGridParams();
+            bad.line_half_width_m = 0.5;
+            const bool width_refused =
+                !build_filament_ground_grid_plan(4096, bad)
+                     .ready();
+            bad = FilamentGroundGridParams();
+            bad.height_m = -0.01;
+            const bool height_refused =
+                !build_filament_ground_grid_plan(4096, bad)
+                     .ready();
+            check(!build_filament_ground_grid_plan(0)
+                       .ready() &&
+                      extent_refused && divide_refused &&
+                      width_refused && height_refused &&
+                      filament_ground_grid_plan_summary(
+                          build_filament_ground_grid_plan(0))
+                              .find("blocked") !=
+                          std::string::npos,
+                  "ground grid: bad params refused by "
+                  "name");
+            // Non-default shape: +/-2 m at 0.5 m is
+            // 9 lines per direction.
+            FilamentGroundGridParams small;
+            small.extent_m = 2.0;
+            small.spacing_m = 0.5;
+            const FilamentGroundGridPlan small_plan =
+                build_filament_ground_grid_plan(4096,
+                                                small);
+            check(small_plan.ready() &&
+                      small_plan.lines_per_direction == 9 &&
+                      small_plan.line_count() == 18 &&
+                      small_plan.vertices.size() == 72 &&
+                      small_plan.indices.size() == 108,
+                  "ground grid: custom extent/spacing");
+            // Summary segment in every shape: created
+            // says in scene, default says not created.
+            FilamentFrameProbe grid_probe = joined_probe;
+            grid_probe.ground_grid_created = true;
+            check(filament_frame_summary(grid_probe)
+                          .find("ground grid in scene") !=
+                      std::string::npos &&
+                      filament_frame_summary(joined_probe)
+                              .find("ground grid not "
+                                    "created") !=
+                          std::string::npos,
+                  "ground grid: summary segment");
         }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;

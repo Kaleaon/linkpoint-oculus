@@ -1457,6 +1457,33 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.40 Ground grid (Dec 21, 2026): a
+  world-fixed grid of thin flat quads (1 m spacing
+  over +/-8 m, 17 lines per direction, 2 cm lines /
+  4 cm axis lines, 5 mm over y = 0 — below the
+  teleport marker ring's 2 cm so the ring draws
+  over it, top face CCW from above) gives the scene
+  a floor reference, so locomotion/teleport/snap
+  turns are perceptible on the first hardware run
+  instead of cube/panel/rays/marker floating over
+  nothing. Slate ordinary lines, red x axis, blue
+  z axis (vertex colours, white uColor, shared cube
+  material, own buffers/entity), in the scene from
+  creation with no toggle and no per-frame update;
+  created before the teleport marker so the marker
+  stays last-created / first-torn-down. Pure plan
+  refuses bad parameters by name (non-finite /
+  non-positive extent or spacing, extent not a
+  whole number of spacings, line width swallowing
+  the spacing, sunk height, empty material).
+  Summary names the grid in every shape. 6 new
+  harness checks; stub 10058/0, SDK 10055/0. No
+  runtime here, so grid legibility not exercised.
+  Next is first hardware run.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
