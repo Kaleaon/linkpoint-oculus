@@ -1,0 +1,114 @@
+// filament_scene.h — M19.24: the Filament-facing scene
+// wrapper. Compiled only when LINKPOINT_OCULUS_HAVE_FILAMENT
+// is defined; without it this header is empty and the
+// scene plan reports its blockers by name.
+//
+// Signatures verified against the pinned Filament 1.81
+// headers (filament/{Engine,Renderer,Scene,View,Camera,
+// Skybox,Viewport}.h, utils/EntityManager.h):
+//   engine->createRenderer()/createScene()/createView()
+//   engine->createCamera(utils::Entity)
+//   Skybox::Builder().color(math::float4).build(*engine)
+//   scene->setSkybox(skybox); skybox->setColor(float4)
+//   view->setScene/setCamera/setViewport(Viewport)
+//   view->setPostProcessingEnabled(bool)
+//   view->setBlendMode(View::BlendMode::OPAQUE)
+//   camera->setProjection(Camera::Projection::PERSPECTIVE,
+//       left, right, bottom, top, near, far)
+//   renderer->setClearOptions(Renderer::ClearOptions)
+//   renderer->beginFrame(swapChain) -> bool
+//   renderer->render(view); renderer->endFrame()
+//   engine->destroy(ptr) per object;
+//   engine->destroyCameraComponent(entity)
+//
+// All decisions (may we create, render this eye now, may
+// we destroy) come from the pure FilamentScenePlan /
+// FilamentSceneLifecycle (filament_scene_plan.h,
+// harness-tested without Filament); this class only
+// translates a ready plan into the creation calls and
+// the per-eye begin/render/end sequence. The Engine and
+// its eye swapchains are borrowed from XrFilamentEngine
+// and must outlive this scene (destroy the scene first,
+// per the plan's teardown order). Camera pose is identity
+// in this leg — head-pose wiring is next, named in the
+// plan. Scene creation/rendering has not been exercised:
+// no Filament-linked build with a runtime has run yet.
+// UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
+// stand.
+#pragma once
+
+#if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
+
+#include <array>
+
+#include <filament/Camera.h>
+#include <filament/Renderer.h>
+#include <filament/Scene.h>
+#include <filament/Skybox.h>
+#include <filament/View.h>
+#include <utils/Entity.h>
+
+#include "linkpoint_oculus/filament_engine.h"
+#include "linkpoint_oculus/filament_scene_plan.h"
+
+namespace lpoculus {
+
+class XrFilamentScene {
+public:
+    XrFilamentScene() = default;
+    XrFilamentScene(const XrFilamentScene&) = delete;
+    XrFilamentScene& operator=(const XrFilamentScene&) =
+        delete;
+    // No Engine is borrowed at destruction time, so the
+    // destructor cannot tear down; explicit destroy()
+    // before the Engine dies is the contract. A scene
+    // still live here is a caller bug.
+    ~XrFilamentScene() = default;
+
+    // Create Renderer/Scene/Skybox, per-eye View+Camera,
+    // and configure them from a ready plan. Any refusal
+    // leaves no scene objects behind.
+    FilamentSceneDecision create(XrFilamentEngine& engine,
+                                 const FilamentScenePlan& plan);
+
+    // Render one eye into its Filament swapchain:
+    // skybox/clear recoloured to the eye's spike colour,
+    // beginFrame -> render -> endFrame. A beginFrame
+    // refusal (frame pacing) skips the eye by name via
+    // the lifecycle and reports it in the decision.
+    // The shell must have set the registry's
+    // shell-acquired index for this eye first (M19.21);
+    // present bookkeeping stays the shell's.
+    FilamentSceneDecision render_eye(
+        XrFilamentEngine& engine, size_t eye_index);
+
+    // Destroy Views, Cameras, Skybox, Scene, Renderer —
+    // before the eye swapchains/Engine. Refuses (changing
+    // nothing) mid-frame or between eyes.
+    FilamentSceneDecision destroy(XrFilamentEngine& engine);
+
+    FilamentSceneState state() const {
+        return lifecycle_.state();
+    }
+    bool live() const {
+        return lifecycle_.state() !=
+               FilamentSceneState::kIdle;
+    }
+
+private:
+    void rollback_create(filament::Engine* engine);
+
+    filament::Renderer* renderer_ = nullptr;
+    filament::Scene* scene_ = nullptr;
+    filament::Skybox* skybox_ = nullptr;
+    std::array<filament::View*, 2> views_{{nullptr, nullptr}};
+    std::array<filament::Camera*, 2> cameras_{
+        {nullptr, nullptr}};
+    std::array<utils::Entity, 2> camera_entities_{};
+    FilamentScenePlan plan_;
+    FilamentSceneLifecycle lifecycle_;
+};
+
+}  // namespace lpoculus
+
+#endif  // LINKPOINT_OCULUS_HAVE_FILAMENT

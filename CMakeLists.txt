@@ -132,6 +132,8 @@ add_library(lpoculus_core STATIC
     src/filament_swapchain_registry.cpp
     src/filament_engine_plan.cpp
     src/filament_engine.cpp
+    src/filament_scene_plan.cpp
+    src/filament_scene.cpp
     src/xr_session.cpp
     src/xr_swapchain.cpp
     src/xr_scene.cpp

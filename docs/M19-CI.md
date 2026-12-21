@@ -769,6 +769,27 @@ Filament symbols — without that reference the first green
 run's artifact was the same size as the unlinked build.
 Stub 9826/0, SDK 9824/0 stand.
 
+M19.24 adds the Filament scene skeleton on the M19.22
+Engine: `filament_scene_plan` (pure, always compiled)
+pins Renderer + shared Scene + constant-colour Skybox,
+one View + Camera per eye at the swapchain extent,
+post-processing off, opaque blend, spike left/right
+clears in both Skybox colour and Renderer ClearOptions,
+and the camera frustum from the located OpenXR FOV;
+`FilamentSceneLifecycle` enforces left-then-right eye
+sequencing, beginFrame-refusal skips, and destroy
+refused mid-frame. `XrFilamentScene` (Filament-linked
+builds only) creates/configures those objects, renders
+an eye beginFrame -> render -> endFrame into its
+Filament swapchain, and destroys in plan order; the
+harness link check now references it too, so the
+filament-windows job compiles and links the scene
+wrapper against real Filament. Camera pose is identity
+in this leg (head-pose wiring next, named in the plan)
+and there is no cube/material yet. 16 new harness
+checks; stub 9842/0, SDK 9840/0. Scene creation and
+rendering remain unexercised without a runtime.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

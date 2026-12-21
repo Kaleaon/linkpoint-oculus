@@ -239,6 +239,7 @@
 #include "linkpoint_oculus/xr_probe.h"
 #include "linkpoint_oculus/xr_frame_probe.h"
 #include "linkpoint_oculus/filament_engine_plan.h"
+#include "linkpoint_oculus/filament_scene_plan.h"
 #include "linkpoint_oculus/filament_seam_probe.h"
 #include "linkpoint_oculus/filament_swapchain_registry.h"
 #include "linkpoint_oculus/xr_layer_submit_probe.h"
@@ -4150,6 +4151,206 @@ int main(int argc, char** argv) {
                   lifecycle.destroy(0, false).ok(),
               "filamenteng: recreate after destroy; failed "
               "build rolls back for retry");
+    }
+
+
+    // --- M19.24: Filament scene plan + lifecycle ---------------------
+    {
+        int instance_storage = 0, physical_storage = 0,
+            device_storage = 0;
+        int image_storage[6] = {};
+        const std::vector<SwapchainEyeInputs> eyes = {
+            {2064, 2208, 1}, {2064, 2208, 1}};
+        const std::vector<std::vector<void*>> images = {
+            {&image_storage[0], &image_storage[1],
+             &image_storage[2]},
+            {&image_storage[3], &image_storage[4],
+             &image_storage[5]}};
+        const uint64_t usage =
+            kSwapchainUsageColorAttachmentBit |
+            kSwapchainUsageTransferDstBit;
+        const FilamentSeamPlan ready = build_filament_seam_plan(
+            &instance_storage, &physical_storage,
+            &device_storage, 0, 4, 43, usage, eyes, images,
+            true);
+        const FilamentSeamPlan unlinked =
+            build_filament_seam_plan(
+                &instance_storage, &physical_storage,
+                &device_storage, 0, 4, 43, usage, eyes,
+                images, false);
+        std::vector<ViewMirror> views(2);
+        for (ViewMirror& view : views) {
+            view.fov.angle_left = -0.9f;
+            view.fov.angle_right = 0.8f;
+            view.fov.angle_down = -0.85f;
+            view.fov.angle_up = 0.95f;
+        }
+        const SceneConfig scene;
+
+        const FilamentScenePlan plan =
+            build_filament_scene_plan(
+                FilamentEngineState::kSwapchainsLive, ready,
+                scene, views);
+        check(plan.ready() && plan.eyes.size() == 2 &&
+                  plan.eyes[0].viewport_width == 2064 &&
+                  plan.eyes[0].viewport_height == 2208 &&
+                  plan.eyes[0].clear.r == scene.clear_left.r &&
+                  plan.eyes[1].clear.r ==
+                      scene.clear_right.r &&
+                  plan.eyes[0].clear.r !=
+                      plan.eyes[1].clear.r &&
+                  !plan.post_processing_enabled &&
+                  plan.blend_opaque && plan.renderer_clear &&
+                  plan.renderer_discard &&
+                  plan.camera_pose_identity,
+              "filamentscene: ready plan, spike clears "
+              "differ per eye, direct-to-swapchain");
+        check(plan.eyes[0].frustum_left < 0.0 &&
+                  plan.eyes[0].frustum_right > 0.0 &&
+                  plan.eyes[0].frustum_bottom < 0.0 &&
+                  plan.eyes[0].frustum_top > 0.0 &&
+                  near(plan.eyes[0].frustum_left,
+                       std::tan(static_cast<double>(-0.9f)) *
+                           kFilamentSceneNear) &&
+                  near(plan.eyes[0].frustum_top,
+                       std::tan(static_cast<double>(0.95f)) *
+                           kFilamentSceneNear) &&
+                  plan.eyes[0].near_plane ==
+                      kFilamentSceneNear &&
+                  plan.eyes[0].far_plane == kFilamentSceneFar,
+              "filamentscene: frustum from located FOV at "
+              "the near plane");
+        check(plan.creation_order.size() == 8 &&
+                  plan.creation_order[0] ==
+                      FilamentSceneCreateStep::
+                          kCreateRenderer &&
+                  plan.creation_order[7] ==
+                      FilamentSceneCreateStep::
+                          kConfigureViews &&
+                  plan.teardown_order.size() == 5 &&
+                  plan.teardown_order[0] ==
+                      FilamentSceneTeardownStep::
+                          kDestroyViews &&
+                  plan.teardown_order[4] ==
+                      FilamentSceneTeardownStep::
+                          kDestroyRenderer,
+              "filamentscene: creation/teardown order "
+              "pinned");
+        check(filament_scene_plan_summary(plan) ==
+                  "Filament scene plan ready: "
+                  "Renderer+Scene+Skybox, 2 eye Views "
+                  "2064x2208, spike clears, FOV frustum "
+                  "near 0.050000 far 512",
+              "filamentscene: ready summary is exact");
+
+        const FilamentScenePlan no_engine =
+            build_filament_scene_plan(
+                FilamentEngineState::kEngineLive, ready,
+                scene, views);
+        check(!no_engine.ready() &&
+                  no_engine.blockers.size() == 1 &&
+                  no_engine.blockers[0].find(
+                      "not swapchains-live") !=
+                      std::string::npos,
+              "filamentscene: Engine without swapchains "
+              "blocks the scene");
+        const FilamentScenePlan blocked_seam =
+            build_filament_scene_plan(
+                FilamentEngineState::kSwapchainsLive,
+                unlinked, scene, views);
+        check(!blocked_seam.ready() &&
+                  blocked_seam.blockers[0].find(
+                      "not linked") != std::string::npos &&
+                  filament_scene_plan_summary(blocked_seam)
+                          .find("Filament scene plan "
+                                "blocked: Filament is "
+                                "not linked") == 0,
+              "filamentscene: blocked seam carries "
+              "through, not-linked first");
+
+        std::vector<ViewMirror> bad_views = views;
+        bad_views[1].fov.angle_left = 0.9f;  // unordered
+        SceneConfig bad_scene = scene;
+        bad_scene.clear_left.r = 1.5;
+        const FilamentScenePlan bad =
+            build_filament_scene_plan(
+                FilamentEngineState::kSwapchainsLive, ready,
+                bad_scene, bad_views, 0.0, -1.0);
+        check(!bad.ready() && bad.blockers.size() == 4,
+              "filamentscene: bad config, unordered FOV, "
+              "near, far each block");
+        check(!build_filament_scene_plan(
+                   FilamentEngineState::kSwapchainsLive,
+                   ready, scene, {views[0]})
+                   .ready(),
+              "filamentscene: one located view blocks");
+
+        FilamentSceneLifecycle lifecycle;
+        check(lifecycle.state() ==
+                      FilamentSceneState::kIdle &&
+                  !lifecycle.destroy().ok() &&
+                  !lifecycle.begin_eye(0).ok() &&
+                  !lifecycle.create(no_engine).ok() &&
+                  lifecycle.generation() == 0,
+              "filamentscene: destroy/render/blocked "
+              "create without a scene refused");
+        const FilamentSceneDecision created =
+            lifecycle.create(plan);
+        check(created.ok() &&
+                  created.state ==
+                      FilamentSceneState::kSceneLive &&
+                  created.generation == 1 &&
+                  !lifecycle.create(plan).ok() &&
+                  lifecycle.next_eye() == 2,
+              "filamentscene: create once, double-create "
+              "blocked");
+        check(!lifecycle.begin_eye(1).ok() &&
+                  lifecycle.begin_eye(0).ok() &&
+                  !lifecycle.begin_eye(1).ok() &&
+                  !lifecycle.end_eye(1).ok() &&
+                  !lifecycle.destroy().ok() &&
+                  !lifecycle.abort_frame().ok(),
+              "filamentscene: left first; mid-eye begin/"
+              "end/destroy/abort refused");
+        check(lifecycle.end_eye(0).ok() &&
+                  lifecycle.next_eye() == 1 &&
+                  !lifecycle.destroy().ok() &&
+                  lifecycle.frames_completed() == 0,
+              "filamentscene: half-done frame blocks "
+              "destroy");
+        check(lifecycle.begin_eye(1).ok() &&
+                  lifecycle.note_eye_skipped(1).ok() &&
+                  lifecycle.frames_completed() == 1 &&
+                  lifecycle.next_eye() == 2,
+              "filamentscene: beginFrame refusal skips "
+              "the eye, frame still completes");
+        check(lifecycle.begin_eye(0).ok() &&
+                  lifecycle.end_eye(0).ok() &&
+                  lifecycle.abort_frame().ok() &&
+                  lifecycle.next_eye() == 2 &&
+                  lifecycle.frames_completed() == 1,
+              "filamentscene: abort between eyes drops "
+              "the half frame");
+        check(lifecycle.begin_eye(0).ok() &&
+                  lifecycle.end_eye(0).ok() &&
+                  lifecycle.begin_eye(1).ok() &&
+                  lifecycle.end_eye(1).ok() &&
+                  lifecycle.frames_completed() == 2 &&
+                  lifecycle.destroy().ok() &&
+                  lifecycle.state() ==
+                      FilamentSceneState::kIdle,
+              "filamentscene: full stereo frame, then "
+              "destroy in order");
+        check(lifecycle.create(plan).ok() &&
+                  lifecycle.generation() == 2 &&
+                  lifecycle.note_create_failed().ok() &&
+                  lifecycle.state() ==
+                      FilamentSceneState::kIdle &&
+                  lifecycle.create(plan).ok() &&
+                  lifecycle.generation() == 3 &&
+                  lifecycle.destroy().ok(),
+              "filamentscene: recreate after destroy; "
+              "failed creation rolls back for retry");
     }
 
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)

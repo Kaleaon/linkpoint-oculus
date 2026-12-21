@@ -1023,6 +1023,41 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
   stand — see docs/M19-CI.md.
 
+- [x] M19.24 Filament scene skeleton (Dec 21, 2026):
+  the first scene-content leg on the M19.22 Engine.
+  filament_scene_plan builds/validates everything the
+  scene creation will take — Renderer + shared Scene +
+  constant-colour Skybox, one View + Camera per eye at
+  the swapchain extent, post-processing off and opaque
+  blend (direct into the OpenXR image), spike left/right
+  clears carried by both Skybox colour and Renderer
+  ClearOptions, camera frustum from the located OpenXR
+  FOV (tan(angle) * near, near 0.05 / far 512) — with
+  every blocker named (Engine not swapchains-live,
+  blocked seam incl. not-linked, invalid SceneConfig,
+  non-two/unordered/non-finite FOV, bad near/far).
+  FilamentSceneLifecycle enforces create-once, left-then-
+  right eye sequencing, beginFrame-refusal skip (no
+  endFrame, eye not counted drawn), abort between eyes,
+  and destroy refused mid-eye or half-frame.
+  XrFilamentScene (compiled only under
+  LINKPOINT_OCULUS_HAVE_FILAMENT) creates/configures the
+  objects, renders an eye beginFrame -> render ->
+  endFrame into its Filament swapchain, and destroys in
+  plan order before swapchains/Engine; syntax-checked
+  against the pinned 1.81 headers and referenced by the
+  harness link check so the filament-windows job links
+  it. Camera pose stays identity (head-pose wiring next,
+  named in the plan); no cube/material yet (compiled
+  material package is its own leg). 16 new harness
+  checks; stub 9842/0, SDK 9840/0. Scene creation/
+  rendering not exercised — no runtime. Next is wiring
+  engine+scene into the submitted frame leg (shell-
+  acquired index -> Filament render -> present ->
+  release) and head pose, then cube content and the
+  `lp_*` surfaces. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
