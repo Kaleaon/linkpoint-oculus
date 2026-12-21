@@ -1205,6 +1205,28 @@ headset distance is unexercised.
 10038 / 0). UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.39 teleport target marker
+
+While squeeze-armed, a flat green ground ring marks
+the teleport landing spot: the preview resolves
+through the fired path's own shared target
+computation (preview == fired landing, harness-
+pinned exact, no state mutated), built against the
+pre-frame offset snapshot and world-fixed (no second
+carry). Invalid aim hides it under the fired path's
+blocker names; not-armed/fired/non-converted frames
+hide it too. Created last out of scene sharing the
+cube material, torn down first; shown/hidden counted
+only on present-verified rendered frames. CI's
+filament-windows job is the compile/link proof; no
+runtime draws the ring, so legibility at headset
+distance is unexercised.
+
+11 new harness checks (stub 10052 / 0, SDK
+10049 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

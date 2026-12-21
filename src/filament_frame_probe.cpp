@@ -23,11 +23,14 @@
 // observer before the eyes render. M19.36: the panel
 // interaction updates there from the same rays +
 // triggers; its colour state feeds the scene beside
-// the rays.
+// the rays. M19.39: the teleport landing marker is
+// built there too, against the pre-frame locomotion
+// snapshot, and fed to the scene the same way.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
 #include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
+#include "linkpoint_oculus/filament_teleport_marker_plan.h"
 
 #include <cstdio>
 #include <memory>
@@ -259,6 +262,36 @@ static std::string panel_segment(
     return out;
 }
 
+// M19.39: the teleport-marker segment, appended
+// after the panel segment in every summary shape.
+// Counts cover rendered frames only; when no rendered
+// frame carried a marker decision it says not shown
+// plainly, naming the last armed-but-unshown blocker
+// when a converted frame recorded one.
+static std::string teleport_marker_segment(
+    const FilamentFrameProbe& probe) {
+    if (probe.teleport_marker_shown_frames == 0 &&
+        probe.teleport_marker_hidden_frames == 0) {
+        std::string out = ", teleport marker not shown";
+        if (!probe.teleport_marker_last_blocker.empty())
+            out += " (last: " +
+                   probe.teleport_marker_last_blocker + ")";
+        return out;
+    }
+    std::string out =
+        ", teleport marker shown " +
+        std::to_string(probe.teleport_marker_shown_frames) +
+        " frame(s), hidden " +
+        std::to_string(
+            probe.teleport_marker_hidden_frames) +
+        " frame(s)";
+    if (probe.teleport_marker_hidden_frames > 0 &&
+        !probe.teleport_marker_last_blocker.empty())
+        out += " (last: " +
+               probe.teleport_marker_last_blocker + ")";
+    return out;
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -286,6 +319,7 @@ static std::string touch_segment(
         out += locomotion_segment(probe);
         out += aim_ray_segment(probe);
         out += panel_segment(probe);
+        out += teleport_marker_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -300,6 +334,7 @@ static std::string touch_segment(
         out += locomotion_segment(probe);
         out += aim_ray_segment(probe);
         out += panel_segment(probe);
+        out += teleport_marker_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -314,6 +349,7 @@ static std::string touch_segment(
     out += locomotion_segment(probe);
     out += aim_ray_segment(probe);
     out += panel_segment(probe);
+    out += teleport_marker_segment(probe);
     return out;
 }
 
@@ -412,6 +448,19 @@ FilamentFrameProbe probe_filament_frame(
     // rendered frame counts it.
     FilamentPanelInteraction panel;
     FilamentPanelFrameOutcome panel_outcome;
+    // M19.39: this frame's teleport-marker plan, built
+    // in the located observer against the pre-frame
+    // locomotion snapshot and fed to the scene in the
+    // acquired observer. Starts (and resets on a
+    // non-converted frame) hidden: no armed truth, no
+    // ring.
+    auto hidden_marker = [](const char* why) {
+        FilamentTeleportMarkerFramePlan plan;
+        plan.blocker = why;
+        return plan;
+    };
+    FilamentTeleportMarkerFramePlan marker_frame =
+        hidden_marker("teleport marker not read yet");
 #if defined(LINKPOINT_OCULUS_HAVE_FILAMENT)
     out.filament_linked = true;
     auto engine = std::make_unique<XrFilamentEngine>();
@@ -548,6 +597,12 @@ FilamentFrameProbe probe_filament_frame(
         // The acquired observer's plan composes the
         // offset into both eyes this same frame.
         if (touch.sync_frame(live)) {
+            // M19.39: snapshot the pre-frame offset —
+            // the marker preview resolves against the
+            // same state a teleport fired this frame
+            // would, before move/snap mutate it.
+            const FilamentLocomotionState pre_frame =
+                locomotion;
             // M19.32: build the fired teleport's aim
             // from the firing hand + this frame's views;
             // a build refusal strips by name (the aim
@@ -604,6 +659,27 @@ FilamentFrameProbe probe_filament_frame(
             // rays + this frame's trigger bits.
             panel_outcome =
                 panel.update(ray_frame, touch.input());
+            // M19.39: landing marker from the armed
+            // preview against the pre-frame snapshot
+            // (world-fixed; the target already carries
+            // the offset). A refused intent hides it —
+            // a teleport that could not apply must not
+            // promise a landing. The last blocker is
+            // recorded only while armed (not-armed is
+            // the ordinary state, not a finding); the
+            // shown/hidden counts wait for a rendered
+            // frame (acquired observer).
+            marker_frame =
+                build_filament_teleport_marker_frame_plan(
+                    touch.input(), views, pre_frame);
+            if (!applied.applied)
+                marker_frame = hidden_marker(
+                    "locomotion intent refused this "
+                    "frame");
+            if (!marker_frame.visible &&
+                touch.input().locomotion().teleport_armed)
+                out.teleport_marker_last_blocker =
+                    marker_frame.blocker;
         } else {
             // No conversion this frame: hide both rays
             // rather than drawing a stale aim.
@@ -613,6 +689,11 @@ FilamentFrameProbe probe_filament_frame(
             // No input truth: hover clears, an
             // outstanding press releases click-free.
             panel_outcome = panel.update_no_ray();
+            // No armed truth: hide the marker rather
+            // than leaving a stale ring.
+            marker_frame = hidden_marker(
+                "teleport marker not read (Touch frame "
+                "did not convert)");
         }
         layer_built = false;
         eyes_rendered = 0;
@@ -660,6 +741,8 @@ FilamentFrameProbe probe_filament_frame(
                 out.scene_created = true;
                 out.cube_created = scene->cube_created();
                 out.panel_created = scene->panel_created();
+                out.teleport_marker_created =
+                    scene->teleport_marker_created();
             } else {
                 out.engine_broken = true;
                 note_reason(
@@ -746,6 +829,21 @@ FilamentFrameProbe probe_filament_frame(
             note_reason("Filament panel update refused: " +
                         join_first(panel_updated.blockers) +
                         "; clear fallback");
+            return;
+        }
+        // M19.39: teleport marker beside the rays/
+        // panel, before the eyes render; same refusal
+        // shape.
+        const FilamentSceneDecision marker_updated =
+            scene->update_teleport_marker(*engine,
+                                          marker_frame);
+        if (!marker_updated.ok()) {
+            out.engine_broken = true;
+            note_reason(
+                "Filament teleport-marker update "
+                "refused: " +
+                join_first(marker_updated.blockers) +
+                "; clear fallback");
             return;
         }
         // The coordinator sequence: hand off + render per
@@ -902,6 +1000,12 @@ FilamentFrameProbe probe_filament_frame(
             static_cast<uint32_t>(panel_outcome.presses);
         out.panel_clicks +=
             static_cast<uint32_t>(panel_outcome.clicks);
+        // M19.39: marker shown/hidden counted only
+        // now, on the same present-verified frame.
+        if (marker_frame.visible)
+            ++out.teleport_marker_shown_frames;
+        else
+            ++out.teleport_marker_hidden_frames;
         for (size_t button = 0;
              button < kFilamentPanelButtonCount; ++button) {
             out.panel_button_clicks[button] +=

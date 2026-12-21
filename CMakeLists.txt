@@ -137,6 +137,7 @@ add_library(lpoculus_core STATIC
     src/filament_cube_plan.cpp
     src/filament_ray_plan.cpp
     src/filament_panel_plan.cpp
+    src/filament_teleport_marker_plan.cpp
     src/filament_scene.cpp
     src/filament_frame_plan.cpp
     src/filament_frame_probe.cpp

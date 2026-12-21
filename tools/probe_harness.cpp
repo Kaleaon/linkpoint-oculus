@@ -246,6 +246,7 @@
 #include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
+#include "linkpoint_oculus/filament_teleport_marker_plan.h"
 #include "linkpoint_oculus/filament_seam_probe.h"
 #include "linkpoint_oculus/filament_swapchain_registry.h"
 #include "linkpoint_oculus/xr_layer_submit_probe.h"
@@ -4961,7 +4962,8 @@ int main(int argc, char** argv) {
                   "content submitted over 30 of 30 "
                   "frames, Touch not attempted: no Touch "
                   "setup ran, locomotion not applied, "
-                  "aim rays not shown, panel not hovered; "
+                  "aim rays not shown, panel not hovered, "
+                  "teleport marker not shown; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
         // M19.30: every summary shape names the joined
@@ -5003,7 +5005,8 @@ int main(int argc, char** argv) {
                   "Filament frame not attempted: no "
                   "runtime, Touch not attempted, "
                   "locomotion not applied, aim rays "
-                  "not shown, panel not hovered",
+                  "not shown, panel not hovered, "
+                  "teleport marker not shown",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
         // XR-space offset (see filament_frame_plan.h for
@@ -6432,6 +6435,361 @@ int main(int argc, char** argv) {
                                 kFilamentPanelButtonCenterXM[0]) <
                           1e-6,
                   "panel text: SPIN centred, fits button");
+        }
+        // --- M19.39: teleport landing marker --------
+        // Armed preview resolves through the fired
+        // path's own computation; ring geometry,
+        // world-fixed placement, named refusals
+        // (filament_teleport_marker_plan.h).
+        {
+            const FilamentTeleportMarkerPlan marker_plan =
+                build_filament_teleport_marker_plan(4096);
+            bool geometry_ok =
+                marker_plan.ready() &&
+                marker_plan.vertices.size() ==
+                    kFilamentTeleportMarkerVertexCount &&
+                marker_plan.indices.size() ==
+                    kFilamentTeleportMarkerIndexCount;
+            for (size_t v = 0;
+                 v < marker_plan.vertices.size(); ++v) {
+                const auto& vertex = marker_plan.vertices[v];
+                const double radius = std::sqrt(
+                    static_cast<double>(vertex.position[0]) *
+                        vertex.position[0] +
+                    static_cast<double>(vertex.position[2]) *
+                        vertex.position[2]);
+                geometry_ok =
+                    geometry_ok && vertex.position[1] == 0.0f &&
+                    std::fabs(radius -
+                              (v % 2 == 0
+                                   ? kFilamentTeleportMarkerInnerRadiusM
+                                   : kFilamentTeleportMarkerOuterRadiusM)) <
+                        1e-6 &&
+                    vertex.color[0] == 1.0f &&
+                    vertex.color[3] == 1.0f;
+            }
+            for (size_t tri = 0;
+                 tri < marker_plan.indices.size(); tri += 3) {
+                const auto& a = marker_plan.vertices
+                    [marker_plan.indices[tri]];
+                const auto& b = marker_plan.vertices
+                    [marker_plan.indices[tri + 1]];
+                const auto& c = marker_plan.vertices
+                    [marker_plan.indices[tri + 2]];
+                // Top-face normal +y: cross(b-a, c-a).y.
+                const double normal_y =
+                    static_cast<double>(b.position[2] -
+                                        a.position[2]) *
+                        (c.position[0] - a.position[0]) -
+                    static_cast<double>(b.position[0] -
+                                        a.position[0]) *
+                        (c.position[2] - a.position[2]);
+                geometry_ok = geometry_ok && normal_y > 0.0 &&
+                    marker_plan.indices[tri] <
+                        kFilamentTeleportMarkerVertexCount;
+            }
+            check(geometry_ok &&
+                      near(marker_plan.u_color[1], 1.0) &&
+                      marker_plan.bounding_half_extent[0] ==
+                          kFilamentTeleportMarkerOuterRadiusM &&
+                      !build_filament_teleport_marker_plan(0)
+                           .ready() &&
+                      filament_teleport_marker_plan_summary(
+                          marker_plan)
+                              .find("ground ring") !=
+                          std::string::npos,
+                  "teleport marker: ring bounds/winding/"
+                  "colour, empty material blocked");
+            // Armed session: SL pose (0.2, 0, 1.4)
+            // pitched 45 deg down (quat about SL +y) ->
+            // XR origin (0, 1.4, -0.2), direction
+            // (0, -s45, -s45), identity-offset target
+            // (0, 0, -1.6). Views midpoint over origin.
+            const double sin225 = 0.3826834323650898;
+            const double cos225 = 0.9238795325112867;
+            auto down_state = [&]() {
+                ControllerState state;
+                state.pose.position[0] = 0.2;
+                state.pose.position[1] = 0.0;
+                state.pose.position[2] = 1.4;
+                state.pose.orientation[1] = sin225;
+                state.pose.orientation[3] = cos225;
+                state.pose.position_valid = true;
+                state.pose.orientation_valid = true;
+                state.squeeze = 0.9;
+                return state;
+            };
+            auto run = [](InputSession& session,
+                          const ControllerState& left,
+                          const ControllerState& right) {
+                return session.begin_frame() &&
+                       session.update_controller(kLeftHand,
+                                                 left) &&
+                       session.update_controller(kRightHand,
+                                                 right) &&
+                       session.end_frame();
+            };
+            std::vector<ViewMirror> marker_views(2);
+            marker_views[0].pose.position.x = -0.032f;
+            marker_views[0].pose.position.y = 1.6f;
+            marker_views[1].pose.position.x = 0.032f;
+            marker_views[1].pose.position.y = 1.6f;
+            ControllerState neutral;
+            neutral.pose.position_valid = true;
+            neutral.pose.orientation_valid = true;
+            InputSession armed_session;
+            check(run(armed_session, down_state(), neutral) &&
+                      armed_session.locomotion()
+                              .teleport_armed &&
+                      armed_session.locomotion()
+                              .teleport_armed_hand == kLeftHand &&
+                      !armed_session.locomotion()
+                           .teleport_fired,
+                  "teleport marker: squeeze arms, left hand "
+                  "named");
+            const FilamentTeleportMarkerFramePlan shown =
+                build_filament_teleport_marker_frame_plan(
+                    armed_session, marker_views,
+                    FilamentLocomotionState());
+            check(shown.visible && shown.hand == kLeftHand &&
+                      near3(shown.target, 0.0, 0.0, -1.6) &&
+                      near(shown.world_matrix[12], 0.0) &&
+                      near(shown.world_matrix[13],
+                           kFilamentTeleportMarkerHeightM) &&
+                      near(shown.world_matrix[14], -1.6) &&
+                      filament_teleport_marker_frame_summary(
+                          shown)
+                              .find("shown (left hand) at "
+                                    "(0.00, -1.60) m") !=
+                          std::string::npos,
+                  "teleport marker: shown at landing target, "
+                  "2 cm over ground");
+            // Preview == fired, exactly, and previewing
+            // mutates nothing: preset a non-identity
+            // offset, preview against it, then fire the
+            // same aim from a copy of that state.
+            FilamentLocomotionState offset_state;
+            LocomotionIntent move;
+            move.move_forward = 1.0;
+            move.move_strafe = 1.0;
+            offset_state.apply_intent(move, 0.1);
+            const double pos_before[3] = {
+                offset_state.position()[0],
+                offset_state.position()[1],
+                offset_state.position()[2]};
+            const uint64_t frames_before =
+                offset_state.frames_applied();
+            const FilamentTeleportMarkerFramePlan preview =
+                build_filament_teleport_marker_frame_plan(
+                    armed_session, marker_views,
+                    offset_state);
+            FilamentTeleportAim preview_aim;
+            std::string preview_error;
+            const bool aim_built =
+                filament_teleport_preview_aim_from_input(
+                    armed_session, marker_views,
+                    &preview_aim, &preview_error);
+            FilamentLocomotionState fired_state =
+                offset_state;
+            LocomotionIntent fire;
+            fire.teleport_armed = true;
+            fire.teleport_fired = true;
+            fire.teleport_hand = kLeftHand;
+            const FilamentLocomotionApplyResult fired =
+                fired_state.apply_intent(fire, 0.1,
+                                         &preview_aim);
+            check(preview.visible && aim_built &&
+                      fired.teleport_applied &&
+                      preview.target[0] ==
+                          fired.teleport_target[0] &&
+                      preview.target[1] ==
+                          fired.teleport_target[1] &&
+                      preview.target[2] ==
+                          fired.teleport_target[2] &&
+                      near3(preview.target, 0.3, 0.0, -1.9),
+                  "teleport marker: preview == fired "
+                  "landing, exact");
+            check(offset_state.position()[0] ==
+                          pos_before[0] &&
+                      offset_state.position()[2] ==
+                          pos_before[2] &&
+                      offset_state.yaw_degrees() == 0.0 &&
+                      offset_state.frames_applied() ==
+                          frames_before &&
+                      offset_state
+                              .teleport_applied_frames() ==
+                          0 &&
+                      offset_state
+                              .teleport_not_applied_frames() ==
+                          0,
+                  "teleport marker: preview mutates no "
+                  "locomotion state");
+            // World-fixed: the matrix translation is the
+            // target itself (offset carried once, inside
+            // the resolution) — not target + offset
+            // again, which would read (0.6, -2.2).
+            check(preview.world_matrix[12] ==
+                          preview.target[0] &&
+                      preview.world_matrix[14] ==
+                          preview.target[2] &&
+                      preview.world_matrix[13] ==
+                          kFilamentTeleportMarkerHeightM &&
+                      preview.target[0] != shown.target[0],
+                  "teleport marker: world-fixed, no second "
+                  "carry");
+            // Both hands armed: left wins (the firing
+            // tie rule), even when the right aim is
+            // unusable; right-only arms the right.
+            ControllerState flat_right = down_state();
+            flat_right.pose.orientation[1] = 0.0;
+            flat_right.pose.orientation[3] = 1.0;
+            InputSession both_session;
+            const FilamentTeleportMarkerFramePlan both =
+                run(both_session, down_state(), flat_right)
+                    ? build_filament_teleport_marker_frame_plan(
+                          both_session, marker_views,
+                          FilamentLocomotionState())
+                    : FilamentTeleportMarkerFramePlan();
+            InputSession right_session;
+            const FilamentTeleportMarkerFramePlan right =
+                run(right_session, neutral, down_state())
+                    ? build_filament_teleport_marker_frame_plan(
+                          right_session, marker_views,
+                          FilamentLocomotionState())
+                    : FilamentTeleportMarkerFramePlan();
+            check(both.visible && both.hand == kLeftHand &&
+                      both_session.locomotion()
+                              .teleport_armed_hand ==
+                          kLeftHand &&
+                      right.visible &&
+                      right.hand == kRightHand &&
+                      near3(right.target, 0.0, 0.0, -1.6),
+                  "teleport marker: both armed left wins, "
+                  "right-only previews right");
+            // Hidden when not armed, and once fired.
+            InputSession idle_session;
+            const FilamentTeleportMarkerFramePlan idle =
+                run(idle_session, neutral, neutral)
+                    ? build_filament_teleport_marker_frame_plan(
+                          idle_session, marker_views,
+                          FilamentLocomotionState())
+                    : FilamentTeleportMarkerFramePlan();
+            ControllerState firing_left = down_state();
+            firing_left.buttons_down = kButtonTrigger;
+            InputSession fired_session;
+            const bool fired_ran =
+                run(fired_session, down_state(), neutral) &&
+                run(fired_session, firing_left, neutral);
+            const FilamentTeleportMarkerFramePlan after_fire =
+                build_filament_teleport_marker_frame_plan(
+                    fired_session, marker_views,
+                    FilamentLocomotionState());
+            check(!idle.visible &&
+                      idle.blocker.find("not armed") !=
+                          std::string::npos &&
+                      idle_session.locomotion()
+                              .teleport_armed_hand == -1 &&
+                      fired_ran &&
+                      fired_session.locomotion()
+                          .teleport_fired &&
+                      !after_fire.visible &&
+                      after_fire.blocker.find(
+                          "already fired") !=
+                          std::string::npos,
+                  "teleport marker: hidden not-armed and "
+                  "once fired, named");
+            // Invalid aims hide by the fired path's
+            // names: horizontal ray, past max distance,
+            // behind the controller, absent pose.
+            auto marker_for = [&](ControllerState left) {
+                InputSession session;
+                run(session, left, neutral);
+                return build_filament_teleport_marker_frame_plan(
+                    session, marker_views,
+                    FilamentLocomotionState());
+            };
+            ControllerState flat_left = down_state();
+            flat_left.pose.orientation[1] = 0.0;
+            flat_left.pose.orientation[3] = 1.0;
+            ControllerState far_left = down_state();
+            far_left.pose.position[2] = 20.0;
+            ControllerState behind_left = down_state();
+            behind_left.pose.position[2] = -1.0;
+            ControllerState absent_left = down_state();
+            absent_left.pose.position_valid = false;
+            absent_left.pose.orientation_valid = false;
+            const FilamentTeleportMarkerFramePlan flat =
+                marker_for(flat_left);
+            const FilamentTeleportMarkerFramePlan far =
+                marker_for(far_left);
+            const FilamentTeleportMarkerFramePlan behind =
+                marker_for(behind_left);
+            const FilamentTeleportMarkerFramePlan absent =
+                marker_for(absent_left);
+            check(!flat.visible &&
+                      flat.blocker.find(
+                          "does not point at the ground") !=
+                          std::string::npos &&
+                      !far.visible &&
+                      far.blocker.find(
+                          "past the max distance") !=
+                          std::string::npos &&
+                      !behind.visible &&
+                      behind.blocker.find(
+                          "behind the controller") !=
+                          std::string::npos &&
+                      !absent.visible &&
+                      absent.blocker.find(
+                          "armed controller pose is not "
+                          "valid") != std::string::npos,
+                  "teleport marker: invalid aims hidden, "
+                  "blockers named");
+            // Non-finite / non-unit / absent aim refuse
+            // in the shared resolution itself.
+            FilamentTeleportAim bad_aim = preview_aim;
+            bad_aim.direction[1] =
+                std::numeric_limits<double>::quiet_NaN();
+            double target_out[3] = {9.0, 9.0, 9.0};
+            std::string blocker;
+            const bool nan_refused =
+                !offset_state.preview_teleport_target(
+                    &bad_aim, target_out, &blocker) &&
+                blocker.find("not finite") !=
+                    std::string::npos &&
+                target_out[0] == 9.0;
+            bad_aim = preview_aim;
+            bad_aim.direction[1] = -3.0;
+            const bool unit_refused =
+                !offset_state.preview_teleport_target(
+                    &bad_aim, target_out, &blocker) &&
+                blocker.find("not unit") !=
+                    std::string::npos;
+            const bool null_refused =
+                !offset_state.preview_teleport_target(
+                    nullptr, target_out, &blocker) &&
+                blocker.find("no teleport aim") !=
+                    std::string::npos;
+            check(nan_refused && unit_refused &&
+                      null_refused,
+                  "teleport marker: non-finite/non-unit/"
+                  "absent aim refused by name");
+            // Summary segment: rendered-frame counts +
+            // last blocker named.
+            FilamentFrameProbe marker_probe = joined_probe;
+            marker_probe.teleport_marker_shown_frames = 7;
+            marker_probe.teleport_marker_hidden_frames = 3;
+            marker_probe.teleport_marker_last_blocker =
+                "teleport ray does not point at the "
+                "ground";
+            check(filament_frame_summary(marker_probe)
+                          .find("teleport marker shown 7 "
+                                "frame(s), hidden 3 "
+                                "frame(s) (last: teleport "
+                                "ray does not point at "
+                                "the ground)") !=
+                      std::string::npos,
+                  "teleport marker: summary counts + last "
+                  "blocker");
         }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;

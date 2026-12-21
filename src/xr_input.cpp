@@ -199,6 +199,12 @@ bool InputSession::end_frame() {
     const bool right_armed =
         finished_[kRightHand].raw.squeeze >= squeeze_threshold;
     intent.teleport_armed = left_armed || right_armed;
+    // M19.39: name the armed hand for the landing
+    // marker; both armed resolves to the left, the
+    // firing hand's tie rule.
+    intent.teleport_armed_hand =
+        left_armed ? kLeftHand
+                   : (right_armed ? kRightHand : -1);
     const bool left_fired =
         left_armed &&
         (finished_[kLeftHand].pressed & kButtonTrigger) != 0;

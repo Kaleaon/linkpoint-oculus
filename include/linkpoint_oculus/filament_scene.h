@@ -46,7 +46,14 @@
 // the scene); update_aim_rays feeds each frame's ray
 // plan in before the eyes render, adding/removing each
 // hand's entity as its aim appears/disappears and
-// setting its transform from the plan matrix. Scene
+// setting its transform from the plan matrix. M19.39:
+// create also creates the teleport landing marker
+// (filament_teleport_marker_plan.h — shared cube
+// material, own green instance, created last out of
+// the scene); update_teleport_marker feeds each
+// frame's marker plan in the same way, so the ring
+// joins/leaves the scene with the armed preview.
+// Scene
 // creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
@@ -77,6 +84,7 @@
 #include "linkpoint_oculus/filament_panel_plan.h"
 #include "linkpoint_oculus/filament_ray_plan.h"
 #include "linkpoint_oculus/filament_scene_plan.h"
+#include "linkpoint_oculus/filament_teleport_marker_plan.h"
 
 namespace lpoculus {
 
@@ -97,10 +105,12 @@ public:
     // leaves no scene objects behind.
     // Also creates the M19.27 spike cube from the same
     // SceneConfig the plan was built with, the M19.35
-    // aim rays (out of scene until shown), and the
-    // M19.36 panel (in scene, idle colour); a
-    // cube/ray/panel-plan refusal fails creation by
-    // name (no half scene).
+    // aim rays (out of scene until shown), the
+    // M19.36 panel (in scene, idle colour), and the
+    // M19.39 teleport marker (out of scene until an
+    // armed preview resolves); a cube/ray/panel/
+    // marker-plan refusal fails creation by name (no
+    // half scene).
     FilamentSceneDecision create(XrFilamentEngine& engine,
                                  const FilamentScenePlan& plan,
                                  const SceneConfig& scene_config);
@@ -127,6 +137,18 @@ public:
     // is not live with panel + buttons created.
     FilamentSceneDecision update_panel(
         const FilamentPanelFrameOutcome& outcome);
+
+    // M19.39: apply this frame's teleport-marker plan
+    // before the eyes render (between frames, never
+    // mid-eye): a shown marker's entity joins the
+    // scene (first shown frame) with its transform set
+    // from the plan matrix; a hidden marker's entity
+    // leaves, so no stale ring survives the fire, the
+    // disarm, or a lost aim. Refuses by name when the
+    // scene is not live.
+    FilamentSceneDecision update_teleport_marker(
+        XrFilamentEngine& engine,
+        const FilamentTeleportMarkerFramePlan& marker);
 
     // Render one eye into its Filament swapchain from
     // the frame coordinator's plan: camera pose +
@@ -171,6 +193,12 @@ public:
                button_entities_[1].getId() != 0 &&
                button_entities_[2].getId() != 0 &&
                text_entity_.getId() != 0;
+    }
+    bool teleport_marker_created() const {
+        return marker_entity_.getId() != 0;
+    }
+    bool teleport_marker_in_scene() const {
+        return marker_in_scene_;
     }
     bool cube_in_scene() const { return cube_in_scene_; }
     bool cube_spin_enabled() const {
@@ -222,6 +250,15 @@ private:
     filament::VertexBuffer* text_vertices_ = nullptr;
     filament::IndexBuffer* text_indices_ = nullptr;
     utils::Entity text_entity_{};
+    // M19.39 teleport marker: shared cube material,
+    // own instance/entity/buffers, out of scene until
+    // shown (created last, dies first).
+    filament::MaterialInstance* marker_instance_ =
+        nullptr;
+    filament::VertexBuffer* marker_vertices_ = nullptr;
+    filament::IndexBuffer* marker_indices_ = nullptr;
+    utils::Entity marker_entity_{};
+    bool marker_in_scene_ = false;
     bool cube_in_scene_ = false;
     bool cube_spin_enabled_ = true;
     uint64_t cube_spin_frame_ = 0;

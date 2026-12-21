@@ -103,7 +103,16 @@
 // frames per hand and press/click counts cover only
 // present-verified rendered frames, same discipline;
 // a non-converted frame clears hover via
-// update_no_ray(false).
+// update_no_ray(false). M19.39: the located observer
+// also builds the teleport landing marker from the
+// converted frame against the PRE-frame locomotion
+// snapshot (filament_teleport_marker_plan.h — the
+// armed preview resolves through the fired path's own
+// computation, world-fixed); the acquired observer
+// feeds it to the scene beside the rays/panel. A
+// non-converted frame hides it. Shown/hidden counts
+// cover only present-verified rendered frames, same
+// discipline.
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -207,6 +216,16 @@ struct FilamentFrameProbe {
     // rendered frames + final toggle truth.
     uint32_t panel_button_clicks[3] = {0, 0, 0};
     bool panel_toggles[3] = {true, true, true};
+    // M19.39: teleport marker created with the scene;
+    // shown vs hidden on frames Filament rendered
+    // (presents verified), with the last armed-but-
+    // unshown blocker named. Zero everywhere = no
+    // rendered frame ever carried a marker decision;
+    // the summary says not shown.
+    bool teleport_marker_created = false;
+    uint32_t teleport_marker_shown_frames = 0;
+    uint32_t teleport_marker_hidden_frames = 0;
+    std::string teleport_marker_last_blocker;
     std::vector<std::string> decision_blockers;
     XrSwapchainClearProbe clear_probe;
     std::vector<std::string> blockers;
@@ -237,8 +256,9 @@ FilamentFrameProbe probe_filament_frame(
 // <first blocker>, Touch not attempted, locomotion
 // not applied, aim rays not shown". Every shape names
 // the joined Touch outcome (M19.30), the locomotion
-// application (M19.31), and the aim-ray outcome
-// (M19.35).
+// application (M19.31), the aim-ray outcome
+// (M19.35), the panel outcome (M19.36), and the
+// teleport-marker outcome (M19.39).
 std::string filament_frame_summary(
     const FilamentFrameProbe& probe);
 

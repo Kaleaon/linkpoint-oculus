@@ -151,7 +151,10 @@ bool valid_input_config(const InputConfig& cfg);
 // kRightHand) so the aim ray comes from the controller that
 // fired; -1 when not fired. If both hands fire on the same
 // frame the left hand wins — deterministic, and one teleport
-// per frame either way.
+// per frame either way. teleport_armed_hand (M19.39) names
+// the squeeze-armed hand the same way (left wins when both
+// are armed) so the landing marker previews the hand that
+// would fire on a tie; -1 when neither hand is armed.
 struct LocomotionIntent {
     double move_forward = 0.0;
     double move_strafe = 0.0;
@@ -160,6 +163,7 @@ struct LocomotionIntent {
     bool teleport_armed = false;
     bool teleport_fired = false;
     int teleport_hand = -1;
+    int teleport_armed_hand = -1;
 };
 
 // --- Per-frame input session ------------------------------------------

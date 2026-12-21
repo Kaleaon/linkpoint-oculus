@@ -136,6 +136,90 @@ void rotate_by_yaw(double yaw_degrees, const double v[3],
     out[2] = s * v[0] + c * v[2];
 }
 
+// M19.32/M19.39: the ONE teleport target resolution.
+// Carries the aim into offset world space under the
+// given (pre-frame) offset, intersects y = 0, and
+// checks the max distance from the head's carried
+// ground projection. apply_intent (fired) and
+// preview_teleport_target (armed marker) both run
+// exactly this, so the previewed spot is the landed
+// spot by construction. False = blocker names why
+// (the fired path's strings, verbatim); target/head
+// then hold no claim. head_out is the aim's head
+// ground point (reference space) apply_intent lands
+// under the post-snap yaw.
+bool resolve_teleport_target(
+    const double position[3], double yaw_degrees,
+    double max_teleport_distance_m,
+    const FilamentTeleportAim* aim, double target_out[3],
+    double head_out[3], std::string* blocker) {
+    auto refuse = [&](const char* why) {
+        if (blocker) *blocker = why;
+        return false;
+    };
+    if (!aim) return refuse("no teleport aim was built");
+    bool finite = true;
+    for (int axis = 0; axis < 3; ++axis)
+        finite = finite && std::isfinite(aim->origin[axis]) &&
+                 std::isfinite(aim->direction[axis]);
+    if (aim->head_present)
+        finite = finite &&
+                 std::isfinite(aim->head_ground[0]) &&
+                 std::isfinite(aim->head_ground[1]);
+    const double norm =
+        finite ? std::sqrt(aim->direction[0] *
+                               aim->direction[0] +
+                           aim->direction[1] *
+                               aim->direction[1] +
+                           aim->direction[2] *
+                               aim->direction[2])
+               : 0.0;
+    if (!finite)
+        return refuse("teleport aim is not finite");
+    if (norm < 0.9 || norm > 1.1)
+        return refuse(
+            "teleport aim direction is not unit");
+    double dir_local[3], origin_rot[3], dir_world[3];
+    for (int axis = 0; axis < 3; ++axis)
+        dir_local[axis] = aim->direction[axis] / norm;
+    rotate_by_yaw(yaw_degrees, aim->origin, origin_rot);
+    rotate_by_yaw(yaw_degrees, dir_local, dir_world);
+    const double origin_world[3] = {
+        position[0] + origin_rot[0], origin_rot[1],
+        position[2] + origin_rot[2]};
+    if (dir_world[1] >= -1e-9)
+        return refuse(
+            "teleport ray does not point at the ground");
+    const double t = -origin_world[1] / dir_world[1];
+    if (!(t >= 0.0) || !std::isfinite(t))
+        return refuse(
+            "teleport ray meets the ground behind the "
+            "controller");
+    double target[3];
+    target[0] = origin_world[0] + t * dir_world[0];
+    target[1] = 0.0;
+    target[2] = origin_world[2] + t * dir_world[2];
+    double head[3] = {0.0, 0.0, 0.0};
+    if (aim->head_present) {
+        head[0] = aim->head_ground[0];
+        head[2] = aim->head_ground[1];
+    }
+    double head_rot[3];
+    rotate_by_yaw(yaw_degrees, head, head_rot);
+    const double dx = target[0] - (position[0] + head_rot[0]);
+    const double dz = target[2] - (position[2] + head_rot[2]);
+    if (std::sqrt(dx * dx + dz * dz) >
+        max_teleport_distance_m)
+        return refuse(
+            "teleport target is past the max distance");
+    for (int axis = 0; axis < 3; ++axis) {
+        target_out[axis] = target[axis];
+        head_out[axis] = head[axis];
+    }
+    if (blocker) blocker->clear();
+    return true;
+}
+
 }  // namespace
 
 bool valid_filament_locomotion_config(
@@ -153,29 +237,31 @@ bool valid_filament_locomotion_config(
            cfg.max_teleport_distance_m <= 50.0;
 }
 
-bool filament_teleport_aim_from_input(
+namespace {
+
+// M19.32/M19.39: one aim builder for the firing hand
+// and the armed hand — same conversion, same head
+// midpoint; only the hand and its name in refusals
+// differ, so preview and fired aims cannot diverge.
+bool teleport_aim_for_hand(
     const InputSession& input,
-    const std::vector<ViewMirror>& views,
-    FilamentTeleportAim* out, std::string* error) {
+    const std::vector<ViewMirror>& views, int hand,
+    const char* hand_kind, FilamentTeleportAim* out,
+    std::string* error) {
     auto refuse = [&](const std::string& why) {
         if (error) *error = why;
         return false;
     };
     if (!out) return refuse("teleport aim: null out");
-    const LocomotionIntent& intent = input.locomotion();
-    if (!intent.teleport_fired)
-        return refuse("teleport aim: intent did not fire");
-    if (intent.teleport_hand != kLeftHand &&
-        intent.teleport_hand != kRightHand)
-        return refuse(
-            "teleport aim: firing hand not named");
+    if (hand != kLeftHand && hand != kRightHand)
+        return refuse(std::string("teleport aim: ") +
+                      hand_kind + " hand not named");
     double sl_origin[3], sl_direction[3];
-    if (!aim_ray(
-            input.controller(intent.teleport_hand).raw.pose,
-            sl_origin, sl_direction))
-        return refuse(
-            "teleport aim: firing controller pose is "
-            "not valid");
+    if (!aim_ray(input.controller(hand).raw.pose,
+                 sl_origin, sl_direction))
+        return refuse(std::string("teleport aim: ") +
+                      hand_kind +
+                      " controller pose is not valid");
     if (views.size() != 2)
         return refuse(
             "teleport aim: located views are not two");
@@ -204,6 +290,67 @@ bool filament_teleport_aim_from_input(
     aim.head_present = true;
     *out = aim;
     if (error) error->clear();
+    return true;
+}
+
+}  // namespace
+
+bool filament_teleport_aim_from_input(
+    const InputSession& input,
+    const std::vector<ViewMirror>& views,
+    FilamentTeleportAim* out, std::string* error) {
+    if (!input.locomotion().teleport_fired) {
+        if (error)
+            *error = "teleport aim: intent did not fire";
+        return false;
+    }
+    return teleport_aim_for_hand(
+        input, views, input.locomotion().teleport_hand,
+        "firing", out, error);
+}
+
+bool filament_teleport_preview_aim_from_input(
+    const InputSession& input,
+    const std::vector<ViewMirror>& views,
+    FilamentTeleportAim* out, std::string* error) {
+    if (!out) {
+        if (error) *error = "teleport aim: null out";
+        return false;
+    }
+    const LocomotionIntent& intent = input.locomotion();
+    if (intent.teleport_fired) {
+        if (error)
+            *error =
+                "teleport aim: intent already fired";
+        return false;
+    }
+    if (!intent.teleport_armed) {
+        if (error)
+            *error = "teleport aim: intent is not armed";
+        return false;
+    }
+    return teleport_aim_for_hand(
+        input, views, intent.teleport_armed_hand,
+        "armed", out, error);
+}
+
+bool FilamentLocomotionState::preview_teleport_target(
+    const FilamentTeleportAim* aim, double target_out[3],
+    std::string* blocker) const {
+    if (!target_out) {
+        if (blocker)
+            *blocker = "teleport preview: null target out";
+        return false;
+    }
+    double head[3];
+    double target[3];
+    if (!resolve_teleport_target(
+            position_, yaw_degrees_,
+            config_.max_teleport_distance_m, aim, target,
+            head, blocker))
+        return false;
+    for (int axis = 0; axis < 3; ++axis)
+        target_out[axis] = target[axis];
     return true;
 }
 
@@ -254,94 +401,13 @@ FilamentLocomotionState::apply_intent(
     double teleport_target[3] = {0.0, 0.0, 0.0};
     double teleport_head[3] = {0.0, 0.0, 0.0};
     if (intent.teleport_fired) {
-        if (!aim) {
-            result.teleport_blocker =
-                "no teleport aim was built";
-        } else {
-            bool finite = true;
-            for (int axis = 0; axis < 3; ++axis)
-                finite = finite &&
-                         std::isfinite(aim->origin[axis]) &&
-                         std::isfinite(aim->direction[axis]);
-            if (aim->head_present)
-                finite = finite &&
-                         std::isfinite(aim->head_ground[0]) &&
-                         std::isfinite(aim->head_ground[1]);
-            const double norm =
-                finite ? std::sqrt(aim->direction[0] *
-                                       aim->direction[0] +
-                                   aim->direction[1] *
-                                       aim->direction[1] +
-                                   aim->direction[2] *
-                                       aim->direction[2])
-                       : 0.0;
-            if (!finite) {
-                result.teleport_blocker =
-                    "teleport aim is not finite";
-            } else if (norm < 0.9 || norm > 1.1) {
-                result.teleport_blocker =
-                    "teleport aim direction is not unit";
-            } else {
-                double dir_local[3], origin_rot[3],
-                    dir_world[3];
-                for (int axis = 0; axis < 3; ++axis)
-                    dir_local[axis] =
-                        aim->direction[axis] / norm;
-                rotate_by_yaw(yaw_degrees_, aim->origin,
-                              origin_rot);
-                rotate_by_yaw(yaw_degrees_, dir_local,
-                              dir_world);
-                const double origin_world[3] = {
-                    position_[0] + origin_rot[0],
-                    origin_rot[1],
-                    position_[2] + origin_rot[2]};
-                if (dir_world[1] >= -1e-9) {
-                    result.teleport_blocker =
-                        "teleport ray does not point at "
-                        "the ground";
-                } else {
-                    const double t =
-                        -origin_world[1] / dir_world[1];
-                    if (!(t >= 0.0) || !std::isfinite(t)) {
-                        result.teleport_blocker =
-                            "teleport ray meets the ground "
-                            "behind the controller";
-                    } else {
-                        teleport_target[0] =
-                            origin_world[0] +
-                            t * dir_world[0];
-                        teleport_target[1] = 0.0;
-                        teleport_target[2] =
-                            origin_world[2] +
-                            t * dir_world[2];
-                        if (aim->head_present) {
-                            teleport_head[0] =
-                                aim->head_ground[0];
-                            teleport_head[2] =
-                                aim->head_ground[1];
-                        }
-                        double head_rot[3];
-                        rotate_by_yaw(yaw_degrees_,
-                                      teleport_head,
-                                      head_rot);
-                        const double dx =
-                            teleport_target[0] -
-                            (position_[0] + head_rot[0]);
-                        const double dz =
-                            teleport_target[2] -
-                            (position_[2] + head_rot[2]);
-                        if (std::sqrt(dx * dx + dz * dz) >
-                            config_.max_teleport_distance_m) {
-                            result.teleport_blocker =
-                                "teleport target is past "
-                                "the max distance";
-                        } else {
-                            teleport_ready = true;
-                        }
-                    }
-                }
-            }
-        }
+        // The shared resolution (M19.39 preview runs
+        // the same code against this pre-frame state).
+        teleport_ready = resolve_teleport_target(
+            position_, yaw_degrees_,
+            config_.max_teleport_distance_m, aim,
+            teleport_target, teleport_head,
+            &result.teleport_blocker);
     }
     // Smooth move rotated by the current yaw (before the
     // snap, the rig's order): forward at identity yaw is

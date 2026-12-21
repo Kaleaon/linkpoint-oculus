@@ -1424,6 +1424,39 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.39 Teleport target marker (Dec 21, 2026):
+  while a teleport is squeeze-armed but not fired, a
+  flat green ring (0.22/0.30 m radii, 32 segments,
+  2 cm over the ground plane, top face CCW from
+  above) marks the exact landing spot in the
+  Filament scene. The preview resolves through the
+  ONE shared target computation the fired teleport
+  uses (extracted from apply_intent;
+  preview_teleport_target mutates nothing, preview
+  aim builder mirrors the fired one, armed hand
+  named in the intent with the left-wins tie rule),
+  so preview == fired landing by construction,
+  harness-pinned exact. The marker is world-fixed
+  (target already carries the locomotion offset; no
+  second carry, unlike the aim rays) and the frame
+  leg builds it against the pre-frame offset
+  snapshot, the state a same-frame fire resolves
+  against. Invalid aim (not pointing at the ground,
+  behind the controller, past max distance,
+  non-finite/non-unit, absent pose) hides it with
+  the fired path's blocker names; not-armed, fired,
+  refused-intent, and non-converted frames hide it
+  too. Scene creates it last out of scene (shared
+  cube material, own green instance), torn down /
+  rolled back first; shown/hidden counted only on
+  present-verified rendered frames, summary names
+  the marker outcome in every shape. 11 new harness checks; stub 10052/0, SDK 10049/0
+  No runtime here, so marker rendering/legibility
+  not exercised. Next is first hardware run.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

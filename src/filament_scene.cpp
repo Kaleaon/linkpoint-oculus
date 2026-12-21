@@ -59,8 +59,37 @@ filament::math::mat4 to_mat4(const double m[16]) {
 void XrFilamentScene::rollback_create(
     filament::Engine* engine) {
     if (engine != nullptr) {
-        // Panel text first (created last; its instance
-        // borrows the cube material).
+        // Teleport marker first (created last; its
+        // instance borrows the cube material). It is
+        // out of scene until shown — removal only when
+        // in scene.
+        if (scene_ != nullptr && marker_in_scene_) {
+            scene_->remove(marker_entity_);
+            marker_in_scene_ = false;
+        }
+        if (marker_entity_) {
+            engine->getRenderableManager().destroy(
+                marker_entity_);
+            engine->getTransformManager().destroy(
+                marker_entity_);
+            utils::EntityManager::get().destroy(
+                marker_entity_);
+            marker_entity_ = utils::Entity{};
+        }
+        if (marker_instance_ != nullptr) {
+            engine->destroy(marker_instance_);
+            marker_instance_ = nullptr;
+        }
+        if (marker_indices_ != nullptr) {
+            engine->destroy(marker_indices_);
+            marker_indices_ = nullptr;
+        }
+        if (marker_vertices_ != nullptr) {
+            engine->destroy(marker_vertices_);
+            marker_vertices_ = nullptr;
+        }
+        // Panel text next (its instance borrows the
+        // cube material).
         if (scene_ != nullptr && text_entity_) {
             scene_->remove(text_entity_);
         }
@@ -252,6 +281,13 @@ FilamentSceneDecision XrFilamentScene::create(
     if (!panel_plan.ready()) {
         return failed(lifecycle_,
                       panel_plan.blockers[0].c_str());
+    }
+    const FilamentTeleportMarkerPlan marker_plan =
+        build_filament_teleport_marker_plan(
+            kCubeMaterialPackage_size);
+    if (!marker_plan.ready()) {
+        return failed(lifecycle_,
+                      marker_plan.blockers[0].c_str());
     }
     scene_config_ = scene_config;
     if (engine.engine() == nullptr ||
@@ -668,6 +704,79 @@ FilamentSceneDecision XrFilamentScene::create(
         .receiveShadows(false)
         .build(*filament_engine, text_entity_);
     scene_->addEntity(text_entity_);
+
+    // M19.39 teleport landing marker, in plan order:
+    // ring buffers, an instance of the cube's material
+    // (green), entity + identity transform, renderable.
+    // The entity stays OUT of the scene until
+    // update_teleport_marker first shows it — not
+    // armed, no ring.
+    marker_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(static_cast<uint32_t>(
+                kFilamentTeleportMarkerVertexCount))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    marker_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            marker_plan.vertices.data(),
+            sizeof(marker_plan.vertices)));
+    marker_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(static_cast<uint32_t>(
+                kFilamentTeleportMarkerIndexCount))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    marker_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            marker_plan.indices.data(),
+            sizeof(marker_plan.indices)));
+    marker_instance_ = cube_material_->createInstance();
+    marker_instance_->setParameter(
+        "uColor",
+        filament::math::float4(
+            static_cast<float>(marker_plan.u_color[0]),
+            static_cast<float>(marker_plan.u_color[1]),
+            static_cast<float>(marker_plan.u_color[2]),
+            static_cast<float>(marker_plan.u_color[3])));
+    marker_entity_ = utils::EntityManager::get().create();
+    filament_engine->getTransformManager().create(
+        marker_entity_,
+        filament::TransformManager::Instance{},
+        filament::math::mat4());
+    filament::RenderableManager::Builder(1)
+        .boundingBox(
+            {{static_cast<float>(
+                  marker_plan.bounding_center[0]),
+              static_cast<float>(
+                  marker_plan.bounding_center[1]),
+              static_cast<float>(
+                  marker_plan.bounding_center[2])},
+             {static_cast<float>(
+                  marker_plan.bounding_half_extent[0]),
+              static_cast<float>(
+                  marker_plan.bounding_half_extent[1]),
+              static_cast<float>(
+                  marker_plan.bounding_half_extent[2])}})
+        .material(0, marker_instance_)
+        .geometry(0,
+                  filament::RenderableManager::
+                      PrimitiveType::TRIANGLES,
+                  marker_vertices_, marker_indices_)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*filament_engine, marker_entity_);
+    marker_in_scene_ = false;
     return begun;
 }
 
@@ -759,6 +868,47 @@ FilamentSceneDecision XrFilamentScene::update_panel(
                cube_entity_) {
         scene_->remove(cube_entity_);
         cube_in_scene_ = false;
+    }
+    FilamentSceneDecision decision;
+    decision.state = lifecycle_.state();
+    decision.generation = lifecycle_.generation();
+    decision.frames_completed =
+        lifecycle_.frames_completed();
+    return decision;
+}
+
+FilamentSceneDecision
+XrFilamentScene::update_teleport_marker(
+    XrFilamentEngine& engine,
+    const FilamentTeleportMarkerFramePlan& marker) {
+    if (!live() || scene_ == nullptr ||
+        engine.engine() == nullptr ||
+        !teleport_marker_created()) {
+        return failed(lifecycle_,
+                      "teleport marker cannot update: "
+                      "scene is not live with the marker "
+                      "created");
+    }
+    if (lifecycle_.state() ==
+        FilamentSceneState::kRenderingEye) {
+        return failed(lifecycle_,
+                      "teleport marker cannot update "
+                      "mid-eye; feed it before the eyes "
+                      "render");
+    }
+    if (marker.visible) {
+        auto& transforms =
+            engine.engine()->getTransformManager();
+        transforms.setTransform(
+            transforms.getInstance(marker_entity_),
+            to_mat4(marker.world_matrix));
+        if (!marker_in_scene_) {
+            scene_->addEntity(marker_entity_);
+            marker_in_scene_ = true;
+        }
+    } else if (marker_in_scene_) {
+        scene_->remove(marker_entity_);
+        marker_in_scene_ = false;
     }
     FilamentSceneDecision decision;
     decision.state = lifecycle_.state();
@@ -868,9 +1018,29 @@ FilamentSceneDecision XrFilamentScene::destroy(
     // Scene, Renderer — before swapchains/Engine.
     filament::Engine* filament_engine = engine.engine();
     if (filament_engine != nullptr) {
-        // Panel text first (created last), then
+        // Teleport marker first (created last; removal
+        // only when in scene), then panel text, then
         // buttons, then panel — instances borrow the
         // cube material, so they die before it.
+        if (scene_ != nullptr && marker_in_scene_) {
+            scene_->remove(marker_entity_);
+            marker_in_scene_ = false;
+        }
+        if (marker_entity_) {
+            filament_engine->getRenderableManager()
+                .destroy(marker_entity_);
+            filament_engine->getTransformManager()
+                .destroy(marker_entity_);
+            utils::EntityManager::get().destroy(
+                marker_entity_);
+            marker_entity_ = utils::Entity{};
+        }
+        filament_engine->destroy(marker_instance_);
+        marker_instance_ = nullptr;
+        filament_engine->destroy(marker_indices_);
+        marker_indices_ = nullptr;
+        filament_engine->destroy(marker_vertices_);
+        marker_vertices_ = nullptr;
         if (scene_ != nullptr && text_entity_) {
             scene_->remove(text_entity_);
         }

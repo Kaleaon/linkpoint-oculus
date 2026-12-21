@@ -63,6 +63,19 @@
 // and snap still applying (the M19.31 contract for an
 // unusable teleport, now with the reason named).
 //
+// M19.39: the same resolution previews. While a
+// teleport is squeeze-armed but not fired, the armed
+// hand's aim (filament_teleport_preview_aim_from_input)
+// resolves through the one shared target computation
+// apply_intent uses, so the landing marker
+// (filament_teleport_marker_plan.h) sits on the exact
+// spot a fired teleport would land — preview == fired
+// by construction, harness-pinned, and previewing
+// mutates no locomotion state. The target is offset
+// WORLD space (the carry is already inside the
+// resolution); the marker is world-fixed and must not
+// be carried a second time.
+//
 // This module is pure and always compiled; the live leg
 // (filament_frame_probe.h) drives it inside the begun
 // frame. UNVERIFIED-ON-HEADSET /
@@ -151,6 +164,22 @@ struct FilamentTeleportAim {
 // invalid controller pose (aim_ray's contract), or
 // views that are not exactly two finite poses.
 bool filament_teleport_aim_from_input(
+    const InputSession& input,
+    const std::vector<ViewMirror>& views,
+    FilamentTeleportAim* out, std::string* error = nullptr);
+
+// M19.39: the armed-but-not-fired twin of the above,
+// for the landing marker: the armed hand's SL aim ray
+// converted the same way, head ground the same
+// midpoint. Refuses by name (false, *out untouched) an
+// intent that is not armed, one that already fired
+// (the marker's job ends at the fire), an unnamed/
+// invalid armed hand, an invalid controller pose, or
+// views that are not exactly two finite poses. For
+// the same hand/pose/views it builds the identical
+// aim the fired builder would, so preview and landing
+// cannot diverge at the input either.
+bool filament_teleport_preview_aim_from_input(
     const InputSession& input,
     const std::vector<ViewMirror>& views,
     FilamentTeleportAim* out, std::string* error = nullptr);
@@ -244,6 +273,21 @@ public:
     // direction. False on null in/out (out untouched);
     // finiteness is the caller's named refusal, as
     // with the teleport aim.
+    // M19.39: where a teleport with this aim would
+    // land if fired against the CURRENT (pre-frame)
+    // offset — the shared resolution apply_intent
+    // runs, without mutating anything (position, yaw,
+    // counters, display time all untouched). True and
+    // target_out = the offset-world ground target;
+    // false with `blocker` naming why (the fired
+    // path's exact blocker strings), target_out
+    // untouched. A null aim blocks as the fired path's
+    // absent aim does.
+    bool preview_teleport_target(
+        const FilamentTeleportAim* aim,
+        double target_out[3],
+        std::string* blocker = nullptr) const;
+
     bool carry_reference_point(const double in[3],
                                double out[3]) const;
     bool carry_reference_direction(const double in[3],
