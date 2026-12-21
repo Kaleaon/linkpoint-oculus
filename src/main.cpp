@@ -25,6 +25,7 @@
 #include "linkpoint_oculus/diagnostics.h"
 #include "linkpoint_oculus/diagnostics_prefs.h"
 #include "linkpoint_oculus/xr_probe.h"
+#include "linkpoint_oculus/vulkan_device_probe.h"
 #include "linkpoint_oculus/vulkan_instance.h"
 #include "linkpoint_oculus/vulkan_loader_probe.h"
 #include "linkpoint_oculus/xr_session.h"
@@ -73,6 +74,22 @@ std::string instance_summary(const lpoculus::ProbeResult& probe,
         lpoculus::build_vulkan_session_plan(probe, {}, {}, {});
     return lpoculus::vulkan_instance_summary(
         lpoculus::probe_create_vulkan_instance(plan, loader));
+}
+
+// M19.9: the device leg the M19.8 note sequenced. Same plan,
+// but the device probe tolerates the one blocker it exists to
+// answer ("queue families not reported" — instance creation
+// needs no queue family), so on a headset PC it creates the
+// instance, enumerates physical devices, and names the
+// selected GPU + graphics queue family; every other blocker
+// still blocks by name, so today this prints why the probe was
+// not attempted.
+std::string device_summary(const lpoculus::ProbeResult& probe,
+                           const lpoculus::VulkanLoaderProbe& loader) {
+    const lpoculus::VulkanSessionPlan plan =
+        lpoculus::build_vulkan_session_plan(probe, {}, {}, {});
+    return lpoculus::vulkan_device_summary(
+        lpoculus::probe_vulkan_physical_devices(plan, loader));
 }
 
 // Flushes the report queue and deletes the files of the reports
@@ -143,10 +160,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     const std::string loader_text =
         lpoculus::vulkan_loader_summary(loader);
     const std::string instance_text = instance_summary(probe, loader);
+    const std::string device_text = device_summary(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
     lpoculus::LpLog::i("startup", instance_text);
+    lpoculus::LpLog::i("startup", device_text);
     // Flush at launch on a background thread: a crashed run's queue
     // goes out first, without blocking the mirror window.
     lpoculus::DiagnosticsReporter* reporter_ptr = reporter.get();
@@ -174,16 +193,18 @@ int main() {
     const std::string loader_text =
         lpoculus::vulkan_loader_summary(loader);
     const std::string instance_text = instance_summary(probe, loader);
+    const std::string device_text = device_summary(probe, loader);
     lpoculus::LpLog::i("startup", probe_text);
     lpoculus::LpLog::i("startup", base_text);
     lpoculus::LpLog::i("startup", loader_text);
     lpoculus::LpLog::i("startup", instance_text);
+    lpoculus::LpLog::i("startup", device_text);
     // Console build: no HTTP client, so this keeps everything
     // queued (and prints the count) instead of pretending to send.
     flush_and_prune(report_dir, reporter.get());
-    std::printf("%s\n%s\n%s\n%s\n", probe_text.c_str(),
+    std::printf("%s\n%s\n%s\n%s\n%s\n", probe_text.c_str(),
                 base_text.c_str(), loader_text.c_str(),
-                instance_text.c_str());
+                instance_text.c_str(), device_text.c_str());
     std::printf("diagnostics: %zu queued report(s) in %s\n",
                 reporter->pending_count(), report_dir.c_str());
     return 0;

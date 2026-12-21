@@ -656,6 +656,23 @@ for it. Full queue in docs/M19-CI.md.
   outcome (today: not attempted, no ready plan). No physical
   device, `VkDevice`, session, or swapchain yet.
   UNVERIFIED-ON-HEADSET stands — see docs/M19-CI.md.
+- [x] M19.9 Vulkan physical-device selection probe
+  (Dec 21, 2026): breaks the M19.8 chicken-and-egg — the
+  plan blocks on unreported queue families until a device is
+  enumerated, but enumeration needs an instance. The device
+  probe builds instance inputs tolerating ONLY that blocker
+  (every other plan/loader blocker still blocks, named),
+  creates the instance, enumerates physical devices with
+  properties/queue families/device extensions (bounded,
+  structs spelled locally, no Vulkan headers), and selects
+  the best device for the plan — graphics queue family, API
+  at least the plan's, every required device extension
+  present; discrete over integrated over virtual/CPU/other,
+  ties earliest, every rejection named — then destroys the
+  instance. Startup reports the outcome beside the instance
+  line. Still no `VkDevice`, session, or swapchain; the
+  selection feeds the next leg's ready plan.
+  UNVERIFIED-ON-HEADSET stands — see docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

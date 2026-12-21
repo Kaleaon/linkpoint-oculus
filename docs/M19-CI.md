@@ -243,6 +243,56 @@ executable — compiled under MSVC on that first run.
   on CI runners. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand.
 
+- [x] **M19.9 Vulkan physical-device selection probe**
+  (Dec 21, 2026): the device leg the M19.8 sequencing note
+  called for. A plan blocks on "queue families not reported
+  (no physical device enumerated yet)" until a device is
+  enumerated, but enumeration needs a `VkInstance` and M19.8
+  refuses blocked plans — so `vulkan_device_probe.h/.cpp`
+  builds its instance inputs tolerating ONLY that blocker
+  (matched by prefix; every other plan blocker and every
+  loader gap still blocks by name, and M19.8's builder is
+  unchanged), dynamically loads the loader
+  (`vulkan-1.dll` / `libvulkan.so.1`, no Vulkan headers, no
+  link-time dependency), resolves
+  `vkCreateInstance`/`vkDestroyInstance`/
+  `vkEnumeratePhysicalDevices`/
+  `vkGetPhysicalDeviceProperties`/
+  `vkGetPhysicalDeviceQueueFamilyProperties`/
+  `vkEnumerateDeviceExtensionProperties` before creating
+  anything, creates the instance, enumerates physical
+  devices (bounded two-call, cap 16, truncation named),
+  reads each device's properties (head struct spelled with
+  offset asserts, read out of an oversized 1024-byte buffer
+  the ~824-byte `VkPhysicalDeviceProperties` is written
+  into), queue families (`VkQueueFamilyProperties` spelled
+  locally, 24-byte assert), and device extensions
+  (reported-or-not kept distinct), selects the best device
+  for the plan, and destroys the instance under RAII.
+  Selection is pure and harness-pinned: a device needs a
+  graphics queue family (`choose_graphics_queue_family`'s
+  pick), an API version at least the plan's, and every
+  required device extension present — unreported extensions
+  reject by name when any are required, each missing
+  extension is named, too-old API names both numbers — and
+  among usable devices discrete GPU beats integrated beats
+  virtual beats CPU beats other/unknown, ties earliest.
+  Startup logs/prints the outcome beside the instance line;
+  with no runtime the plan's gate blockers still block, so
+  startup honestly reports "not attempted" until a headset
+  PC's plan reaches the queue blocker alone. Still no
+  `VkDevice`, session, or swapchain — the selected device +
+  graphics queue family are what the next leg feeds back
+  into the plan. 25 new harness checks (selection cases,
+  queue-blocker tolerance with M19.8 regression, summary
+  shapes, bogus-loader/blocked-plan honesty, a live minimal
+  probe accepting an honest absent-loader/no-ICD outcome);
+  stub 9624 checks / 0 failures, SDK 9622 / 0. The live
+  minimal attempt on the dev VM reaches `vkCreateInstance`
+  and honestly answers `VK_ERROR_INCOMPATIBLE_DRIVER` (-9,
+  no ICD) — no device result is faked.
+  UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
