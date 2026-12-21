@@ -66,6 +66,13 @@ jobs:
           tar -xzf openxr-sdk.tar.gz
           mv "OpenXR-SDK-Source-release-${OPENXR_SDK_VERSION}" openxr-sdk
 
+      # The SDK's Linux configure unconditionally selects the
+      # xlib presentation backend and fails without X11 headers,
+      # even with tests/samples off (first M19.2 CI run).
+      - name: Install X11 headers for the OpenXR loader build
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev
+
       - name: Build and install OpenXR loader
         run: >-
           cmake -S openxr-sdk -B openxr-build

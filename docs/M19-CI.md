@@ -72,8 +72,11 @@ executable — compiled under MSVC on that first run.
   fails instead of silently falling back to the
   no-runtime stub, so the real `xr_probe.cpp` path
   cannot stop compiling unnoticed. CMake copies runtime
-  DLLs beside the Windows viewer and harness
-  (`TARGET_RUNTIME_DLLS`): the loader is a DLL, and
+  DLL beside the Windows viewer and harness (named
+  directly — `TARGET_RUNTIME_DLLS` came up empty
+  through the static core on the first CI run, and the
+  Linux loader build needs `libx11-dev` installed
+  first): the loader is a DLL, and
   without `openxr_loader.dll` next to it the uploaded
   executable would not even start on a machine with no
   SDK; the artifact now ships both files. Verified

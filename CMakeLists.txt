@@ -45,11 +45,15 @@ endif()
 function(lpoculus_copy_runtime_dlls target)
     if(WIN32 AND LPOCULUS_HAVE_OPENXR)
         if(OpenXR_FOUND)
+            # Not $<TARGET_RUNTIME_DLLS:${target}>: the loader is
+            # linked PUBLIC through the static lpoculus_core, and
+            # that generator came up empty for the executables on
+            # the first M19.2 CI run (copy_if_different with no
+            # source file). Name the loader DLL directly.
             add_custom_command(TARGET ${target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    $<TARGET_RUNTIME_DLLS:${target}>
-                    $<TARGET_FILE_DIR:${target}>
-                COMMAND_EXPAND_LISTS)
+                    $<TARGET_FILE:OpenXR::openxr_loader>
+                    $<TARGET_FILE_DIR:${target}>)
         elseif(EXISTS "${OPENXR_SDK_DIR}/bin/openxr_loader.dll")
             add_custom_command(TARGET ${target} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
