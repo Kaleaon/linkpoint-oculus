@@ -7529,6 +7529,134 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: rontosecond after --, usage names");
+        // M19.100: a compound duration may end in
+        // quectoseconds.
+        check(parse_vr_run_args(
+                  {"--vr-seconds=500000000000000000000000000000qs"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "1s500000000000000000000000000000qs"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "600000000000000000000000000000000qs"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: quectosecond seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=60000000000000000000000000000000qs"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:500000000000000000000000000000qs"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes",
+                       "30000000000000000000000000000000qs"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-s=1m30s500000000000000000000000000000qs"})
+                          .frames == 8145,
+              "vrrun: quectosecond minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +500000000000000000000000000000QS "})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes="
+                       "1minute30seconds"
+                       "600000000000000000000000000000quectoseconds"})
+                          .frames == 8154 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000000000000000000000qsec"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000000000000000000000.000qs"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "90s250ms0us0ns0ps0fs0as0zs0ys0rs"
+                       "250000000000000000000000000000qs"})
+                          .frames == 8145,
+              "vrrun: quectosecond plus/padded/case/long");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=600000000000000000000000000000000qs"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=500000000000000000000000000rs"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=1m"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: quectosecond cap, single/plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=601000000000000000000000000000000qs"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "601000000000000000000000000000000qs"})
+                          .error.find(
+                              "'601000000000000000000000000000000qs'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes="
+                       "660000000000000000000000000000000qs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "999999000000000000000000000000000000qs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "9999999999999h"})),
+              "vrrun: quectosecond over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0qs"})) &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=0qs"})
+                          .error.find("'0qs' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0s0qs"})),
+              "vrrun: quectosecond zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=500000000000000000000000000000qs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000000000000000000000qs1s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "1000000000000000000000000000000qs"
+                       "1000000000000000000000000000000qs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1s500000000000000000000000000000"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1.5qs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1500000000000000000000000000qs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=500000000000000000000000000000qs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=10000000000000000000000000000qs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "1s 500000000000000000000000000000qs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=qs"})),
+              "vrrun: malformed quectosecond refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=500000000000000000000000000000qs"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "500000000000000000000000000000qs") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: quectosecond after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

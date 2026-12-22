@@ -874,6 +874,36 @@ VrRunOptions parse_vr_run_args(
     // however large the component; "0rs" keeps
     // its named zero error naming the value as
     // typed.
+    // M19.100: a compound duration may end in
+    // quectoseconds ("--vr-seconds=500000000000000000000000000000qs"
+    // is half a second,
+    // "--vr-seconds=1s500000000000000000000000000000qs" is 1.5
+    // seconds, "--vr-minutes=30000000000000000000000000000000qs" is
+    // half a minute) — the finest tail generated
+    // timing tooling emits, beside rontoseconds.
+    // Quectoseconds come after rontoseconds, at most
+    // once, case-insensitive, long unit words too
+    // (qs/qsec/qsecs/quectosecond/quectoseconds); only
+    // the duration flags convert — quectoseconds on
+    // "--vr-frames" stay not-a-count. Only a
+    // duration exact to a thousandth of the unit
+    // converts: a fraction of a quectosecond
+    // ("1.5qs"), a quectosecond count not a whole
+    // millisecond ("1500000000000000000000000000qs"),
+    // "500000000000000000000000000000qs" of a minute, and a
+    // count landing off a whole frame
+    // ("10000000000000000000000000000qs") stay not-a-count,
+    // never rounded. The cap count itself
+    // (600000000000000000000000000000000qs) overflows
+    // uint64_t, so this component converts from
+    // its digit string: exactness is the last
+    // twenty-seven digits all zero, the millisecond
+    // quotient is the digits before them,
+    // saturated past the cap. Past the cap is the
+    // named over-cap error, never an overflow,
+    // however large the component; "0qs" keeps
+    // its named zero error naming the value as
+    // typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1074,6 +1104,11 @@ VrRunOptions parse_vr_run_args(
                                          "rontosecond",
                                          "rsecs", "rsec",
                                          "rs"};
+                    static const char* const
+                        kQuectoWords[] = {"quectoseconds",
+                                          "quectosecond",
+                                          "qsecs", "qsec",
+                                          "qs"};
                     size_t k = cmp;
                     int last_order = -1;
                     int components = 0;
@@ -1142,17 +1177,18 @@ VrRunOptions parse_vr_run_args(
                             word += c;
                         }
                         int order = -1;
-                        const char* const* words[12] = {
+                        const char* const* words[13] = {
                             kHourWords, kMinuteWords,
                             kSecondWords, kMilliWords,
                             kMicroWords, kNanoWords,
                             kPicoWords, kFemtoWords,
                             kAttoWords, kZeptoWords,
-                            kYoctoWords, kRontoWords};
-                        const size_t word_counts[12] = {
+                            kYoctoWords, kRontoWords,
+                            kQuectoWords};
+                        const size_t word_counts[13] = {
                             5, 5, 5, 5, 5, 5, 5, 5, 5,
-                            5, 5, 5};
-                        for (int o = 0; o < 12; ++o)
+                            5, 5, 5, 5};
+                        for (int o = 0; o < 13; ++o)
                             for (size_t w = 0;
                                  w < word_counts[o];
                                  ++w)
@@ -1248,8 +1284,8 @@ VrRunOptions parse_vr_run_args(
                                 whole / 1000000000000ULL;
                         } else if (order >= 8) {
                             // Attoseconds, zeptoseconds,
-                            // yoctoseconds, and
-                            // rontoseconds convert only
+                            // yoctoseconds, rontoseconds,
+                            // and quectoseconds convert only
                             // as a whole millisecond
                             // count; anything finer is
                             // below thousandth exactness.
@@ -1262,9 +1298,11 @@ VrRunOptions parse_vr_run_args(
                             // (zeptoseconds, 1 ms = 1e18
                             // zs), twenty-one
                             // (yoctoseconds, 1 ms = 1e21
-                            // ys), or twenty-four
+                            // ys), twenty-four
                             // (rontoseconds, 1 ms = 1e24
-                            // rs) digits are all zero,
+                            // rs), or twenty-seven
+                            // (quectoseconds, 1 ms = 1e27
+                            // qs) digits are all zero,
                             // and the digits before them
                             // are the millisecond count,
                             // saturated past the cap.
@@ -1275,7 +1313,8 @@ VrRunOptions parse_vr_run_args(
                             const size_t zeros =
                                 order == 8 ? 15
                                 : order == 9 ? 18
-                                : order == 10 ? 21 : 24;
+                                : order == 10 ? 21
+                                : order == 11 ? 24 : 27;
                             const size_t first =
                                 whole_digits.find_first_not_of(
                                     '0');
@@ -2770,6 +2809,17 @@ std::string vr_run_usage_text() {
            "a rontosecond count not a whole "
            "millisecond and "
            "rontoseconds on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A compound duration may end in "
+           "quectoseconds: "
+           "\"--vr-seconds=500000000000000000000000000000qs\"\n"
+           "is half a second and "
+           "\"--vr-minutes=30000000000000000000000000000000qs\" "
+           "is half a minute;\n"
+           "a quectosecond count not a whole "
+           "millisecond and "
+           "quectoseconds on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
