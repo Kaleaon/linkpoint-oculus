@@ -2129,6 +2129,27 @@ Console `--vr-minutes=0.5` exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.81 Exponent counts
+
+A count may carry a decimal exponent:
+`--vr-frames=5.4e4` is the cap,
+`--vr-seconds=1.5e1`, and `--vr-minutes=15e-1`,
+likewise the other flag forms and with
+plus/grouping/padding/unit suffix. The exponent
+only shifts the exact thousandths — a result
+below one thousandth or off a whole frame stays
+not-a-count, never rounded, as do malformed
+exponents. A huge exponent is the named over-cap
+error, never an overflow; exponent over-cap and
+zero keep their named errors naming the value as
+typed. Usage text names it. Console
+`--vr-frames=5.4e4` exercised locally.
+
+8 new harness checks (stub 10389 / 0, SDK
+10386 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

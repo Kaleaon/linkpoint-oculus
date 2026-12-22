@@ -2525,6 +2525,30 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.81 Exponent counts
+  (Dec 22, 2026): a count may carry a decimal
+  exponent — `--vr-frames=5.4e4` is the cap,
+  `--vr-seconds=1.5e1`, and `--vr-minutes=15e-1`
+  (likewise the space/colon/slash/single-dash
+  forms, with plus/grouping/padding/unit suffix)
+  — instead of a not-a-count fallback to the probe
+  run. The exponent only shifts the exact
+  thousandths: a result below one thousandth
+  (`1e-4` minutes) or off a whole frame (`605e-1`
+  frames) stays not-a-count, never rounded, as do
+  `e` alone, `1e`, `1e+`, and a second exponent.
+  A huge exponent is the named over-cap error,
+  never an overflow; exponent over-cap and zero
+  keep their named errors naming the value as
+  typed; the summary names the converted count.
+  Plain digits unchanged; after `--` ignored.
+  Usage text names it. 8 new harness checks; stub
+  and SDK counts in docs/M19-CI.md. Console
+  `--vr-frames=5.4e4` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

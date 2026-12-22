@@ -475,6 +475,18 @@ VrRunOptions parse_vr_run_args(
     // a digit on both sides of the point, no grouping
     // in the fraction; zero / over-cap keep their
     // named errors naming the value as typed.
+    // M19.81: a count may carry a decimal exponent
+    // ("--vr-frames=5.4e4", "--vr-seconds=1.5e1",
+    // "--vr-minutes=15e-1") — the form scripts and
+    // generated invocations emit for round counts.
+    // The exponent only shifts the exact thousandths:
+    // a result below one thousandth ("1e-4" minutes)
+    // or off a whole frame stays not-a-count, never
+    // rounded; "e" alone, "1e", "1e+", and a second
+    // exponent stay not-a-count. A huge exponent is
+    // the named over-cap / not-a-count error, never
+    // an overflow; zero / over-cap keep their named
+    // errors naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -530,18 +542,18 @@ VrRunOptions parse_vr_run_args(
             size_t group = 0;
             bool grouped = false;
             bool any_digit = false;
+            std::string digits;
             size_t k = start;
             for (; k < end; ++k) {
                 const char c = value[k];
                 if (c >= '0' && c <= '9') {
                     ++group;
                     any_digit = true;
-                    if (parsed <= cap)
-                        parsed = parsed * 10 +
-                                 static_cast<uint64_t>(c - '0');
+                    digits += c;
                     continue;
                 }
-                if (c == '.') break;
+                if (c == '.' || c == 'e' || c == 'E')
+                    break;
                 if (c != ',' && c != '_') return false;
                 if (separator == '\0')
                     separator = c;
@@ -555,23 +567,101 @@ VrRunOptions parse_vr_run_args(
             }
             if (!any_digit || (grouped && group != 3))
                 return false;
-            parsed *= 1000;
-            if (k >= end) return true;
-            // Fraction: 1-3 digits, then the end.
-            const size_t frac_start = k + 1;
-            if (frac_start >= end ||
-                end - frac_start > 3)
-                return false;
-            uint64_t frac = 0;
-            for (size_t f = frac_start; f < end; ++f) {
-                if (value[f] < '0' || value[f] > '9')
+            // Fraction: 1-3 digits, then the exponent
+            // or the end.
+            std::string frac_digits;
+            if (k < end && value[k] == '.') {
+                ++k;
+                for (; k < end; ++k) {
+                    const char c = value[k];
+                    if (c == 'e' || c == 'E') break;
+                    if (c < '0' || c > '9')
+                        return false;
+                    frac_digits += c;
+                }
+                if (frac_digits.empty() ||
+                    frac_digits.size() > 3)
                     return false;
-                frac = frac * 10 +
-                       static_cast<uint64_t>(value[f] - '0');
             }
-            for (size_t f = end - frac_start; f < 3; ++f)
-                frac *= 10;
-            parsed += frac;
+            // Exponent: e/E, an optional sign, and at
+            // least one digit, then the end. The
+            // magnitude saturates far past any cap so
+            // a huge literal cannot overflow.
+            long exponent = 0;
+            if (k < end &&
+                (value[k] == 'e' || value[k] == 'E')) {
+                ++k;
+                bool negative = false;
+                if (k < end &&
+                    (value[k] == '+' || value[k] == '-')) {
+                    negative = value[k] == '-';
+                    ++k;
+                }
+                if (k >= end) return false;
+                for (; k < end; ++k) {
+                    const char c = value[k];
+                    if (c < '0' || c > '9')
+                        return false;
+                    if (exponent < 100000)
+                        exponent = exponent * 10 +
+                                   (c - '0');
+                }
+                if (negative) exponent = -exponent;
+            }
+            if (k < end) return false;
+            // Thousandths of the unit are the mantissa
+            // digits shifted by exponent - fraction
+            // digits + 3 places, exactly: a negative
+            // shift must divide out in trailing zeros,
+            // never round. Past the cap the caller
+            // only needs a whole-unit over-cap value,
+            // so saturate there instead of overflowing.
+            std::string mantissa = digits + frac_digits;
+            const size_t first =
+                mantissa.find_first_not_of('0');
+            if (first == std::string::npos) {
+                parsed = 0;
+                return true;
+            }
+            mantissa = mantissa.substr(first);
+            const long shift =
+                exponent -
+                static_cast<long>(frac_digits.size()) + 3;
+            const uint64_t cap_thousandths =
+                static_cast<uint64_t>(cap) * 1000;
+            const size_t cap_len =
+                std::to_string(cap_thousandths).size();
+            std::string result;
+            if (shift >= 0) {
+                if (mantissa.size() +
+                        static_cast<size_t>(shift) >
+                    cap_len) {
+                    parsed = cap_thousandths + 1000;
+                    return true;
+                }
+                result = mantissa +
+                         std::string(
+                             static_cast<size_t>(shift),
+                             '0');
+            } else {
+                const size_t need =
+                    static_cast<size_t>(-shift);
+                if (need >= mantissa.size())
+                    return false;
+                for (size_t t = mantissa.size() - need;
+                     t < mantissa.size(); ++t)
+                    if (mantissa[t] != '0') return false;
+                result =
+                    mantissa.substr(0, mantissa.size() - need);
+                if (result.size() > cap_len) {
+                    parsed = cap_thousandths + 1000;
+                    return true;
+                }
+            }
+            parsed = 0;
+            for (char c : result)
+                parsed = parsed * 10 +
+                         static_cast<uint64_t>(c - '0');
             return true;
         };
     for (size_t i = 0; i < args.size(); ++i) {
@@ -1306,7 +1396,13 @@ std::string vr_run_usage_text() {
            "they land on a\n"
            "whole frame; a fraction of a frame "
            "(\"--vr-frames=60.5\")\n"
-           "is named not-a-count, never rounded.\n";
+           "is named not-a-count, never rounded.\n"
+           "A count may carry a decimal exponent: "
+           "\"--vr-frames=5.4e4\"\n"
+           "is the cap and \"--vr-minutes=15e-1\" is "
+           "1.5 minutes;\n"
+           "\"1e\" and a sub-thousandth exponent are "
+           "named not-a-count.\n";
 }
 
 std::string vr_run_version_text() {

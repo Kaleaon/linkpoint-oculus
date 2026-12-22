@@ -5699,6 +5699,76 @@ int main(int argc, char** argv) {
                           .frames ==
                       kSustainedVrDefaultFrames,
               "vrrun: fractional after --, usage names");
+        // M19.81: a count may carry a decimal exponent.
+        check(parse_vr_run_args({"--vr-frames=5.4e4"})
+                          .frames == kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"--vr-frames", "6e1"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames=6E+1"})
+                          .frames == 60,
+              "vrrun: exponent frames");
+        check(parse_vr_run_args({"--vr-seconds=1.5e1"})
+                          .frames == 1350 &&
+                  parse_vr_run_args({"/vr_seconds:6e1"})
+                          .frames == 5400 &&
+                  parse_vr_run_args({"-vr-seconds", "2e0"})
+                          .frames == 180,
+              "vrrun: exponent seconds");
+        check(parse_vr_run_args({"--vr-minutes=15e-1"})
+                          .frames == 8100 &&
+                  parse_vr_run_args({"--vr-minutes=15e-1"})
+                          .vr_minutes == 1.5 &&
+                  vr_run_options_summary(parse_vr_run_args(
+                      {"--vr-minutes=15e-1"}))
+                          .find("(--vr-minutes 1.5 at") !=
+                      std::string::npos,
+              "vrrun: exponent minutes");
+        check(parse_vr_run_args({"--vr-frames= +6e1f "})
+                          .frames == 60 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=+1.5e1s"})
+                          .frames == 1350 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=54,000e0"})
+                          .frames == kSustainedVrMaxFrames,
+              "vrrun: exponent plus/unit/padded/grouped");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=1.1e1"})) &&
+                  parse_vr_run_args({"--vr-minutes=1.1e1"})
+                          .error.find("'1.1e1'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=1e999"})),
+              "vrrun: exponent over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0e5"})) &&
+                  parse_vr_run_args({"--vr-minutes=0e5"})
+                          .error.find("'0e5' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.0e-5"})),
+              "vrrun: exponent zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=605e-1"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=1e-4"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=1e"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=1e+"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=e10"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=1e2e3"})),
+              "vrrun: sub-frame/malformed exponent refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-frames=5.4e4"})
+                   .sustained &&
+                  vr_run_usage_text().find("5.4e4") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: exponent after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
