@@ -1912,6 +1912,22 @@ here).
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.69 positional argument named as such
+
+A bare word, number, filename, `-`, or empty
+argument is named an unexpected positional (none
+are accepted) with probe fallback; a bare flag
+name (`vr`, `help`, `version`, `probe`,
+`vr-frames`, `h`/`V`) suggests the flag and never
+runs it. After `--` a positional stays ignored.
+Usage text names it. Console `vr` exercised
+locally (named probe fallback; no runtime here).
+
+8 new harness checks (stub 10293 / 0, SDK
+10290 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

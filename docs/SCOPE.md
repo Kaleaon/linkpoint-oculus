@@ -2270,6 +2270,28 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.69 positional argument named as such
+  (Dec 22, 2026): a bare word, number, filename,
+  `-`, or empty argument is a positional, and none
+  are accepted — it is named "unexpected argument
+  'vr' (no positional arguments are accepted; did
+  you mean '--vr'?)" with probe fallback, instead
+  of the generic unknown-option error that sent
+  the reader hunting a flag typo. A bare flag name
+  (`vr`, `help`, `version`, `probe`, `vr-frames`,
+  `h`/`V`) suggests the flag it plainly meant and
+  never runs it; a bare number or filename
+  suggests nothing. A positional after `--vr` /
+  `--help` clears them like any parse error; after
+  `--` it stays ignored, and a value consumed by a
+  value flag is unaffected. Usage text names it.
+  8 new harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console `vr` exercised locally
+  (named probe fallback; no runtime here).
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

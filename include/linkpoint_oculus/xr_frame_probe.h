@@ -208,7 +208,12 @@ struct VrRunOptions {
 // ("--vr-frames --help", M19.68) is a named missing
 // value with probe fallback — the option after it is
 // not honoured, and it is not reported as a bad count;
-// a negative number keeps its not-a-count error.
+// a negative number keeps its not-a-count error. A
+// bare word, number, filename, "-", or empty argument
+// (M19.69) is a positional, and none are accepted: it
+// is named as unexpected with probe fallback (a bare
+// flag name such as "vr" suggests '--vr', never runs
+// it); after "--" it stays ignored.
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 

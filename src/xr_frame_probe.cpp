@@ -559,6 +559,38 @@ VrRunOptions parse_vr_run_args(
                     return unknown(arg);
                 }
             }
+        } else if (arg.empty() || arg == "-" ||
+                   arg[0] != '-') {
+            // M19.69: a bare word, number, filename, "-",
+            // or empty argument is a positional, and this
+            // program takes none — name it as such instead
+            // of the generic unknown-option error, which
+            // sent the reader hunting a flag typo. A bare
+            // flag name ("vr", "help") suggests the flag
+            // it plainly meant; the suggestion never runs
+            // it, and probe fallback applies. (After "--"
+            // a positional stays ignored, M19.61; a value
+            // consumed by a value flag never reaches here.)
+            if (arg.empty())
+                return fail(
+                    "unexpected empty argument (no "
+                    "positional arguments are accepted)");
+            std::string suggestion;
+            for (const char* known_c :
+                 kKnownVrRunFlags)
+                if (arg == std::string(known_c).substr(2))
+                    suggestion = known_c;
+            if (arg == "h") suggestion = "-h";
+            if (arg == "V") suggestion = "-V";
+            return fail(
+                "unexpected argument '" + arg +
+                "' (no positional arguments are "
+                "accepted" +
+                (suggestion.empty()
+                     ? std::string()
+                     : "; did you mean '" + suggestion +
+                           "'?") +
+                ")");
         } else {
             return unknown(arg);
         }
@@ -754,7 +786,14 @@ std::string vr_run_usage_text() {
            "(\"--vr-frames --help\")\n"
            "is a missing value, named as such; the "
            "option after it is\n"
-           "not honoured either.\n";
+           "not honoured either.\n"
+           "No positional arguments are accepted: a "
+           "bare word, number,\n"
+           "or filename is named as unexpected (a "
+           "bare flag name such\n"
+           "as \"vr\" suggests '--vr', never runs "
+           "it); after \"--\" it\n"
+           "is ignored like everything else.\n";
 }
 
 std::string vr_run_version_text() {

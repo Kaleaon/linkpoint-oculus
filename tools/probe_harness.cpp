@@ -4806,6 +4806,110 @@ int main(int argc, char** argv) {
                       "--vr-frames --help") !=
                       std::string::npos,
               "vrrun: normal value ok, usage names missing");
+        // M19.69: a bare positional is named as such;
+        // a bare flag name suggests the flag, never
+        // runs it.
+        check(falls_back(parse_vr_run_args({"vr"})) &&
+                  !parse_vr_run_args({"vr"}).sustained &&
+                  parse_vr_run_args({"vr"})
+                          .error.find(
+                              "unexpected argument 'vr'") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"vr"})
+                          .error.find(
+                              "did you mean '--vr'?") !=
+                      std::string::npos,
+              "vrrun: bare vr positional suggests --vr");
+        check(falls_back(parse_vr_run_args({"help"})) &&
+                  !parse_vr_run_args({"help"}).help &&
+                  parse_vr_run_args({"help"})
+                          .error.find(
+                              "did you mean '--help'?") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args({"h"})) &&
+                  parse_vr_run_args({"h"})
+                          .error.find(
+                              "did you mean '-h'?") !=
+                      std::string::npos,
+              "vrrun: bare help/h positional suggests flag");
+        check(falls_back(
+                  parse_vr_run_args({"version"})) &&
+                  !parse_vr_run_args({"version"})
+                       .version &&
+                  parse_vr_run_args({"version"})
+                          .error.find(
+                              "did you mean "
+                              "'--version'?") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args({"probe"})) &&
+                  !parse_vr_run_args({"probe"}).probe &&
+                  parse_vr_run_args({"probe"})
+                          .error.find(
+                              "did you mean '--probe'?") !=
+                      std::string::npos,
+              "vrrun: bare version/probe positional");
+        check(falls_back(
+                  parse_vr_run_args({"vr-frames"})) &&
+                  parse_vr_run_args({"vr-frames"})
+                          .error.find(
+                              "did you mean "
+                              "'--vr-frames'?") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args({"60"})) &&
+                  parse_vr_run_args({"60"})
+                          .error.find(
+                              "no positional arguments") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"60"})
+                          .error.find("did you mean") ==
+                      std::string::npos,
+              "vrrun: bare vr-frames, bare number positional");
+        check(falls_back(
+                  parse_vr_run_args({"scene.json"})) &&
+                  parse_vr_run_args({"scene.json"})
+                          .error.find(
+                              "unexpected argument "
+                              "'scene.json'") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"scene.json"})
+                          .error.find("unknown argument") ==
+                      std::string::npos,
+              "vrrun: filename positional named unexpected");
+        check(falls_back(parse_vr_run_args({"-"})) &&
+                  parse_vr_run_args({"-"})
+                          .error.find(
+                              "unexpected argument '-'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args({""})) &&
+                  parse_vr_run_args({""})
+                          .error.find(
+                              "unexpected empty "
+                              "argument") !=
+                      std::string::npos,
+              "vrrun: dash and empty positional named");
+        check(falls_back(
+                  parse_vr_run_args({"--vr", "60"})) &&
+                  !parse_vr_run_args({"--vr", "60"})
+                       .sustained &&
+                  falls_back(
+                      parse_vr_run_args({"--help", "foo"})) &&
+                  !parse_vr_run_args({"--help", "foo"})
+                       .help,
+              "vrrun: positional clears vr/help, fallback");
+        check(parse_vr_run_args({"--", "vr"})
+                          .error.empty() &&
+                  !parse_vr_run_args({"--", "vr"})
+                       .sustained &&
+                  parse_vr_run_args(
+                      {"--vr", "--", "60"})
+                      .sustained &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "60"})
+                          .frames == 60 &&
+                  vr_run_usage_text().find(
+                      "No positional arguments") !=
+                      std::string::npos,
+              "vrrun: positional after -- ignored, usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
