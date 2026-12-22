@@ -2464,6 +2464,24 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
+- [x] M19.78 Whitespace-padded counts
+  (Dec 22, 2026): spaces/tabs padding a count are
+  trimmed — `--vr-frames= 60 `, a quoted `" 60"`,
+  and padded plus/grouped ` +54,000 ` are the same
+  counts (likewise seconds/minutes and the colon/
+  slash/single-dash forms) — instead of a
+  not-a-count fallback to the probe run. Interior
+  whitespace (`6 0`, `+ 60`, `54 ,000`) and a
+  padding-only value stay not-a-count; padded
+  over-cap and zero keep their named errors naming
+  the value as typed, padding included. Plain
+  digits unchanged; after `--` ignored. Usage text
+  names it. 8 new harness checks; stub and SDK
+  counts in docs/M19-CI.md. Console
+  `--vr-frames= 60 ` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

@@ -439,22 +439,41 @@ VrRunOptions parse_vr_run_args(
     // alone, "++60", "+,5400", and any '-' stay
     // not-a-count; zero / over-cap keep their named
     // errors naming the value as typed.
+    // M19.78: spaces/tabs padding a count are the same
+    // count ("--vr-frames= 60 ", a quoted " 60" from a
+    // script or copy-paste) — padding is trimmed before
+    // the plus/grouping rules, so " +54,000 " works.
+    // Interior whitespace ("6 0", "+ 60"), padding
+    // around a separator ("54 ,000"), and a value that
+    // is only padding stay not-a-count; zero / over-cap
+    // keep their named errors naming the value as typed,
+    // padding included.
     const auto parse_count =
         [](const std::string& value, uint32_t cap,
            uint64_t& parsed) {
             parsed = 0;
-            if (value.empty()) return false;
             size_t start = 0;
-            if (value[0] == '+') {
-                if (value.size() < 2 || value[1] < '0' ||
-                    value[1] > '9')
+            size_t end = value.size();
+            while (start < end &&
+                   (value[start] == ' ' ||
+                    value[start] == '\t'))
+                ++start;
+            while (end > start &&
+                   (value[end - 1] == ' ' ||
+                    value[end - 1] == '\t'))
+                --end;
+            if (start >= end) return false;
+            if (value[start] == '+') {
+                if (start + 1 >= end ||
+                    value[start + 1] < '0' ||
+                    value[start + 1] > '9')
                     return false;
-                start = 1;
+                ++start;
             }
             char separator = '\0';
             size_t group = 0;
             bool grouped = false;
-            for (size_t k = start; k < value.size(); ++k) {
+            for (size_t k = start; k < end; ++k) {
                 const char c = value[k];
                 if (c >= '0' && c <= '9') {
                     ++group;
@@ -1151,7 +1170,12 @@ std::string vr_run_usage_text() {
            "A count may carry one leading plus sign: "
            "\"--vr-frames=+60\"\n"
            "is 60 frames; \"+\" alone and \"++60\" are "
-           "named not-a-count.\n";
+           "named not-a-count.\n"
+           "Spaces or tabs padding a count are ignored: "
+           "\"--vr-frames= 60 \"\n"
+           "is 60 frames; whitespace inside a count "
+           "(\"6 0\") is named\n"
+           "not-a-count.\n";
 }
 
 std::string vr_run_version_text() {

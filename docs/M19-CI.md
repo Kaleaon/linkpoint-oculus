@@ -2072,6 +2072,24 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.78 Whitespace-padded counts
+
+Spaces/tabs padding a count are trimmed:
+`--vr-frames= 60 `, a quoted `" 60"`, and padded
+plus/grouped ` +54,000 ` are the same counts,
+likewise seconds/minutes and the colon/slash/
+single-dash forms. Interior whitespace (`6 0`,
+`+ 60`, `54 ,000`) and a padding-only value stay
+not-a-count; padded over-cap and zero keep their
+named errors naming the value as typed, padding
+included. Usage text names it. Console
+`--vr-frames= 60 ` exercised locally.
+
+8 new harness checks (stub 10365 / 0, SDK
+10362 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

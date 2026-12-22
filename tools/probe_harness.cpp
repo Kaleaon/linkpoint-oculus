@@ -5494,6 +5494,74 @@ int main(int argc, char** argv) {
                   parse_vr_run_args({"--vr-frames=60"})
                           .frames == 60,
               "vrrun: plus after --, usage names");
+        // M19.78: padding around a count is the same count.
+        check(parse_vr_run_args({"--vr-frames= 60 "})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames", " 60"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames:\t54000\t"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: padded frame counts");
+        check(parse_vr_run_args({"--vr-frames= +54,000 "})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"/vr_frames: 5_400 "})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args({"-vr-frames", "\t1,234 "})
+                          .frames == 1234,
+              "vrrun: padded plus/grouped counts");
+        check(parse_vr_run_args({"--vr-seconds= 2 "})
+                          .frames == 180 &&
+                  parse_vr_run_args({"--vr-minutes=\t1"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args({"--vr-seconds=600 "})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: padded duration counts");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames= 54001 "})) &&
+                  parse_vr_run_args({"--vr-frames= 54001 "})
+                          .error.find("' 54001 '") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds= 601"})),
+              "vrrun: padded over-cap named as typed");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames= 0 "})) &&
+                  parse_vr_run_args({"--vr-frames= 0 "})
+                          .error.find("' 0 ' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes= 0,000 "})),
+              "vrrun: padded zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=6 0"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=+ 60"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=54 ,000"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=54, 000"})),
+              "vrrun: interior whitespace not-a-count");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=   "})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames", "\t"})) &&
+                  parse_vr_run_args({"--vr-frames=   "})
+                          .error.find("not a frame count") !=
+                      std::string::npos,
+              "vrrun: padding-only value not-a-count");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-frames= 60 "})
+                   .sustained &&
+                  vr_run_usage_text().find("padding") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: padded after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
