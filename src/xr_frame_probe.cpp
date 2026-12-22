@@ -542,6 +542,22 @@ VrRunOptions parse_vr_run_args(
     // saturates to the named over-cap error, never
     // an overflow; zero keeps its named error naming
     // the value as typed.
+    // M19.86: a count may be a ratio of two plain
+    // decimal integers ("--vr-minutes=1/2",
+    // "--vr-seconds=3/2", "--vr-frames=120/2") — the
+    // form a hardware-run invocation is typed in when
+    // half a minute is meant exactly, beside the
+    // decimal fraction. Only a ratio exact to a
+    // thousandth of the unit converts ("1/3" of a
+    // minute stays not-a-count, never rounded, as a
+    // sub-thousandth exponent does); a zero
+    // denominator, a missing side, a second slash,
+    // interior whitespace, and any non-digit side
+    // stay not-a-count. The division is done on the
+    // digit strings, so a huge ratio saturates to
+    // the named over-cap error, never an overflow;
+    // a zero numerator keeps its named zero error
+    // naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -658,6 +674,113 @@ VrRunOptions parse_vr_run_args(
                 parsed = radix_value > cap
                     ? (static_cast<uint64_t>(cap) + 1) * 1000
                     : radix_value * 1000;
+                return true;
+            }
+            if (value.find('/', start) < end) {
+                const size_t slash = value.find('/', start);
+                if (slash == start || slash + 1 >= end ||
+                    value.find('/', slash + 1) < end)
+                    return false;
+                const std::string numerator =
+                    value.substr(start, slash - start);
+                std::string denominator =
+                    value.substr(slash + 1, end - slash - 1);
+                for (char c : numerator)
+                    if (c < '0' || c > '9') return false;
+                for (char c : denominator)
+                    if (c < '0' || c > '9') return false;
+                const size_t denom_first =
+                    denominator.find_first_not_of('0');
+                if (denom_first == std::string::npos)
+                    return false;
+                denominator =
+                    denominator.substr(denom_first);
+                if (numerator.find_first_not_of('0') ==
+                    std::string::npos) {
+                    parsed = 0;
+                    return true;
+                }
+                // Thousandths are numerator*1000 /
+                // denominator, divided on the digit
+                // strings so no length overflows: a
+                // remainder means the ratio is not
+                // exact to a thousandth.
+                const std::string scaled = numerator + "000";
+                const auto at_least =
+                    [](const std::string& a,
+                       const std::string& b) {
+                        return a.size() != b.size()
+                            ? a.size() > b.size()
+                            : a >= b;
+                    };
+                std::string quotient;
+                std::string remainder;
+                for (char c : scaled) {
+                    remainder += c;
+                    const size_t first =
+                        remainder.find_first_not_of('0');
+                    remainder = first == std::string::npos
+                        ? std::string()
+                        : remainder.substr(first);
+                    int digit = 0;
+                    while (!remainder.empty() &&
+                           at_least(remainder, denominator)) {
+                        std::string diff = remainder;
+                        int borrow = 0;
+                        for (size_t t = 0;
+                             t < diff.size(); ++t) {
+                            const size_t i =
+                                diff.size() - 1 - t;
+                            const int sub =
+                                t < denominator.size()
+                                    ? denominator
+                                              [denominator
+                                                   .size() -
+                                               1 - t] -
+                                          '0'
+                                    : 0;
+                            int d = diff[i] - '0' - sub -
+                                    borrow;
+                            borrow = d < 0 ? 1 : 0;
+                            if (d < 0) d += 10;
+                            diff[i] =
+                                static_cast<char>('0' + d);
+                        }
+                        const size_t diff_first =
+                            diff.find_first_not_of('0');
+                        remainder =
+                            diff_first == std::string::npos
+                                ? std::string()
+                                : diff.substr(diff_first);
+                        ++digit;
+                    }
+                    quotient +=
+                        static_cast<char>('0' + digit);
+                }
+                if (!remainder.empty()) return false;
+                const size_t quotient_first =
+                    quotient.find_first_not_of('0');
+                quotient =
+                    quotient_first == std::string::npos
+                        ? "0"
+                        : quotient.substr(quotient_first);
+                const std::string cap_thousandths =
+                    std::to_string(
+                        static_cast<uint64_t>(cap) * 1000);
+                if (quotient.size() >
+                        cap_thousandths.size() ||
+                    (quotient.size() ==
+                         cap_thousandths.size() &&
+                     quotient > cap_thousandths)) {
+                    parsed =
+                        (static_cast<uint64_t>(cap) + 1) *
+                        1000;
+                    return true;
+                }
+                parsed = 0;
+                for (char c : quotient)
+                    parsed = parsed * 10 +
+                             static_cast<uint64_t>(c - '0');
                 return true;
             }
             char separator = '\0';
@@ -1548,7 +1671,15 @@ std::string vr_run_usage_text() {
            "is the cap and \"--vr-seconds=0d60\" is 60 "
            "seconds;\n"
            "\"0d\" alone and a letter after it are named "
-           "not-a-count.\n";
+           "not-a-count.\n"
+           "A count may be a ratio: "
+           "\"--vr-minutes=1/2\"\n"
+           "is half a minute and \"--vr-seconds=3/2\" is "
+           "1.5 seconds;\n"
+           "a ratio not exact to a thousandth "
+           "(\"1/3\") and a zero\n"
+           "denominator are named not-a-count, never "
+           "rounded.\n";
 }
 
 std::string vr_run_version_text() {

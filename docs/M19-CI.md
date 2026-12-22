@@ -2234,6 +2234,27 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.86 Ratio counts
+
+A count may be a ratio of two plain decimal
+integers: `--vr-minutes=1/2` is half a minute,
+`--vr-seconds=3/2` is 1.5 seconds, and
+`--vr-frames=120/2` is 60 frames, likewise the
+other flag forms and with plus/padding/unit
+suffix. Only a ratio exact to a thousandth of
+the unit converts; `1/3`, a zero denominator,
+and malformed ratios stay not-a-count, never
+rounded. A huge ratio is the named over-cap
+error, never an overflow; ratio over-cap and
+zero keep their named errors naming the value
+as typed. Usage text names it. Console
+`--vr-minutes=1/2` exercised locally.
+
+8 new harness checks (stub 10429 / 0, SDK
+10426 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

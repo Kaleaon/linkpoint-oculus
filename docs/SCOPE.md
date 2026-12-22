@@ -2642,6 +2642,29 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
+- [x] M19.86 Ratio counts
+  (Dec 22, 2026): a count may be a ratio of two
+  plain decimal integers — `--vr-minutes=1/2` is
+  half a minute, `--vr-seconds=3/2` is 1.5
+  seconds, and `--vr-frames=120/2` is 60 frames
+  (likewise the space/colon/slash/single-dash
+  forms, with plus/padding/unit suffix) — instead
+  of a not-a-count fallback to the probe run.
+  Only a ratio exact to a thousandth of the unit
+  converts; `1/3` of a minute, a zero
+  denominator, a missing side, a second slash,
+  interior whitespace, and any non-digit side
+  stay not-a-count, never rounded. A huge ratio
+  is the named over-cap error, never an
+  overflow; ratio over-cap and zero keep their
+  named errors naming the value as typed. Plain
+  digits unchanged; after `--` ignored. Usage
+  text names it. 8 new harness checks; stub and
+  SDK counts in docs/M19-CI.md. Console
+  `--vr-minutes=1/2` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

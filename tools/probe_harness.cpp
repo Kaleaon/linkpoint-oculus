@@ -6047,6 +6047,79 @@ int main(int argc, char** argv) {
                   parse_vr_run_args({"--vr-frames=60"})
                           .frames == 60,
               "vrrun: decimal after --, usage names");
+        // M19.86: a count may be a ratio.
+        check(parse_vr_run_args(
+                  {"--vr-frames=108000/2"})
+                          .frames == kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "120/2"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames=60/1"})
+                          .frames == 60,
+              "vrrun: ratio frames");
+        check(parse_vr_run_args({"--vr-seconds=3/2"})
+                          .frames == 135 &&
+                  parse_vr_run_args({"/vr_seconds:1/2"})
+                          .frames == 45 &&
+                  parse_vr_run_args({"-vr-minutes", "1/2"})
+                          .frames == 2700,
+              "vrrun: ratio seconds/minutes");
+        check(parse_vr_run_args(
+                  {"--vr-frames= +120/2 f "})
+                          .frames == 60 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=+3/2s"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=1/2m"})
+                          .frames == 2700,
+              "vrrun: ratio plus/unit/padded");
+        check(parse_vr_run_args(
+                  {"--vr-frames=120/2 frames"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-minutes=5/1"})
+                          .frames == 27000 &&
+                  parse_vr_run_args({"--vr-frames=060"})
+                          .frames == 60,
+              "vrrun: ratio long unit/minutes, plain");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=11/1"})) &&
+                  parse_vr_run_args({"--vr-minutes=11/1"})
+                          .error.find("'11/1'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=999999999/1"})),
+              "vrrun: ratio over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0/2"})) &&
+                  parse_vr_run_args({"--vr-minutes=0/2"})
+                          .error.find("'0/2' is zero") !=
+                      std::string::npos,
+              "vrrun: ratio zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=1/0"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=/2"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=1/"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=1/2/3"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=1/3"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=1 /2"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=1.5/2"})),
+              "vrrun: malformed ratio refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-minutes=1/2"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "1/2") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: ratio after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
