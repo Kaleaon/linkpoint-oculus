@@ -294,6 +294,56 @@ VrRunOptions parse_vr_run_args(
         }
         return arg;
     };
+    // M19.74: the single-dash form of a long flag
+    // ("-vr", "-help", "-vr-frames=60",
+    // "-vr-frames:60") is the same flag — the other
+    // spelling a hardware-run invocation typed from
+    // habit (Java / Windows tools) must not fall back
+    // to the probe run over. Only a name that is a
+    // known flag, a prefix of one, or a case-mangling
+    // of one converts ("-VR" becomes "--VR" and stays
+    // unknown with its suggestion, never honoured);
+    // anything else ("-bogus", "-tmp") is untouched
+    // and keeps its unknown-cluster error, and the
+    // short forms ("-h", "-V", "-hV") are unchanged.
+    // Conversion precedes abbreviation expansion and
+    // dispatch, so duplicates, conflicts, precedence,
+    // the ambiguous prefix error, and the
+    // takes-no-value error ("-vr:true", "-h:x") all
+    // see the full spelling.
+    const auto normalize_single_dash =
+        [](const std::string& arg) -> std::string {
+        if (arg.size() < 3 || arg[0] != '-' ||
+            arg[1] == '-')
+            return arg;
+        const size_t sep = arg.find_first_of("=:");
+        const std::string name = arg.substr(1, sep - 1);
+        const std::string rest =
+            sep == std::string::npos
+                ? std::string()
+                : "=" + arg.substr(sep + 1);
+        if (name == "h" || name == "V") {
+            if (!rest.empty())
+                return (name == "h" ? "--help"
+                                    : "--version") +
+                       rest;
+            return arg;
+        }
+        if (name == "hV" || name == "Vh") return arg;
+        std::string lowered = name;
+        for (char& c : lowered)
+            if (c >= 'A' && c <= 'Z')
+                c = static_cast<char>(c - 'A' + 'a');
+        for (const char* known_c : kKnownVrRunFlags) {
+            const std::string known =
+                std::string(known_c).substr(2);
+            if (lowered == known ||
+                (known.size() > lowered.size() &&
+                 known.rfind(lowered, 0) == 0))
+                return "--" + name + rest;
+        }
+        return arg;
+    };
     // M19.68: a value flag followed by another option
     // ("--vr-frames --help") is a missing value, not a
     // non-numeric one: naming "--help" as a bad frame
@@ -311,7 +361,8 @@ VrRunOptions parse_vr_run_args(
                    normalize_slash(value) != value;
         };
     for (size_t i = 0; i < args.size(); ++i) {
-        std::string arg = normalize_slash(args[i]);
+        std::string arg = normalize_single_dash(
+            normalize_slash(args[i]));
         if (arg.rfind("--", 0) == 0) {
             // M19.73: the colon form of a value flag
             // ("--vr-frames:60") is the same flag as the
@@ -978,7 +1029,13 @@ std::string vr_run_usage_text() {
            "and \"/vr-frames:60\" are "
            "\"--vr-frames=60\"; a colon word that "
            "is no\n"
-           "flag (\"12:30\") stays unexpected.\n";
+           "flag (\"12:30\") stays unexpected.\n"
+           "A single dash before a long flag is the "
+           "same flag too:\n"
+           "\"-vr\", \"-vr-frames=60\", and \"-help\"; "
+           "\"-VR\" stays\n"
+           "unknown, and \"-hV\" still combines the "
+           "short flags.\n";
 }
 
 std::string vr_run_version_text() {

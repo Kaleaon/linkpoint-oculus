@@ -1997,6 +1997,25 @@ positional error. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.74 Single-dash long flags
+
+The single-dash form of a long flag is the same
+flag: `-vr`, `-help`, `-vr-frames=60`,
+`-vr-frames:60`. Conversion precedes abbreviation
+and dispatch, so duplicates, the ambiguous prefix
+error, and the takes-no-value error (`-vr:true`,
+`-h:x`) see the full spelling; `-VR` stays
+unknown with its suggestion, a single-dash word
+that is no flag (`-bogus`) keeps its unknown
+error, and `-hV` still combines the short flags.
+Usage text names it. Console `-vr-frames=60`
+exercised locally.
+
+8 new harness checks (stub 10333 / 0, SDK
+10330 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

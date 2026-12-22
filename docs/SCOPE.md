@@ -2375,6 +2375,30 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.74 Single-dash long flags
+  (Dec 22, 2026): the single-dash form of a long
+  flag is the same flag — `-vr`, `-help`,
+  `-vr-frames=60`, `-vr-frames:60` are the
+  double-dash forms (likewise seconds/minutes) —
+  instead of an unknown-cluster fallback to the
+  probe run. Conversion precedes abbreviation
+  expansion and dispatch, so duplicates across
+  forms, the ambiguous prefix error, and the
+  takes-no-value error (`-vr:true`, `-h:x`) all see
+  the full spelling, and a single-dash option after
+  a value flag is a named missing value. `-VR`
+  stays unknown with its suggestion, never
+  honoured; a single-dash word that is no flag
+  (`-bogus`) keeps its unknown error and `-hV`
+  still combines the short flags; after `--` a
+  single-dash flag is ignored like everything
+  else. Usage text names it. 8 new harness checks;
+  stub and SDK counts in docs/M19-CI.md. Console
+  `-vr-frames=60` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

@@ -227,7 +227,15 @@ struct VrRunOptions {
 // precedes abbreviation and dispatch (so "--vr:true"
 // is the takes-no-value error and "--VR:60" stays
 // unknown with its suggestion), and a bare colon word
-// ("12:30") keeps its positional error.
+// ("12:30") keeps its positional error. The
+// single-dash form of a long flag (M19.74) is the same
+// flag: "-vr", "-help", "-vr-frames=60",
+// "-vr-frames:60" — conversion precedes abbreviation
+// and dispatch (so "-vr:true" is the takes-no-value
+// error and "-VR" stays unknown with its suggestion),
+// the short forms ("-h", "-V", "-hV") are unchanged,
+// and a single-dash word that is no flag ("-bogus")
+// keeps its unknown error.
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 
