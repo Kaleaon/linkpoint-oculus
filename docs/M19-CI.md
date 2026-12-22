@@ -1477,6 +1477,33 @@ unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.50 boundary corner caps
+
+Four flat amber box caps sit centred atop the
+corner posts at the grid corners (NE/SE/SW/NW,
+matching the posts), each 0.22 x 0.22 m
+(overhanging the 0.14 m post), 0.06 m tall on
+the post top (y in [1.1, 1.16]), outward-wound,
+one uniform amber warning colour matching the
+floor strips. They join the scene at creation,
+static, so each corner where the edge rails
+and floor strips meet carries a visible cap at
+post-top height on the first hardware run.
+Created after the floor strips, before the
+controller grips (teleport marker stays
+last-created / first-torn-down), torn down
+after the grips, before the floor strips;
+shared cube material, summary names them in
+every shape. CI's filament-windows job is the
+compile/link proof; no runtime draws the caps,
+so legibility at headset distance is
+unexercised.
+
+8 new harness checks (stub 10141 / 0, SDK
+10138 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

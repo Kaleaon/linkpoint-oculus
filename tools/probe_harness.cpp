@@ -250,6 +250,7 @@
 #include "linkpoint_oculus/filament_corner_posts_plan.h"
 #include "linkpoint_oculus/filament_edge_rails_plan.h"
 #include "linkpoint_oculus/filament_floor_strips_plan.h"
+#include "linkpoint_oculus/filament_corner_caps_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -4981,6 +4982,7 @@ int main(int argc, char** argv) {
                   "created, corner posts not "
                   "created, edge rails not "
                   "created, floor strips not "
+                  "created, corner caps not "
                   "created; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
@@ -5033,6 +5035,7 @@ int main(int argc, char** argv) {
                   "created, corner posts not "
                   "created, edge rails not "
                   "created, floor strips not "
+                  "created, corner caps not "
                   "created",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
@@ -9331,6 +9334,321 @@ int main(int argc, char** argv) {
                                     "created") !=
                           std::string::npos,
                   "floor strips: summary segment");
+        }
+        // --- M19.50: corner caps -------------------
+        // Four amber box caps atop the corner
+        // posts, so each corner where the rails
+        // and strips meet carries a cap; named
+        // refusals (filament_corner_caps_plan.h).
+        {
+            auto nearf = [](double a, double b) {
+                return std::fabs(a - b) < 1e-6;
+            };
+            const FilamentCornerCapsPlan caps_plan =
+                build_filament_corner_caps_plan(4096);
+            check(caps_plan.ready() &&
+                      caps_plan.vertices.size() ==
+                          kFilamentCornerCapVertexCount &&
+                      caps_plan.indices.size() ==
+                          kFilamentCornerCapIndexCount &&
+                      nearf(caps_plan.u_color[0], 1.0) &&
+                      nearf(caps_plan.u_color[1], 1.0) &&
+                      nearf(caps_plan.u_color[2], 1.0) &&
+                      nearf(caps_plan.u_color[3], 1.0),
+                  "corner caps: counts, white uColor");
+            // Centres NE/SE/SW/NW atop the posts at
+            // (+/-8, +/-8), 0.22 m footprint
+            // overhanging the 0.14 m post, base on
+            // the post top y = 1.1, 0.06 m tall to
+            // y = 1.16, one uniform amber colour
+            // matching the floor strips; summary
+            // names the half-extent.
+            const double centers[4][2] = {
+                {8.0, -8.0}, {8.0, 8.0},
+                {-8.0, 8.0}, {-8.0, -8.0}};
+            bool geometry_ok =
+                nearf(kFilamentCornerCapBaseYM,
+                      kFilamentCornerPostBaseYM +
+                          kFilamentCornerPostHeightM) &&
+                kFilamentCornerCapSizeM >
+                    kFilamentCornerPostFootprintM &&
+                nearf(kFilamentCornerCapColor[0],
+                      kFilamentFloorStripColor[0]) &&
+                nearf(kFilamentCornerCapColor[1],
+                      kFilamentFloorStripColor[1]) &&
+                nearf(kFilamentCornerCapColor[2],
+                      kFilamentFloorStripColor[2]) &&
+                nearf(kFilamentCornerCapColor[3],
+                      kFilamentFloorStripColor[3]);
+            for (size_t cap = 0; cap < 4; ++cap) {
+                double lo[3] = {1e30, 1e30, 1e30};
+                double hi[3] = {-1e30, -1e30, -1e30};
+                for (size_t corner = 0; corner < 8;
+                     ++corner) {
+                    const auto& vertex =
+                        caps_plan
+                            .vertices[cap * 8 + corner];
+                    for (int axis = 0; axis < 3; ++axis) {
+                        lo[axis] = std::min(
+                            lo[axis],
+                            static_cast<double>(
+                                vertex.position[axis]));
+                        hi[axis] = std::max(
+                            hi[axis],
+                            static_cast<double>(
+                                vertex.position[axis]));
+                    }
+                    for (int axis = 0; axis < 4; ++axis)
+                        geometry_ok = geometry_ok &&
+                            nearf(vertex.color[axis],
+                                  kFilamentCornerCapColor[axis]);
+                }
+                geometry_ok = geometry_ok &&
+                    nearf((lo[0] + hi[0]) / 2,
+                          centers[cap][0]) &&
+                    nearf((lo[2] + hi[2]) / 2,
+                          centers[cap][1]) &&
+                    nearf(hi[0] - lo[0],
+                          kFilamentCornerCapSizeM) &&
+                    nearf(hi[2] - lo[2],
+                          kFilamentCornerCapSizeM) &&
+                    nearf(lo[1],
+                          kFilamentCornerCapBaseYM) &&
+                    nearf(hi[1] - lo[1],
+                          kFilamentCornerCapHeightM) &&
+                    nearf(hi[1], 1.16);
+            }
+            check(geometry_ok &&
+                      filament_corner_caps_plan_summary(
+                          caps_plan)
+                              .find("4 caps at +/-8.00") !=
+                          std::string::npos,
+                  "corner caps: positions/colours/"
+                  "size/height/base");
+            // Every triangle winds outwards: its
+            // normal points away from its cap
+            // centre; indices stay in range and
+            // inside their own cap.
+            bool winding_ok = true;
+            for (size_t tri = 0;
+                 tri < caps_plan.indices.size();
+                 tri += 3) {
+                const size_t cap = tri / 36;
+                const FilamentCubeVertex* corners[3];
+                for (int corner = 0; corner < 3;
+                     ++corner) {
+                    const uint32_t index =
+                        caps_plan.indices[tri + corner];
+                    winding_ok = winding_ok &&
+                        index <
+                            kFilamentCornerCapVertexCount &&
+                        index / 8 == cap;
+                    corners[corner] =
+                        &caps_plan.vertices[index];
+                }
+                const double edge_a[3] = {
+                    corners[1]->position[0] -
+                        corners[0]->position[0],
+                    corners[1]->position[1] -
+                        corners[0]->position[1],
+                    corners[1]->position[2] -
+                        corners[0]->position[2]};
+                const double edge_b[3] = {
+                    corners[2]->position[0] -
+                        corners[0]->position[0],
+                    corners[2]->position[1] -
+                        corners[0]->position[1],
+                    corners[2]->position[2] -
+                        corners[0]->position[2]};
+                const double normal[3] = {
+                    edge_a[1] * edge_b[2] -
+                        edge_a[2] * edge_b[1],
+                    edge_a[2] * edge_b[0] -
+                        edge_a[0] * edge_b[2],
+                    edge_a[0] * edge_b[1] -
+                        edge_a[1] * edge_b[0]};
+                const double centre[3] = {
+                    centers[cap][0],
+                    kFilamentCornerCapBaseYM +
+                        kFilamentCornerCapHeightM / 2,
+                    centers[cap][1]};
+                double outward = 0.0;
+                for (int axis = 0; axis < 3; ++axis) {
+                    const double centroid =
+                        (corners[0]->position[axis] +
+                         corners[1]->position[axis] +
+                         corners[2]->position[axis]) /
+                        3.0;
+                    outward += normal[axis] *
+                               (centroid - centre[axis]);
+                }
+                winding_ok = winding_ok && outward > 0.0;
+            }
+            check(winding_ok,
+                  "corner caps: outward winding");
+            // Bounds contain the geometry, centred
+            // on the origin out to the cap edges.
+            bool bounds_ok =
+                nearf(caps_plan.bounding_center[0],
+                      0.0) &&
+                nearf(caps_plan.bounding_center[1],
+                      1.13) &&
+                nearf(caps_plan.bounding_center[2],
+                      0.0) &&
+                nearf(caps_plan.bounding_half_extent[0],
+                      8.11) &&
+                nearf(caps_plan.bounding_half_extent[1],
+                      0.03) &&
+                nearf(caps_plan.bounding_half_extent[2],
+                      8.11);
+            for (const auto& vertex :
+                 caps_plan.vertices) {
+                for (int axis = 0; axis < 3; ++axis)
+                    bounds_ok = bounds_ok &&
+                        std::fabs(vertex.position[axis] -
+                                  caps_plan
+                                      .bounding_center[axis]) <=
+                            caps_plan
+                                    .bounding_half_extent[axis] +
+                                1e-6;
+            }
+            check(bounds_ok,
+                  "corner caps: bounds contain "
+                  "geometry");
+            // Creation ends in scene; teardown starts
+            // by leaving it (grips/marker still created
+            // after / torn down before them in the
+            // scene).
+            check(caps_plan.creation_order.size() ==
+                          6 &&
+                      caps_plan.creation_order.back() ==
+                          FilamentCornerCapsCreateStep::
+                              kAddToScene &&
+                      caps_plan.teardown_order.size() ==
+                          6 &&
+                      caps_plan.teardown_order.front() ==
+                          FilamentCornerCapsTeardownStep::
+                              kRemoveFromScene,
+                  "corner caps: creation/teardown "
+                  "order");
+            // Refusals by name: empty material,
+            // non-finite / non-positive half-extent,
+            // size, height, and base height, size at
+            // least twice the half-extent, size no
+            // wider than the post footprint, height
+            // at least the base height.
+            FilamentCornerCapsParams bad;
+            bad.half_extent_m = std::nan("");
+            const bool extent_refused =
+                !build_filament_corner_caps_plan(4096, bad)
+                     .ready();
+            bad = FilamentCornerCapsParams();
+            bad.half_extent_m = 0.0;
+            const bool zero_extent_refused =
+                !build_filament_corner_caps_plan(4096, bad)
+                     .ready();
+            bad = FilamentCornerCapsParams();
+            bad.size_m = -0.22;
+            const bool size_refused =
+                !build_filament_corner_caps_plan(4096, bad)
+                     .ready();
+            bad = FilamentCornerCapsParams();
+            bad.size_m = 2.0 * bad.half_extent_m;
+            const bool wide_refused =
+                !build_filament_corner_caps_plan(4096, bad)
+                     .ready();
+            bad = FilamentCornerCapsParams();
+            bad.size_m = kFilamentCornerPostFootprintM;
+            const bool no_overhang_refused =
+                !build_filament_corner_caps_plan(4096, bad)
+                     .ready();
+            bad = FilamentCornerCapsParams();
+            bad.height_m = 0.0;
+            const bool height_refused =
+                !build_filament_corner_caps_plan(4096, bad)
+                     .ready();
+            bad = FilamentCornerCapsParams();
+            bad.height_m = std::nan("");
+            const bool nan_height_refused =
+                !build_filament_corner_caps_plan(4096, bad)
+                     .ready();
+            bad = FilamentCornerCapsParams();
+            bad.base_y_m = 0.0;
+            const bool base_refused =
+                !build_filament_corner_caps_plan(4096, bad)
+                     .ready();
+            bad = FilamentCornerCapsParams();
+            bad.base_y_m = std::nan("");
+            const bool nan_base_refused =
+                !build_filament_corner_caps_plan(4096, bad)
+                     .ready();
+            bad = FilamentCornerCapsParams();
+            bad.height_m = bad.base_y_m;
+            const bool tall_refused =
+                !build_filament_corner_caps_plan(4096, bad)
+                     .ready();
+            check(!build_filament_corner_caps_plan(0)
+                       .ready() &&
+                      extent_refused &&
+                      zero_extent_refused &&
+                      size_refused && wide_refused &&
+                      no_overhang_refused &&
+                      height_refused &&
+                      nan_height_refused &&
+                      base_refused && nan_base_refused &&
+                      tall_refused &&
+                      filament_corner_caps_plan_summary(
+                          build_filament_corner_caps_plan(0))
+                              .find("blocked") !=
+                          std::string::npos,
+                  "corner caps: bad params refused "
+                  "by name");
+            // Non-default shape: custom half-extent,
+            // size, height, and base height move the
+            // geometry, bounds, and summary.
+            FilamentCornerCapsParams custom;
+            custom.half_extent_m = 5.0;
+            custom.size_m = 0.3;
+            custom.height_m = 0.1;
+            custom.base_y_m = 1.2;
+            const FilamentCornerCapsPlan custom_plan =
+                build_filament_corner_caps_plan(4096,
+                                                custom);
+            check(custom_plan.ready() &&
+                      custom_plan.vertices.size() ==
+                          kFilamentCornerCapVertexCount &&
+                      nearf(custom_plan.vertices[0]
+                                .position[0],
+                            4.85) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[2],
+                            -5.15) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[1],
+                            1.2) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[0],
+                            5.15) &&
+                      nearf(custom_plan.bounding_center[1],
+                            1.25) &&
+                      filament_corner_caps_plan_summary(
+                          custom_plan)
+                              .find("4 caps at +/-5.00") !=
+                          std::string::npos,
+                  "corner caps: custom params");
+            // Summary segment in every shape: created
+            // says in scene, default says not created.
+            FilamentFrameProbe caps_probe =
+                joined_probe;
+            caps_probe.corner_caps_created = true;
+            check(filament_frame_summary(caps_probe)
+                          .find("corner caps in scene") !=
+                      std::string::npos &&
+                      filament_frame_summary(joined_probe)
+                              .find("corner caps not "
+                                    "created") !=
+                          std::string::npos,
+                  "corner caps: summary segment");
         }
 
         const ProbeResult absent;

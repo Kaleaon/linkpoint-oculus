@@ -91,8 +91,8 @@ void XrFilamentScene::rollback_create(
         // Controller grips next (created after the
         // grid, origin marker, distance rings,
         // cardinal pillars, compass letters, corner
-        // posts, edge rails, and floor strips, before
-        // the teleport
+        // posts, edge rails, floor strips, and
+        // corner caps, before the teleport
         // marker; out of scene
         // until
         // shown — removal only when in scene; their
@@ -125,8 +125,36 @@ void XrFilamentScene::rollback_create(
             engine->destroy(grip_vertices_);
             grip_vertices_ = nullptr;
         }
+        // Corner caps next (created after the
+        // floor strips, before the grips and
+        // teleport marker, in scene from creation;
+        // their instance borrows the cube material).
+        if (scene_ != nullptr && caps_entity_) {
+            scene_->remove(caps_entity_);
+        }
+        if (caps_entity_) {
+            engine->getRenderableManager().destroy(
+                caps_entity_);
+            engine->getTransformManager().destroy(
+                caps_entity_);
+            utils::EntityManager::get().destroy(
+                caps_entity_);
+            caps_entity_ = utils::Entity{};
+        }
+        if (caps_instance_ != nullptr) {
+            engine->destroy(caps_instance_);
+            caps_instance_ = nullptr;
+        }
+        if (caps_indices_ != nullptr) {
+            engine->destroy(caps_indices_);
+            caps_indices_ = nullptr;
+        }
+        if (caps_vertices_ != nullptr) {
+            engine->destroy(caps_vertices_);
+            caps_vertices_ = nullptr;
+        }
         // Floor strips next (created after the
-        // edge rails, before the grips and
+        // edge rails, before the corner caps, grips and
         // teleport marker, in scene from creation;
         // their instance borrows the cube material).
         if (scene_ != nullptr && strips_entity_) {
@@ -268,7 +296,8 @@ void XrFilamentScene::rollback_create(
         // Distance rings next (created after the
         // origin marker, before the cardinal pillars,
         // compass letters, corner posts, edge rails,
-        // floor strips, grips, and teleport
+        // floor strips, corner caps, grips, and
+        // teleport
         // marker, in scene from
         // creation; their instance borrows the cube
         // material).
@@ -299,8 +328,8 @@ void XrFilamentScene::rollback_create(
         // Origin marker next (created after the
         // grid, before the distance rings, cardinal
         // pillars, compass letters, corner posts,
-        // edge rails, floor strips, grips, and
-        // teleport marker, in
+        // edge rails, floor strips, corner caps,
+        // grips, and teleport marker, in
         // scene from creation;
         // its instance borrows the cube material).
         if (scene_ != nullptr && origin_entity_) {
@@ -330,8 +359,8 @@ void XrFilamentScene::rollback_create(
         // Ground grid next (created before the
         // origin marker, distance rings, cardinal
         // pillars, compass letters, corner posts,
-        // edge rails, floor strips, grips, and
-        // teleport marker,
+        // edge rails, floor strips, corner caps,
+        // grips, and teleport marker,
         // in scene from creation; its instance
         // borrows the cube material).
         if (scene_ != nullptr && grid_entity_) {
@@ -607,6 +636,13 @@ FilamentSceneDecision XrFilamentScene::create(
     if (!strips_plan.ready()) {
         return failed(lifecycle_,
                       strips_plan.blockers[0].c_str());
+    }
+    const FilamentCornerCapsPlan caps_plan =
+        build_filament_corner_caps_plan(
+            kCubeMaterialPackage_size);
+    if (!caps_plan.ready()) {
+        return failed(lifecycle_,
+                      caps_plan.blockers[0].c_str());
     }
     const FilamentControllerPlan grip_plan =
         build_filament_controller_plan(
@@ -1664,6 +1700,85 @@ FilamentSceneDecision XrFilamentScene::create(
         .build(*filament_engine, strips_entity_);
     scene_->addEntity(strips_entity_);
 
+    // M19.50 corner caps, in plan order: amber
+    // boxes atop the corner posts, an instance
+    // of the cube's material (white; vertex
+    // colours carry the amber), entity +
+    // identity transform (caps already sit at
+    // world positions), renderable, in scene.
+    // Static — no per-frame update touches them.
+    // Created after the floor strips and before
+    // the grips so the teleport marker stays
+    // last-created / first-torn-down.
+    caps_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(static_cast<uint32_t>(
+                caps_plan.vertices.size()))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    caps_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            caps_plan.vertices.data(),
+            caps_plan.vertices.size() *
+                sizeof(FilamentCubeVertex)));
+    caps_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(static_cast<uint32_t>(
+                caps_plan.indices.size()))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    caps_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            caps_plan.indices.data(),
+            caps_plan.indices.size() * sizeof(uint32_t)));
+    caps_instance_ =
+        cube_material_->createInstance();
+    caps_instance_->setParameter(
+        "uColor",
+        filament::math::float4(
+            static_cast<float>(caps_plan.u_color[0]),
+            static_cast<float>(caps_plan.u_color[1]),
+            static_cast<float>(caps_plan.u_color[2]),
+            static_cast<float>(caps_plan.u_color[3])));
+    caps_entity_ = utils::EntityManager::get().create();
+    filament_engine->getTransformManager().create(
+        caps_entity_,
+        filament::TransformManager::Instance{},
+        filament::math::mat4());
+    filament::RenderableManager::Builder(1)
+        .boundingBox(
+            {{static_cast<float>(
+                  caps_plan.bounding_center[0]),
+              static_cast<float>(
+                  caps_plan.bounding_center[1]),
+              static_cast<float>(
+                  caps_plan.bounding_center[2])},
+             {static_cast<float>(
+                  caps_plan.bounding_half_extent[0]),
+              static_cast<float>(
+                  caps_plan.bounding_half_extent[1]),
+              static_cast<float>(
+                  caps_plan.bounding_half_extent[2])}})
+        .material(0, caps_instance_)
+        .geometry(0,
+                  filament::RenderableManager::
+                      PrimitiveType::TRIANGLES,
+                  caps_vertices_, caps_indices_)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*filament_engine, caps_entity_);
+    scene_->addEntity(caps_entity_);
+
     // M19.41 controller grips, in plan order: shared
     // unit-box buffers, an instance of the cube's
     // material per hand (darker shade of the ray
@@ -1673,8 +1788,8 @@ FilamentSceneDecision XrFilamentScene::create(
     // hand — no aim, no grip. Created after the grid,
     // origin marker, distance rings, cardinal
     // pillars, compass letters, corner posts,
-    // edge rails, and floor strips, before the
-    // teleport marker so the
+    // edge rails, floor strips, and corner caps,
+    // before the teleport marker so the
     // marker stays last-created / first-torn-down.
     grip_vertices_ =
         filament::VertexBuffer::Builder()
@@ -2120,7 +2235,8 @@ FilamentSceneDecision XrFilamentScene::destroy(
     if (filament_engine != nullptr) {
         // Teleport marker first (created last; removal
         // only when in scene), then controller grips,
-        // then floor strips, then edge rails, then
+        // then corner caps, then floor strips, then
+        // edge rails, then
         // corner posts, then
         // compass letters,
         // then cardinal
@@ -2175,6 +2291,24 @@ FilamentSceneDecision XrFilamentScene::destroy(
         grip_indices_ = nullptr;
         filament_engine->destroy(grip_vertices_);
         grip_vertices_ = nullptr;
+        if (scene_ != nullptr && caps_entity_) {
+            scene_->remove(caps_entity_);
+        }
+        if (caps_entity_) {
+            filament_engine->getRenderableManager()
+                .destroy(caps_entity_);
+            filament_engine->getTransformManager()
+                .destroy(caps_entity_);
+            utils::EntityManager::get().destroy(
+                caps_entity_);
+            caps_entity_ = utils::Entity{};
+        }
+        filament_engine->destroy(caps_instance_);
+        caps_instance_ = nullptr;
+        filament_engine->destroy(caps_indices_);
+        caps_indices_ = nullptr;
+        filament_engine->destroy(caps_vertices_);
+        caps_vertices_ = nullptr;
         if (scene_ != nullptr && strips_entity_) {
             scene_->remove(strips_entity_);
         }

@@ -146,6 +146,7 @@ add_library(lpoculus_core STATIC
     src/filament_corner_posts_plan.cpp
     src/filament_edge_rails_plan.cpp
     src/filament_floor_strips_plan.cpp
+    src/filament_corner_caps_plan.cpp
     src/filament_controller_plan.cpp
     src/filament_scene.cpp
     src/filament_frame_plan.cpp

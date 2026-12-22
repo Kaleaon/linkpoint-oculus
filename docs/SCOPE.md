@@ -1760,6 +1760,39 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.50 Boundary corner caps (Dec 21,
+  2026): four flat amber box caps centred atop
+  the M19.47 corner posts at the grid corners
+  (NE/SE/SW/NW creation order, matching the
+  posts), so each corner where the M19.48 edge
+  rails and M19.49 floor strips meet carries a
+  visible cap at post-top height. Each cap is
+  a 0.22 x 0.22 m box (overhanging the 0.14 m
+  post on every side), 0.06 m tall sitting on
+  the post top (y in [1.1, 1.16]), outward-
+  wound, one uniform amber warning colour
+  matching the floor strips (vertex colours,
+  white uColor, shared cube material, own
+  buffers/entity), in the scene from creation
+  with no toggle and no per-frame update;
+  created after the floor strips and before
+  the controller grips so the teleport marker
+  stays last-created / first-torn-down, torn
+  down after the grips, before the floor
+  strips. Pure plan refuses bad parameters by
+  name (non-finite / non-positive half-extent,
+  size, height, or base height, size at least
+  twice the half-extent, size no wider than
+  the post footprint, height at least the base
+  height, empty material); custom parameters
+  supported. Summary names the corner caps in
+  every shape. 8 new harness checks; stub
+  10141/0, SDK 10138/0. No runtime here, so cap
+  legibility not exercised. Next is first
+  hardware run. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

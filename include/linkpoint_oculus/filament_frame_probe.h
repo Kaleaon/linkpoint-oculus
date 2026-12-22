@@ -140,7 +140,9 @@
 // for the static edge rails
 // (filament_edge_rails_plan.h). M19.49: same
 // for the static floor strips
-// (filament_floor_strips_plan.h).
+// (filament_floor_strips_plan.h). M19.50: same
+// for the static corner caps
+// (filament_corner_caps_plan.h).
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -305,6 +307,12 @@ struct FilamentFrameProbe {
     // scene ever created them; the summary says not
     // created.
     bool floor_strips_created = false;
+    // M19.50: corner caps created with the scene
+    // and in it from creation (static, world-fixed;
+    // no per-frame decision to count). False = no
+    // scene ever created them; the summary says not
+    // created.
+    bool corner_caps_created = false;
     // M19.41: controller grips created with the
     // scene; per-hand shown vs hidden on frames
     // Filament rendered (presents verified), with

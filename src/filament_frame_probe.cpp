@@ -39,6 +39,7 @@
 // M19.47: same for the corner posts.
 // M19.48: same for the edge rails.
 // M19.49: same for the floor strips.
+// M19.50: same for the corner caps.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
 #include "linkpoint_oculus/filament_controller_plan.h"
@@ -456,6 +457,19 @@ static std::string floor_strips_segment(
                : ", floor strips not created";
 }
 
+// M19.50: the corner-caps segment, appended
+// after the floor-strips segment in every
+// summary shape. The caps are static and in
+// the scene from creation, so there is no
+// per-frame count: created says in scene,
+// otherwise not created plainly.
+static std::string corner_caps_segment(
+    const FilamentFrameProbe& probe) {
+    return probe.corner_caps_created
+               ? ", corner caps in scene"
+               : ", corner caps not created";
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -493,6 +507,7 @@ static std::string touch_segment(
         out += corner_posts_segment(probe);
         out += edge_rails_segment(probe);
         out += floor_strips_segment(probe);
+        out += corner_caps_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -517,6 +532,7 @@ static std::string touch_segment(
         out += corner_posts_segment(probe);
         out += edge_rails_segment(probe);
         out += floor_strips_segment(probe);
+        out += corner_caps_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -541,6 +557,7 @@ static std::string touch_segment(
     out += corner_posts_segment(probe);
     out += edge_rails_segment(probe);
     out += floor_strips_segment(probe);
+    out += corner_caps_segment(probe);
     return out;
 }
 
@@ -1000,6 +1017,8 @@ FilamentFrameProbe probe_filament_frame(
                     scene->edge_rails_created();
                 out.floor_strips_created =
                     scene->floor_strips_created();
+                out.corner_caps_created =
+                    scene->corner_caps_created();
                 out.controller_grips_created =
                     scene->controller_grips_created();
             } else {
