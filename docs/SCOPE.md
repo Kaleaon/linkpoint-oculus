@@ -2446,6 +2446,24 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
+- [x] M19.77 Plus-signed counts
+  (Dec 22, 2026): a count may carry one leading
+  plus sign — `--vr-frames=+60`, the space/colon/
+  slash/single-dash forms, and grouped `+54,000`
+  are the same counts (likewise seconds/minutes) —
+  instead of a not-a-count fallback to the probe
+  run. Only one plus, only before a digit: `+`
+  alone, `++60`, `+,5400`, a trailing `60+`, and
+  any minus (`-60`, `+-60`) stay not-a-count;
+  plus-signed over-cap (`+54001`) and zero (`+0`)
+  keep their named errors naming the value as
+  typed. Plain digits unchanged; after `--`
+  ignored. Usage text names it. 8 new harness
+  checks; stub and SDK counts in docs/M19-CI.md.
+  Console `--vr-frames=+60` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

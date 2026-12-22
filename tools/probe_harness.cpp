@@ -5426,6 +5426,74 @@ int main(int argc, char** argv) {
                           .frames ==
                       kSustainedVrMaxFrames,
               "vrrun: grouped after --, usage names");
+        // M19.77: one leading '+' is the same count.
+        check(parse_vr_run_args({"--vr-frames=+60"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames", "+60"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames:+54000"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: plus-signed frame counts");
+        check(parse_vr_run_args({"--vr-frames=+54,000"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"/vr_frames:+5_400"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args({"-vr-frames", "+1,234"})
+                          .frames == 1234,
+              "vrrun: plus-signed grouped counts");
+        check(parse_vr_run_args({"--vr-seconds=+2"})
+                          .frames == 180 &&
+                  parse_vr_run_args({"--vr-minutes=+1"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args({"--vr-seconds=+600"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: plus-signed duration counts");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=+54001"})) &&
+                  parse_vr_run_args({"--vr-frames=+54001"})
+                          .error.find("'+54001'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=+601"})),
+              "vrrun: plus-signed over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=+0"})) &&
+                  parse_vr_run_args({"--vr-frames=+0"})
+                          .error.find("'+0' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=+0,000"})),
+              "vrrun: plus-signed zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=+"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=++60"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=+,5400"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=60+"})),
+              "vrrun: stray plus not-a-count");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=-60"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=+-60"})) &&
+                  parse_vr_run_args({"--vr-frames=-60"})
+                          .error.find("not a frame count") !=
+                      std::string::npos,
+              "vrrun: minus counts stay not-a-count");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-frames=+60"})
+                   .sustained &&
+                  vr_run_usage_text().find("+60") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: plus after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

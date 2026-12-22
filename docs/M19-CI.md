@@ -2054,6 +2054,24 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.77 Plus-signed counts
+
+A count may carry one leading plus sign:
+`--vr-frames=+60` and grouped `+54,000` are the
+same counts, likewise seconds/minutes and the
+space/colon/slash/single-dash forms. Only one
+plus, only before a digit — `+` alone, `++60`,
+`+,5400`, trailing `60+`, and any minus stay
+not-a-count; plus-signed over-cap and zero keep
+their named errors naming the value as typed.
+Usage text names it. Console `--vr-frames=+60`
+exercised locally.
+
+8 new harness checks (stub 10357 / 0, SDK
+10354 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

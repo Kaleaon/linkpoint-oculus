@@ -432,15 +432,29 @@ VrRunOptions parse_vr_run_args(
     // guess. Plain digits are unchanged. Accumulation
     // stops past the cap so a huge literal cannot
     // overflow; the caller names zero / over-cap.
+    // M19.77: one leading '+' is the same count
+    // ("--vr-frames=+60", "+54,000") — the explicit
+    // positive sign scripts and typed invocations
+    // carry. Only one, and only before a digit: "+"
+    // alone, "++60", "+,5400", and any '-' stay
+    // not-a-count; zero / over-cap keep their named
+    // errors naming the value as typed.
     const auto parse_count =
         [](const std::string& value, uint32_t cap,
            uint64_t& parsed) {
             parsed = 0;
             if (value.empty()) return false;
+            size_t start = 0;
+            if (value[0] == '+') {
+                if (value.size() < 2 || value[1] < '0' ||
+                    value[1] > '9')
+                    return false;
+                start = 1;
+            }
             char separator = '\0';
             size_t group = 0;
             bool grouped = false;
-            for (size_t k = 0; k < value.size(); ++k) {
+            for (size_t k = start; k < value.size(); ++k) {
                 const char c = value[k];
                 if (c >= '0' && c <= '9') {
                     ++group;
@@ -1133,7 +1147,11 @@ std::string vr_run_usage_text() {
            "\"--vr-frames=54,000\" and "
            "\"--vr-frames=54_000\" are the cap;\n"
            "a misgrouped count (\"54,00\") is named "
-           "not-a-count.\n";
+           "not-a-count.\n"
+           "A count may carry one leading plus sign: "
+           "\"--vr-frames=+60\"\n"
+           "is 60 frames; \"+\" alone and \"++60\" are "
+           "named not-a-count.\n";
 }
 
 std::string vr_run_version_text() {
