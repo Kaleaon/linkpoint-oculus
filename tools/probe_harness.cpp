@@ -6120,6 +6120,78 @@ int main(int argc, char** argv) {
                   parse_vr_run_args({"--vr-frames=60"})
                           .frames == 60,
               "vrrun: ratio after --, usage names");
+        // M19.87: a count may be a percentage of its cap.
+        check(parse_vr_run_args({"--vr-frames=100%"})
+                          .frames == kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "50%"})
+                          .frames == 27000 &&
+                  parse_vr_run_args({"--vr-frames=12.5%"})
+                          .frames == 6750,
+              "vrrun: percent frames");
+        check(parse_vr_run_args({"--vr-seconds=10%"})
+                          .frames == 5400 &&
+                  parse_vr_run_args({"/vr_seconds:0.5%"})
+                          .frames == 270 &&
+                  parse_vr_run_args({"-vr-minutes", "10%"})
+                          .frames == 5400,
+              "vrrun: percent seconds/minutes");
+        check(parse_vr_run_args(
+                  {"--vr-frames= +50% f "})
+                          .frames == 27000 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=+10%s"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=2.5%m"})
+                          .frames == 1350,
+              "vrrun: percent plus/unit/padded");
+        check(parse_vr_run_args(
+                  {"--vr-frames=50% frames"})
+                          .frames == 27000 &&
+                  parse_vr_run_args({"--vr-minutes=50%"})
+                          .frames == 27000 &&
+                  parse_vr_run_args({"--vr-frames=060"})
+                          .frames == 60,
+              "vrrun: percent long unit/minutes, plain");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=101%"})) &&
+                  parse_vr_run_args({"--vr-minutes=101%"})
+                          .error.find("'101%'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=999,999%"})),
+              "vrrun: percent over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0%"})) &&
+                  parse_vr_run_args({"--vr-minutes=0%"})
+                          .error.find("'0%' is zero") !=
+                      std::string::npos,
+              "vrrun: percent zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=%"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=50%%"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=50 %"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=.5%"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0.001%"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=1/2%"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=5e1%"})),
+              "vrrun: malformed percent refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-frames=50%"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "50%") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: percent after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

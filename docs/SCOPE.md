@@ -2665,6 +2665,31 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
+- [x] M19.87 Percent-of-cap counts
+  (Dec 22, 2026): a count may be a percentage of
+  its flag's cap — `--vr-frames=50%` is half the
+  sustained cap, `--vr-seconds=10%` is 60
+  seconds, and `--vr-minutes=10%` is 1 minute
+  (likewise the space/colon/slash/single-dash
+  forms, with plus/padding/unit suffix) — instead
+  of a not-a-count fallback to the probe run.
+  The percentage is a plain decimal (grouping, at
+  most three fractional digits; no ratio, radix,
+  or exponent before the `%`), and only one exact
+  to a thousandth of the unit converts; `0.001%`
+  of a minute, `%` alone, a second `%`, interior
+  whitespace, and a trailing point stay
+  not-a-count, never rounded. Past `100%` is the
+  named over-cap error, never an overflow,
+  however large the literal; `0%` keeps its named
+  zero error naming the value as typed. Plain
+  digits unchanged; after `--` ignored. Usage
+  text names it. 8 new harness checks; stub and
+  SDK counts in docs/M19-CI.md. Console
+  `--vr-seconds=10%` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

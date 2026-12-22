@@ -2255,6 +2255,28 @@ as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.87 Percent-of-cap counts
+
+A count may be a percentage of its flag's cap:
+`--vr-frames=50%` is half the sustained cap,
+`--vr-seconds=10%` is 60 seconds, and
+`--vr-minutes=10%` is 1 minute, likewise the
+other flag forms and with plus/padding/unit
+suffix. The percentage is a plain decimal, and
+only one exact to a thousandth of the unit
+converts; `0.001%` of a minute and malformed
+percentages stay not-a-count, never rounded.
+Past `100%` is the named over-cap error, never
+an overflow; `0%` keeps its named zero error
+naming the value as typed. Usage text names
+it. Console `--vr-seconds=10%` exercised
+locally.
+
+8 new harness checks (stub 10437 / 0, SDK
+10434 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -558,6 +558,24 @@ VrRunOptions parse_vr_run_args(
     // the named over-cap error, never an overflow;
     // a zero numerator keeps its named zero error
     // naming the value as typed.
+    // M19.87: a count may be a percentage of the
+    // flag's cap ("--vr-frames=50%" is half the
+    // sustained cap, "--vr-seconds=10%" is 60
+    // seconds, "--vr-minutes=10%" is 1 minute) —
+    // the form a hardware-run script asks for a
+    // fraction of the longest run without knowing
+    // the cap arithmetic. The percentage is a plain
+    // decimal (grouping and a fraction of at most
+    // three digits, like a plain count; no ratio,
+    // radix, or exponent before the "%"), and only
+    // a percentage landing exact to a thousandth of
+    // the unit converts ("0.001%" of a minute stays
+    // not-a-count, never rounded); "%" alone, a
+    // second "%", interior whitespace, and a
+    // trailing point stay not-a-count. Past 100% is
+    // the named over-cap error, never an overflow,
+    // however large the literal; "0%" keeps its
+    // named zero error naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -674,6 +692,89 @@ VrRunOptions parse_vr_run_args(
                 parsed = radix_value > cap
                     ? (static_cast<uint64_t>(cap) + 1) * 1000
                     : radix_value * 1000;
+                return true;
+            }
+            if (end > start && value[end - 1] == '%') {
+                const size_t pct_end = end - 1;
+                if (pct_end <= start) return false;
+                char separator = '\0';
+                size_t group = 0;
+                bool grouped = false;
+                bool any_digit = false;
+                std::string digits;
+                size_t k = start;
+                for (; k < pct_end; ++k) {
+                    const char c = value[k];
+                    if (c >= '0' && c <= '9') {
+                        ++group;
+                        any_digit = true;
+                        digits += c;
+                        continue;
+                    }
+                    if (c == '.') break;
+                    if (c != ',' && c != '_')
+                        return false;
+                    if (separator == '\0')
+                        separator = c;
+                    else if (c != separator)
+                        return false;
+                    if (!grouped ? (group < 1 || group > 3)
+                                 : group != 3)
+                        return false;
+                    grouped = true;
+                    group = 0;
+                }
+                if (!any_digit || (grouped && group != 3))
+                    return false;
+                std::string frac_digits;
+                if (k < pct_end && value[k] == '.') {
+                    ++k;
+                    for (; k < pct_end; ++k) {
+                        const char c = value[k];
+                        if (c < '0' || c > '9')
+                            return false;
+                        frac_digits += c;
+                    }
+                    if (frac_digits.empty() ||
+                        frac_digits.size() > 3)
+                        return false;
+                }
+                if (k < pct_end) return false;
+                while (frac_digits.size() < 3)
+                    frac_digits += '0';
+                std::string percent_milli =
+                    digits + frac_digits;
+                const size_t first =
+                    percent_milli.find_first_not_of('0');
+                if (first == std::string::npos) {
+                    parsed = 0;
+                    return true;
+                }
+                percent_milli =
+                    percent_milli.substr(first);
+                // Past 100.000% is over the cap by
+                // definition; naming it here keeps a
+                // huge literal from overflowing.
+                if (percent_milli.size() > 6 ||
+                    (percent_milli.size() == 6 &&
+                     percent_milli > "100000")) {
+                    parsed =
+                        (static_cast<uint64_t>(cap) + 1) *
+                        1000;
+                    return true;
+                }
+                uint64_t percent_value = 0;
+                for (char c : percent_milli)
+                    percent_value = percent_value * 10 +
+                        static_cast<uint64_t>(c - '0');
+                // Thousandths are cap * percent / 100
+                // with percent in thousandths, so the
+                // division must come out exact.
+                const uint64_t scaled =
+                    percent_value *
+                    static_cast<uint64_t>(cap);
+                if (scaled % 100 != 0) return false;
+                parsed = scaled / 100;
                 return true;
             }
             if (value.find('/', start) < end) {
@@ -1679,7 +1780,15 @@ std::string vr_run_usage_text() {
            "a ratio not exact to a thousandth "
            "(\"1/3\") and a zero\n"
            "denominator are named not-a-count, never "
-           "rounded.\n";
+           "rounded.\n"
+           "A count may be a percentage of its cap: "
+           "\"--vr-frames=50%\"\n"
+           "is half the cap and \"--vr-seconds=10%\" is "
+           "60 seconds;\n"
+           "past \"100%\" is the named over-cap error "
+           "and a percentage\n"
+           "not exact to a thousandth is named "
+           "not-a-count.\n";
 }
 
 std::string vr_run_version_text() {
