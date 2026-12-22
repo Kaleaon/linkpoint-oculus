@@ -2618,6 +2618,31 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.85 Explicit decimal counts
+  (Dec 22, 2026): a count may name decimal
+  explicitly — `--vr-frames=0d54000` is the cap,
+  `--vr-seconds=0d60`, and `--vr-minutes=0d1`
+  (likewise the space/colon/slash/single-dash
+  forms, with plus/padding/unit suffix) — instead
+  of a not-a-count fallback to the probe run, so a
+  generated invocation never has to guess whether
+  a leading zero meant octal. Underscores may
+  separate decimal digits, and no fraction,
+  exponent, or comma grouping follows the prefix
+  (plain digits keep those). `0d` alone, a letter,
+  leading/trailing/doubled underscores, and a
+  second `d` stay not-a-count. A huge decimal
+  count is the named over-cap error, never an
+  overflow; decimal over-cap and zero keep their
+  named errors naming the value as typed. Plain
+  digits unchanged; after `--` ignored. Usage
+  text names it. 8 new harness checks; stub and
+  SDK counts in docs/M19-CI.md. Console
+  `--vr-frames=0d60` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

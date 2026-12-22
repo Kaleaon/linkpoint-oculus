@@ -527,6 +527,21 @@ VrRunOptions parse_vr_run_args(
     // the named over-cap error, never an overflow;
     // zero keeps its named error naming the value as
     // typed.
+    // M19.85: a count may carry the explicit decimal
+    // prefix ("--vr-frames=0d54000" is the cap,
+    // "--vr-seconds=0d60", "--vr-minutes=0d1") — the
+    // form that names its radix beside hexadecimal,
+    // binary, and octal, so a generated invocation
+    // never has to guess whether a leading zero meant
+    // octal. It follows the other prefixed forms: no
+    // fraction/exponent or comma grouping follows it
+    // (plain digits keep those), underscores may
+    // separate decimal digits, never lead, trail, or
+    // double; "0d" alone, a letter, and a second "d"
+    // stay not-a-count. A huge decimal count
+    // saturates to the named over-cap error, never
+    // an overflow; zero keeps its named error naming
+    // the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -563,9 +578,14 @@ VrRunOptions parse_vr_run_args(
                 probe + 2 <= end && value[probe] == '0' &&
                 (value[probe + 1] == 'o' ||
                  value[probe + 1] == 'O');
+            const bool decimal_count =
+                probe + 2 <= end && value[probe] == '0' &&
+                (value[probe + 1] == 'd' ||
+                 value[probe + 1] == 'D');
             const int radix = hex_count ? 16
                               : binary_count ? 2
-                              : octal_count ? 8 : 0;
+                              : octal_count ? 8
+                              : decimal_count ? 10 : 0;
             for (size_t u = 0; u < unit_count; ++u) {
                 const std::string unit = units[u];
                 // In a hex count a trailing "f" is a
@@ -1522,6 +1542,12 @@ std::string vr_run_usage_text() {
            "is the cap and \"--vr-seconds=0o74\" is 60 "
            "seconds;\n"
            "\"0o\" alone and a digit past 7 are named "
+           "not-a-count.\n"
+           "A count may name decimal explicitly: "
+           "\"--vr-frames=0d54000\"\n"
+           "is the cap and \"--vr-seconds=0d60\" is 60 "
+           "seconds;\n"
+           "\"0d\" alone and a letter after it are named "
            "not-a-count.\n";
 }
 

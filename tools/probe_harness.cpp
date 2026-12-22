@@ -5974,6 +5974,79 @@ int main(int argc, char** argv) {
                   parse_vr_run_args({"--vr-frames=60"})
                           .frames == 60,
               "vrrun: octal after --, usage names");
+        // M19.85: a count may name decimal explicitly.
+        check(parse_vr_run_args(
+                  {"--vr-frames=0d54000"})
+                          .frames == kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "0d60"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames=0D60"})
+                          .frames == 60,
+              "vrrun: decimal-prefixed frames");
+        check(parse_vr_run_args({"--vr-seconds=0d60"})
+                          .frames == 5400 &&
+                  parse_vr_run_args({"/vr_seconds:0d2"})
+                          .frames == 180 &&
+                  parse_vr_run_args({"-vr-minutes", "0d1"})
+                          .frames == kSustainedVrDefaultFrames,
+              "vrrun: decimal-prefixed seconds/minutes");
+        check(parse_vr_run_args(
+                  {"--vr-frames= +0d60 f "})
+                          .frames == 60 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=+0d60s"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=0d54_000"})
+                          .frames == kSustainedVrMaxFrames,
+              "vrrun: decimal plus/unit/padded/grouped");
+        check(parse_vr_run_args(
+                  {"--vr-frames=0d60 frames"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-minutes=0d5"})
+                          .frames == 27000 &&
+                  parse_vr_run_args({"--vr-frames=060"})
+                          .frames == 60,
+              "vrrun: decimal long unit/minutes, plain");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0d11"})) &&
+                  parse_vr_run_args({"--vr-minutes=0d11"})
+                          .error.find("'0d11'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0d999999999"})),
+              "vrrun: decimal over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0d0"})) &&
+                  parse_vr_run_args({"--vr-minutes=0d0"})
+                          .error.find("'0d0' is zero") !=
+                      std::string::npos,
+              "vrrun: decimal zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=0d"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0d6a"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0d_60"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0d60_"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0d60.0"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0d54,000"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0dd60"})),
+              "vrrun: malformed decimal refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-frames=0d60"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "0d54000") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: decimal after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

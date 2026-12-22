@@ -2213,6 +2213,27 @@ the value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.85 Explicit decimal counts
+
+A count may name decimal explicitly:
+`--vr-frames=0d54000` is the cap,
+`--vr-seconds=0d60`, and `--vr-minutes=0d1`,
+likewise the other flag forms and with
+plus/padding/unit suffix. Underscores may
+separate decimal digits, and no fraction,
+exponent, or comma grouping follows the prefix.
+Malformed decimal stays not-a-count. A huge
+decimal count is the named over-cap error, never
+an overflow; decimal over-cap and zero keep
+their named errors naming the value as typed.
+Usage text names it. Console `--vr-frames=0d60`
+exercised locally.
+
+8 new harness checks (stub 10421 / 0, SDK
+10418 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
