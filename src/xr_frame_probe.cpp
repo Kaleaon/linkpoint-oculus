@@ -596,6 +596,27 @@ VrRunOptions parse_vr_run_args(
     // overflow, however large the minute side;
     // "0:00" keeps its named zero error naming the
     // value as typed.
+    // M19.89: a duration count may be an ISO 8601
+    // duration ("--vr-seconds=PT1M30S" is 90 seconds,
+    // "--vr-minutes=PT1M30S" is 1.5 minutes, "PT10M"
+    // is either cap) — the form generated invocations
+    // and other tooling emit a run length in, beside
+    // the clock form. Time part only ("PT..."), hours
+    // then minutes then seconds, each at most once and
+    // in that order, case-insensitive, with an
+    // optional fraction (point or comma, at most
+    // three digits) on the last component only; only
+    // the duration flags convert — an ISO duration on
+    // "--vr-frames" stays not-a-count. Only a duration
+    // exact to a thousandth of the unit converts
+    // ("PT1S" of a minute stays not-a-count, never
+    // rounded); a date part ("P1D"), "PT" alone, a
+    // repeated or out-of-order component, a missing
+    // designator, interior whitespace, and a trailing
+    // point stay not-a-count. Past the cap is the
+    // named over-cap error, never an overflow,
+    // however large a component; "PT0S" keeps its
+    // named zero error naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -618,6 +639,112 @@ VrRunOptions parse_vr_run_args(
                     value[end - 1] == '\t'))
                 --end;
             if (start >= end) return false;
+            {
+                // M19.89: ISO 8601 duration, recognised
+                // before unit-suffix stripping (its own
+                // designators would otherwise read as
+                // suffixes) and before the plus rule
+                // (the plus precedes a letter here).
+                size_t iso = start;
+                if (value[iso] == '+') ++iso;
+                const auto upper = [](char c) {
+                    return c >= 'a' && c <= 'z'
+                        ? static_cast<char>(c - 'a' + 'A')
+                        : c;
+                };
+                if (iso + 1 < end &&
+                    upper(value[iso]) == 'P' &&
+                    upper(value[iso + 1]) == 'T') {
+                    const bool minutes_flag =
+                        std::string(units[0]) == "minutes";
+                    if (!minutes_flag &&
+                        std::string(units[0]) != "seconds")
+                        return false;
+                    size_t k = iso + 2;
+                    if (k >= end) return false;
+                    int last_order = -1;
+                    bool any_component = false;
+                    bool fraction_seen = false;
+                    uint64_t total_milli_seconds = 0;
+                    while (k < end) {
+                        if (fraction_seen) return false;
+                        uint64_t whole = 0;
+                        bool any_digit = false;
+                        for (; k < end; ++k) {
+                            const char c = value[k];
+                            if (c < '0' || c > '9') break;
+                            any_digit = true;
+                            if (whole <= 100000)
+                                whole = whole * 10 +
+                                    static_cast<uint64_t>(
+                                        c - '0');
+                        }
+                        if (!any_digit) return false;
+                        std::string frac_digits;
+                        if (k < end &&
+                            (value[k] == '.' ||
+                             value[k] == ',')) {
+                            ++k;
+                            for (; k < end; ++k) {
+                                const char c = value[k];
+                                if (c < '0' || c > '9')
+                                    break;
+                                frac_digits += c;
+                            }
+                            if (frac_digits.empty() ||
+                                frac_digits.size() > 3)
+                                return false;
+                            fraction_seen = true;
+                        }
+                        if (k >= end) return false;
+                        const char designator =
+                            upper(value[k]);
+                        const int order =
+                            designator == 'H' ? 0
+                            : designator == 'M' ? 1
+                            : designator == 'S' ? 2 : -1;
+                        if (order < 0 ||
+                            order <= last_order)
+                            return false;
+                        last_order = order;
+                        ++k;
+                        while (frac_digits.size() < 3)
+                            frac_digits += '0';
+                        uint64_t frac_milli = 0;
+                        for (char c : frac_digits)
+                            frac_milli = frac_milli * 10 +
+                                static_cast<uint64_t>(
+                                    c - '0');
+                        const uint64_t per_unit =
+                            order == 0 ? 3600
+                            : order == 1 ? 60 : 1;
+                        total_milli_seconds +=
+                            (whole * 1000 + frac_milli) *
+                            per_unit;
+                        any_component = true;
+                    }
+                    if (!any_component) return false;
+                    const uint64_t cap_milli_seconds =
+                        static_cast<uint64_t>(cap) *
+                        (minutes_flag ? 60000 : 1000);
+                    if (total_milli_seconds >
+                        cap_milli_seconds) {
+                        parsed =
+                            (static_cast<uint64_t>(cap) +
+                             1) *
+                            1000;
+                        return true;
+                    }
+                    if (minutes_flag) {
+                        if (total_milli_seconds % 60 != 0)
+                            return false;
+                        parsed = total_milli_seconds / 60;
+                    } else {
+                        parsed = total_milli_seconds;
+                    }
+                    return true;
+                }
+            }
             size_t probe = start;
             if (value[probe] == '+') ++probe;
             const bool hex_count =
@@ -1891,7 +2018,14 @@ std::string vr_run_usage_text() {
            "1.5 minutes;\n"
            "a colon count on \"--vr-frames\" and "
            "seconds past 59 are\n"
-           "named not-a-count.\n";
+           "named not-a-count.\n"
+           "A duration count may be ISO 8601: "
+           "\"--vr-seconds=PT1M30S\"\n"
+           "is 90 seconds and \"--vr-minutes=PT1M30S\" "
+           "is 1.5 minutes;\n"
+           "a date part (\"P1D\") and an ISO duration "
+           "on \"--vr-frames\"\n"
+           "are named not-a-count.\n";
 }
 
 std::string vr_run_version_text() {

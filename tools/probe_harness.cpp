@@ -6270,6 +6270,87 @@ int main(int argc, char** argv) {
                   parse_vr_run_args({"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: clock after --, usage names");
+        // M19.89: a duration count may be ISO 8601.
+        check(parse_vr_run_args({"--vr-seconds=PT1M30S"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds", "PT30S"})
+                          .frames == 2700 &&
+                  parse_vr_run_args({"--vr-seconds=PT10M"})
+                          .frames == kSustainedVrMaxFrames,
+              "vrrun: ISO seconds");
+        check(parse_vr_run_args({"--vr-minutes=PT1M30S"})
+                          .frames == 8100 &&
+                  parse_vr_run_args({"/vr_seconds:PT1M30S"})
+                          .frames == 8100 &&
+                  parse_vr_run_args({"-vr-minutes", "PT30S"})
+                          .frames == 2700,
+              "vrrun: ISO minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +PT1M30S "})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=pt1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=PT1M30.5S"})
+                          .frames == 8145 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=PT1,5M"})
+                          .frames == 8100,
+              "vrrun: ISO plus/padded/case/fraction");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=PT10M"})
+                          .frames == kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"--vr-seconds=PT0H1M"})
+                          .frames == 5400 &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: ISO cap, plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=PT10M1S"})) &&
+                  parse_vr_run_args({"--vr-seconds=PT10M1S"})
+                          .error.find("'PT10M1S'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=PT999999H"})),
+              "vrrun: ISO over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=PT0S"})) &&
+                  parse_vr_run_args({"--vr-minutes=PT0S"})
+                          .error.find("'PT0S' is zero") !=
+                      std::string::npos,
+              "vrrun: ISO zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=PT1M"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P1D"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=PT"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=PT30S1M"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=PT1M1M"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=PT90"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=PT1.5M30S"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=PT1S"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=PT30.S"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=PT1M 30S"})),
+              "vrrun: malformed ISO refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=PT1M30S"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "PT1M30S") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: ISO after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

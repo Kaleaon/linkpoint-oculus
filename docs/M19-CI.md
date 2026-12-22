@@ -2301,6 +2301,32 @@ value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.89 ISO 8601 duration counts
+
+A duration count may be an ISO 8601 duration:
+`--vr-seconds=PT1M30S` is 90 seconds,
+`--vr-minutes=PT1M30S` is 1.5 minutes, and
+`PT10M` is either cap, likewise the other flag
+forms and with plus/padding. Time part only,
+hours then minutes then seconds, each at most
+once and in that order, case-insensitive, with
+an optional fraction (point or comma) on the
+last component only; only the duration flags
+convert — an ISO duration on `--vr-frames`
+stays not-a-count. Only a duration exact to a
+thousandth of the unit converts; `PT1S` of a
+minute and malformed durations stay
+not-a-count, never rounded. Past the cap is
+the named over-cap error, never an overflow;
+`PT0S` keeps its named zero error naming the
+value as typed. Usage text names it. Console
+`--vr-seconds=PT1M30S` exercised locally.
+
+8 new harness checks (stub 10453 / 0, SDK
+10450 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

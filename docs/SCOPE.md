@@ -2717,6 +2717,37 @@ for it. Full queue in docs/M19-CI.md.
   exercised locally. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
+- [x] M19.89 ISO 8601 duration counts
+  (Dec 22, 2026): a duration count may be an
+  ISO 8601 duration — `--vr-seconds=PT1M30S` is
+  90 seconds, `--vr-minutes=PT1M30S` is 1.5
+  minutes, and `PT10M` is either cap (likewise
+  the space/colon/slash/single-dash forms, with
+  plus/padding) — instead of a not-a-count
+  fallback to the probe run. Time part only
+  (`PT...`), hours then minutes then seconds,
+  each at most once and in that order,
+  case-insensitive, with an optional fraction
+  (point or comma, at most three digits) on the
+  last component only; only the duration flags
+  convert — an ISO duration on `--vr-frames`
+  stays not-a-count, never guessed as time.
+  Only a duration exact to a thousandth of the
+  unit converts; `PT1S` of a minute, a date part
+  (`P1D`), `PT` alone, a repeated or
+  out-of-order component, a missing designator,
+  interior whitespace, and a trailing point stay
+  not-a-count, never rounded. Past the cap is
+  the named over-cap error, never an overflow,
+  however large a component; `PT0S` keeps its
+  named zero error naming the value as typed.
+  Plain digits unchanged; after `--` ignored.
+  Usage text names it. 8 new harness checks;
+  stub and SDK counts in docs/M19-CI.md. Console
+  `--vr-seconds=PT1M30S` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 
