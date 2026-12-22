@@ -731,6 +731,30 @@ VrRunOptions parse_vr_run_args(
     // overflow, however large the component; "0ps"
     // keeps its named zero error naming the value
     // as typed.
+    // M19.95: a compound duration may end in
+    // femtoseconds ("--vr-seconds=500000000000000fs"
+    // is half a second,
+    // "--vr-seconds=1s500000000000000fs" is 1.5
+    // seconds, "--vr-minutes=30000000000000000fs"
+    // is half a minute) — the finest tail generated
+    // timing tooling emits, beside picoseconds.
+    // Femtoseconds come after picoseconds, at most
+    // once, case-insensitive, long unit words too
+    // (fs/fsec/fsecs/femtosecond/femtoseconds);
+    // only the duration flags convert —
+    // femtoseconds on "--vr-frames" stay
+    // not-a-count. Only a duration exact to a
+    // thousandth of the unit converts: a fraction
+    // of a femtosecond ("1.5fs"), a femtosecond
+    // count not a whole millisecond
+    // ("1500000000000fs"),
+    // "500000000000000fs" of a minute, and a count
+    // landing off a whole frame
+    // ("10000000000000fs") stay not-a-count, never
+    // rounded. Past the cap is the named over-cap
+    // error, never an overflow, however large the
+    // component; "0fs" keeps its named zero error
+    // naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -906,6 +930,11 @@ VrRunOptions parse_vr_run_args(
                                         "picosecond",
                                         "psecs", "psec",
                                         "ps"};
+                    static const char* const
+                        kFemtoWords[] = {"femtoseconds",
+                                         "femtosecond",
+                                         "fsecs", "fsec",
+                                         "fs"};
                     size_t k = cmp;
                     int last_order = -1;
                     int components = 0;
@@ -924,12 +953,19 @@ VrRunOptions parse_vr_run_args(
                             if (c < '0' || c > '9') break;
                             any_digit = true;
                             // Saturation bound past the
-                            // picosecond cap
-                            // (600000000000000ps), so a
-                            // huge component stays
-                            // over-cap.
+                            // femtosecond cap
+                            // (600000000000000000fs), so
+                            // a huge component stays
+                            // over-cap. whole is
+                            // uint64_t: the last
+                            // multiply takes it to at
+                            // most 10000000000000000009,
+                            // inside uint64_t, and the
+                            // millisecond total below
+                            // saturates its addition, so
+                            // no total can overflow.
                             if (whole <=
-                                1000000000000000ULL)
+                                1000000000000000000ULL)
                                 whole = whole * 10 +
                                     static_cast<uint64_t>(
                                         c - '0');
@@ -965,14 +1001,14 @@ VrRunOptions parse_vr_run_args(
                             word += c;
                         }
                         int order = -1;
-                        const char* const* words[7] = {
+                        const char* const* words[8] = {
                             kHourWords, kMinuteWords,
                             kSecondWords, kMilliWords,
                             kMicroWords, kNanoWords,
-                            kPicoWords};
-                        const size_t word_counts[7] = {
-                            5, 5, 5, 5, 5, 5, 5};
-                        for (int o = 0; o < 7; ++o)
+                            kPicoWords, kFemtoWords};
+                        const size_t word_counts[8] = {
+                            5, 5, 5, 5, 5, 5, 5, 5};
+                        for (int o = 0; o < 8; ++o)
                             for (size_t w = 0;
                                  w < word_counts[o];
                                  ++w)
@@ -1002,7 +1038,19 @@ VrRunOptions parse_vr_run_args(
                                 compound = false;
                                 break;
                             }
-                            total_milli_seconds += whole;
+                            // The femtosecond-raised
+                            // saturation bound lets a
+                            // millisecond component
+                            // reach ~1e19; saturate
+                            // the total (already far
+                            // over-cap) instead of
+                            // adding it whole.
+                            if (whole > 10000000000ULL)
+                                total_milli_seconds +=
+                                    10000000000ULL;
+                            else
+                                total_milli_seconds +=
+                                    whole;
                         } else if (order == 4) {
                             // Microseconds convert only
                             // as a whole millisecond
@@ -1040,6 +1088,20 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000000000ULL;
+                        } else if (order == 7) {
+                            // Femtoseconds convert only
+                            // as a whole millisecond
+                            // count; anything finer is
+                            // below thousandth exactness.
+                            if (frac_milli != 0 ||
+                                whole %
+                                        1000000000000ULL !=
+                                    0) {
+                                compound = false;
+                                break;
+                            }
+                            total_milli_seconds +=
+                                whole / 1000000000000ULL;
                         } else {
                             const uint64_t per_unit =
                                 order == 0 ? 3600
@@ -2446,6 +2508,17 @@ std::string vr_run_usage_text() {
            "a picosecond count not a whole "
            "millisecond and "
            "picoseconds on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A compound duration may end in "
+           "femtoseconds: "
+           "\"--vr-seconds=500000000000000fs\"\n"
+           "is half a second and "
+           "\"--vr-minutes=30000000000000000fs\" is "
+           "half a minute;\n"
+           "a femtosecond count not a whole "
+           "millisecond and "
+           "femtoseconds on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }

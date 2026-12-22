@@ -6889,6 +6889,134 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: picosecond after --, usage names");
+        // M19.95: a compound duration may end in
+        // femtoseconds.
+        check(parse_vr_run_args(
+                  {"--vr-seconds=500000000000000fs"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "1s500000000000000fs"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "600000000000000000fs"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: femtosecond seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=60000000000000000fs"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:500000000000000fs"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes",
+                       "30000000000000000fs"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-s=1m30s500000000000000fs"})
+                          .frames == 8145,
+              "vrrun: femtosecond minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +500000000000000FS "})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes="
+                       "1minute30seconds"
+                       "600000000000000femtoseconds"})
+                          .frames == 8154 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000000fsec"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000000.000fs"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "90s250ms0us0ns0ps"
+                       "250000000000000fs"})
+                          .frames == 8145,
+              "vrrun: femtosecond plus/padded/case/long");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=600000000000000000fs"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=500000000000ps"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=1m"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: femtosecond cap, single/plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=601000000000000000fs"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "601000000000000000fs"})
+                          .error.find(
+                              "'601000000000000000fs'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes="
+                       "660000000000000000fs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "999999000000000000fs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "9999999999999h"})),
+              "vrrun: femtosecond over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0fs"})) &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=0fs"})
+                          .error.find("'0fs' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0s0fs"})),
+              "vrrun: femtosecond zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=500000000000000fs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000000fs1s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "1000000000000000fs"
+                       "1000000000000000fs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1s500000000000000"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1.5fs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1500000000000fs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=500000000000000fs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=10000000000000fs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "1s 500000000000000fs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=fs"})),
+              "vrrun: malformed femtosecond refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=500000000000000fs"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "500000000000000fs") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: femtosecond after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
