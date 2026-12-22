@@ -4975,6 +4975,69 @@ int main(int argc, char** argv) {
                       "double quotes group") !=
                       std::string::npos,
               "vrrun: unterminated quote, usage names");
+        // M19.71: backslash runs follow the Windows
+        // CommandLineToArgvW rules, not ordinary chars.
+        check(split_vr_run_command_line(L"\\\"--vr\\\"") ==
+                      std::vector<std::string>{"\"--vr\""} &&
+                  falls_back(parse_vr_run_args(
+                      split_vr_run_command_line(
+                          L"\\\"--vr\\\""))),
+              "vrrun: escaped quotes are literal, named");
+        check(split_vr_run_command_line(
+                  std::wstring(2, L'\\') + L"\"--vr\"") ==
+                      std::vector<std::string>{"\\--vr"} &&
+                  falls_back(parse_vr_run_args(
+                      split_vr_run_command_line(
+                          std::wstring(2, L'\\') +
+                          L"\"--vr\""))),
+              "vrrun: paired backslashes halve, quote groups");
+        check(split_vr_run_command_line(
+                  L"\"a" + std::wstring(2, L'\\') +
+                  L"\" --vr") ==
+                      std::vector<std::string>{"a\\",
+                                               "--vr"} &&
+                  parse_vr_run_args(split_vr_run_command_line(
+                      L"\"a" + std::wstring(2, L'\\') +
+                      L"\" --vr"))
+                          .error.find("unexpected") !=
+                      std::string::npos,
+              "vrrun: doubled backslash before close quote");
+        check(split_vr_run_command_line(
+                  L"\"a" + std::wstring(3, L'\\') +
+                  L"\"b\"") ==
+                  std::vector<std::string>{"a\\\"b"},
+              "vrrun: triple backslash is slash + quote");
+        check(split_vr_run_command_line(
+                  L"C:\\path\\file") ==
+                      std::vector<std::string>{
+                          "C:\\path\\file"} &&
+                  falls_back(parse_vr_run_args(
+                      split_vr_run_command_line(
+                          L"C:\\path\\file"))),
+              "vrrun: path backslashes stay literal");
+        check(split_vr_run_command_line(
+                  L"--vr" + std::wstring(2, L'\\')) ==
+                      std::vector<std::string>{"--vr\\\\"} &&
+                  falls_back(parse_vr_run_args(
+                      split_vr_run_command_line(
+                          L"--vr" +
+                          std::wstring(2, L'\\')))),
+              "vrrun: trailing backslashes stay literal");
+        check(split_vr_run_command_line(
+                  L"\"a\\\" b\"") ==
+                  std::vector<std::string>{"a\" b"},
+              "vrrun: escaped quote keeps space grouped");
+        check(falls_back(parse_vr_run_args(
+                  split_vr_run_command_line(
+                      L"--vr-frames \\\"60\\\""))) &&
+                  parse_vr_run_args(split_vr_run_command_line(
+                      L"--vr-frames \\\"60\\\""))
+                          .error.find("not a frame count") !=
+                      std::string::npos &&
+                  vr_run_usage_text().find(
+                      "backslash before a quote") !=
+                      std::string::npos,
+              "vrrun: escaped-quoted value named, usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

@@ -664,33 +664,64 @@ VrRunOptions parse_vr_run_args(
 
 std::vector<std::string> split_vr_run_command_line(
     const std::wstring& command_line) {
-    // M19.70: the wWinMain splitter, verbatim semantics,
-    // now pure and harness-pinned (see the header).
+    // M19.70: the wWinMain splitter, pure and
+    // harness-pinned (see the header). M19.71: backslash
+    // runs follow the Windows CommandLineToArgvW rules
+    // instead of being ordinary characters — 2n
+    // backslashes before a quote are n literal
+    // backslashes and the quote still groups, 2n+1 are
+    // n literal backslashes and a literal quote that
+    // does not group. Backslashes before anything else
+    // (a path, the end of the line) stay literal, all
+    // of them. Before this, an escaped quote typed the
+    // standard Windows way (\"--vr\") toggled grouping
+    // and left stray backslashes in the argument, so
+    // the error named a spelling nobody typed.
     std::vector<std::string> args;
     std::string current;
     bool quoted = false;
     bool in_arg = false;
-    for (size_t i = 0;; ++i) {
-        const wchar_t c =
-            i < command_line.size() ? command_line[i]
-                                    : L'\0';
-        if (c == L'\0' ||
-            (!quoted && (c == L' ' || c == L'\t'))) {
+    for (size_t i = 0; i < command_line.size();) {
+        const wchar_t c = command_line[i];
+        if (!quoted && (c == L' ' || c == L'\t')) {
             if (in_arg) args.push_back(current);
             current.clear();
             in_arg = false;
-            if (c == L'\0') break;
+            ++i;
+        } else if (c == L'\\') {
+            size_t run = 0;
+            while (i + run < command_line.size() &&
+                   command_line[i + run] == L'\\')
+                ++run;
+            const bool before_quote =
+                i + run < command_line.size() &&
+                command_line[i + run] == L'"';
+            in_arg = true;
+            if (!before_quote) {
+                current.append(run, '\\');
+                i += run;
+            } else {
+                current.append(run / 2, '\\');
+                if (run % 2 == 1)
+                    current.push_back('"');
+                else
+                    quoted = !quoted;
+                i += run + 1;
+            }
         } else if (c == L'"') {
             quoted = !quoted;
             in_arg = true;
+            ++i;
         } else {
             in_arg = true;
             current.push_back(
                 c >= 0x20 && c < 0x7f
                     ? static_cast<char>(c)
                     : '?');
+            ++i;
         }
     }
+    if (in_arg) args.push_back(current);
     return args;
 }
 
@@ -830,7 +861,10 @@ std::string vr_run_usage_text() {
            "argument on the command\n"
            "line; an empty pair (\"\") is an empty "
            "argument and is named\n"
-           "as such.\n";
+           "as such. A backslash before a quote "
+           "escapes it (\\\" is a\n"
+           "literal quote, not grouping), as in "
+           "other Windows programs.\n";
 }
 
 std::string vr_run_version_text() {

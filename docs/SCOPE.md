@@ -2311,6 +2311,27 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.71 Windows backslash-quote rules
+  (Dec 22, 2026): the splitter's backslash handling
+  now follows the Windows CommandLineToArgvW rules
+  instead of treating backslash as ordinary (M19.70
+  pinned the old behaviour): 2n backslashes before a
+  quote are n literal backslashes and the quote
+  still groups, 2n+1 are n literal backslashes and
+  a literal quote that does not group, and
+  backslashes before anything else (a path, the end
+  of the line) stay literal, all of them. An
+  escaped quote typed the standard Windows way
+  (`\"--vr\"`) is now one argument naming the
+  literal quotes, instead of toggling grouping and
+  leaving stray backslashes the error then named.
+  Usage text names it. 8 new harness checks; stub
+  and SDK counts in docs/M19-CI.md. Console
+  `--help` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

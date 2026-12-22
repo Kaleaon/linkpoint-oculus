@@ -1945,6 +1945,22 @@ quoting. Console `--help` exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.71 Windows backslash-quote rules
+
+The splitter's backslash handling now follows the
+Windows CommandLineToArgvW rules: 2n backslashes
+before a quote are n literal backslashes and the
+quote still groups, 2n+1 are n literal backslashes
+and a literal quote, backslashes before anything
+else stay literal. Supersedes M19.70's
+backslash-ordinary pin. Usage text names it.
+Console `--help` exercised locally.
+
+8 new harness checks (stub 10309 / 0, SDK
+10306 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

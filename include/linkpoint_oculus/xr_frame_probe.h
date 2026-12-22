@@ -225,9 +225,14 @@ VrRunOptions parse_vr_run_args(
 // separates, double quotes group (an empty pair is an
 // empty argument, which the parser then names), an
 // unterminated quote groups to the end, and any
-// non-ASCII character becomes '?' so it parses as an
-// unknown argument and is named, never silently
-// dropped. Backslash is an ordinary character.
+// control or non-ASCII character becomes '?' so it
+// parses as an unknown argument and is named, never
+// silently dropped. Backslash runs follow the Windows
+// CommandLineToArgvW rules (M19.71): 2n backslashes
+// before a quote are n literal backslashes and the
+// quote still groups, 2n+1 are n literal backslashes
+// and a literal quote; backslashes before anything
+// else stay literal, all of them.
 std::vector<std::string> split_vr_run_command_line(
     const std::wstring& command_line);
 
