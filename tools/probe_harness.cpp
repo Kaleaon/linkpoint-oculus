@@ -6761,6 +6761,134 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: nanosecond after --, usage names");
+        // M19.94: a compound duration may end in
+        // picoseconds.
+        check(parse_vr_run_args(
+                  {"--vr-seconds=500000000000ps"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "1s500000000000ps"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "600000000000000ps"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: picosecond seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=60000000000000ps"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:500000000000ps"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes",
+                       "30000000000000ps"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-s=1m30s500000000000ps"})
+                          .frames == 8145,
+              "vrrun: picosecond minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +500000000000PS "})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes="
+                       "1minute30seconds"
+                       "600000000000picoseconds"})
+                          .frames == 8154 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000psec"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000.000ps"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "90s250ms0us0ns"
+                       "250000000000ps"})
+                          .frames == 8145,
+              "vrrun: picosecond plus/padded/case/long");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=600000000000000ps"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=500000000ns"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=1m"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: picosecond cap, single/plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=601000000000000ps"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "601000000000000ps"})
+                          .error.find(
+                              "'601000000000000ps'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes="
+                       "660000000000000ps"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "999999000000000ps"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "9999999999999h"})),
+              "vrrun: picosecond over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0ps"})) &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=0ps"})
+                          .error.find("'0ps' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0s0ps"})),
+              "vrrun: picosecond zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=500000000000ps"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000ps1s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "1000000000000ps"
+                       "1000000000000ps"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1s500000000000"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1.5ps"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1500000000ps"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=500000000000ps"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=10000000000ps"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "1s 500000000000ps"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=ps"})),
+              "vrrun: malformed picosecond refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=500000000000ps"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "500000000000ps") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: picosecond after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
