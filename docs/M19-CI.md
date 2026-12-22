@@ -2327,6 +2327,41 @@ value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.90 compound duration counts
+
+A duration count may be compound units:
+`--vr-seconds=1m30s` is 90 seconds,
+`--vr-minutes=1m30s` is 1.5 minutes, `10m`
+is either cap, and `--vr-seconds=2m` is 120
+seconds, likewise the other flag forms and
+with plus/padding. Hours then minutes then
+seconds, each at most once and in that
+order, case-insensitive, long unit words
+too (h/hr/hrs/hour/hours,
+m/min/mins/minute/minutes,
+s/sec/secs/second/seconds), with an
+optional fraction (point) on the last
+component only; only the duration flags
+convert — a compound duration on
+`--vr-frames` stays not-a-count. A lone
+own-unit suffix keeps the M19.79 parse and
+a lone seconds suffix on `--vr-minutes`
+stays its mismatched suffix. Only a
+duration exact to a thousandth of the unit
+converts; `0m1s` of a minute and malformed
+compound durations stay not-a-count, never
+rounded. Past the cap is the named
+over-cap error, never an overflow; `0m0s`
+keeps its named zero error naming the
+value as typed. Usage text names it.
+Console `--vr-seconds=1m30s` exercised
+locally.
+
+8 new harness checks (stub 10461 / 0, SDK
+10458 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -617,6 +617,35 @@ VrRunOptions parse_vr_run_args(
     // named over-cap error, never an overflow,
     // however large a component; "PT0S" keeps its
     // named zero error naming the value as typed.
+    // M19.90: a duration count may be compound units
+    // ("--vr-seconds=1m30s" is 90 seconds,
+    // "--vr-minutes=1m30s" is 1.5 minutes, "10m" is
+    // either cap, "--vr-seconds=2m" is 120 seconds) —
+    // the form a run length is typed in by hand,
+    // beside the ISO form. Hours then minutes then
+    // seconds, each at most once and in that order,
+    // case-insensitive, long unit words too
+    // (h/hr/hrs/hour/hours, m/min/mins/minute/
+    // minutes, s/sec/secs/second/seconds), with an
+    // optional fraction (point, at most three
+    // digits) on the last component only; only the
+    // duration flags convert — a compound duration
+    // on "--vr-frames" stays not-a-count. A lone
+    // own-unit suffix keeps the M19.79 parse, and a
+    // lone seconds suffix on "--vr-minutes" stays
+    // its mismatched suffix ("60s" there is still
+    // not-a-count; "0m30s" is the compound half
+    // minute). Only a duration exact to a thousandth
+    // of the unit converts ("0m1s" of a minute stays
+    // not-a-count, never rounded); a repeated or
+    // out-of-order component, a missing unit or
+    // number, a fraction before the last component,
+    // interior whitespace, and a trailing point stay
+    // not-a-count. Past the cap is the named
+    // over-cap error, never an overflow, however
+    // large a component ("999999h"); "0m0s" keeps
+    // its named zero error naming the value as
+    // typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -743,6 +772,174 @@ VrRunOptions parse_vr_run_args(
                         parsed = total_milli_seconds;
                     }
                     return true;
+                }
+            }
+            {
+                // M19.90: compound duration, recognised
+                // before unit-suffix stripping (its own
+                // units would otherwise read as
+                // suffixes). A value that is not
+                // compound-shaped falls through to the
+                // existing parses untouched, so plain,
+                // grouped, radix, ratio, percent, clock,
+                // and own-unit-suffix counts keep their
+                // exact prior behaviour.
+                size_t cmp = start;
+                if (value[cmp] == '+') ++cmp;
+                if (cmp < end && value[cmp] >= '0' &&
+                    value[cmp] <= '9') {
+                    static const char* const kHourWords[] =
+                        {"hours", "hour", "hrs", "hr",
+                         "h"};
+                    static const char* const
+                        kMinuteWords[] = {"minutes",
+                                          "minute",
+                                          "mins", "min",
+                                          "m"};
+                    static const char* const
+                        kSecondWords[] = {"seconds",
+                                          "second",
+                                          "secs", "sec",
+                                          "s"};
+                    size_t k = cmp;
+                    int last_order = -1;
+                    int components = 0;
+                    bool fraction_seen = false;
+                    bool compound = true;
+                    uint64_t total_milli_seconds = 0;
+                    while (k < end) {
+                        if (fraction_seen) {
+                            compound = false;
+                            break;
+                        }
+                        uint64_t whole = 0;
+                        bool any_digit = false;
+                        for (; k < end; ++k) {
+                            const char c = value[k];
+                            if (c < '0' || c > '9') break;
+                            any_digit = true;
+                            if (whole <= 100000)
+                                whole = whole * 10 +
+                                    static_cast<uint64_t>(
+                                        c - '0');
+                        }
+                        if (!any_digit) {
+                            compound = false;
+                            break;
+                        }
+                        std::string frac_digits;
+                        if (k < end && value[k] == '.') {
+                            ++k;
+                            for (; k < end; ++k) {
+                                const char c = value[k];
+                                if (c < '0' || c > '9')
+                                    break;
+                                frac_digits += c;
+                            }
+                            if (frac_digits.empty() ||
+                                frac_digits.size() > 3) {
+                                compound = false;
+                                break;
+                            }
+                            fraction_seen = true;
+                        }
+                        std::string word;
+                        for (; k < end; ++k) {
+                            char c = value[k];
+                            if (c >= 'A' && c <= 'Z')
+                                c = static_cast<char>(
+                                    c - 'A' + 'a');
+                            if (c < 'a' || c > 'z')
+                                break;
+                            word += c;
+                        }
+                        int order = -1;
+                        const char* const* words[3] = {
+                            kHourWords, kMinuteWords,
+                            kSecondWords};
+                        const size_t word_counts[3] = {
+                            5, 5, 5};
+                        for (int o = 0; o < 3; ++o)
+                            for (size_t w = 0;
+                                 w < word_counts[o];
+                                 ++w)
+                                if (word ==
+                                    words[o][w])
+                                    order = o;
+                        if (order < 0 ||
+                            order <= last_order) {
+                            compound = false;
+                            break;
+                        }
+                        last_order = order;
+                        ++components;
+                        while (frac_digits.size() < 3)
+                            frac_digits += '0';
+                        uint64_t frac_milli = 0;
+                        for (char c : frac_digits)
+                            frac_milli = frac_milli * 10 +
+                                static_cast<uint64_t>(
+                                    c - '0');
+                        const uint64_t per_unit =
+                            order == 0 ? 3600
+                            : order == 1 ? 60 : 1;
+                        total_milli_seconds +=
+                            (whole * 1000 + frac_milli) *
+                            per_unit;
+                    }
+                    if (compound && k == end &&
+                        components > 0) {
+                        const bool minutes_flag =
+                            std::string(units[0]) ==
+                            "minutes";
+                        const bool seconds_flag =
+                            std::string(units[0]) ==
+                            "seconds";
+                        if (!minutes_flag &&
+                            !seconds_flag)
+                            return false;
+                        // A lone own-unit suffix, and a
+                        // lone seconds suffix on the
+                        // minutes flag, keep the
+                        // M19.79 parse below.
+                        const bool lone_own =
+                            components == 1 &&
+                            ((minutes_flag &&
+                              last_order != 0) ||
+                             (seconds_flag &&
+                              last_order == 2));
+                        if (!lone_own) {
+                            const uint64_t
+                                cap_milli_seconds =
+                                    static_cast<uint64_t>(
+                                        cap) *
+                                    (minutes_flag
+                                         ? 60000
+                                         : 1000);
+                            if (total_milli_seconds >
+                                cap_milli_seconds) {
+                                parsed =
+                                    (static_cast<
+                                         uint64_t>(cap) +
+                                     1) *
+                                    1000;
+                                return true;
+                            }
+                            if (minutes_flag) {
+                                if (total_milli_seconds %
+                                        60 !=
+                                    0)
+                                    return false;
+                                parsed =
+                                    total_milli_seconds /
+                                    60;
+                            } else {
+                                parsed =
+                                    total_milli_seconds;
+                            }
+                            return true;
+                        }
+                    }
                 }
             }
             size_t probe = start;
@@ -2025,7 +2222,15 @@ std::string vr_run_usage_text() {
            "is 1.5 minutes;\n"
            "a date part (\"P1D\") and an ISO duration "
            "on \"--vr-frames\"\n"
-           "are named not-a-count.\n";
+           "are named not-a-count.\n"
+           "A duration count may be compound units: "
+           "\"--vr-seconds=1m30s\"\n"
+           "is 90 seconds and \"--vr-minutes=1m30s\" "
+           "is 1.5 minutes;\n"
+           "a compound duration on \"--vr-frames\" "
+           "and a repeated or\n"
+           "out-of-order component are named "
+           "not-a-count.\n";
 }
 
 std::string vr_run_version_text() {

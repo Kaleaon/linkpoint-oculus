@@ -2749,6 +2749,50 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.90 compound duration counts
+  (Dec 22, 2026): a duration count may be
+  compound units — `--vr-seconds=1m30s` is
+  90 seconds, `--vr-minutes=1m30s` is 1.5
+  minutes, `10m` is either cap, and
+  `--vr-seconds=2m` is 120 seconds (likewise
+  the space/colon/slash/single-dash/
+  underscore/abbreviation forms, with
+  plus/padding) — instead of a not-a-count
+  fallback to the probe run. Hours then
+  minutes then seconds, each at most once and
+  in that order, case-insensitive, long unit
+  words too (h/hr/hrs/hour/hours,
+  m/min/mins/minute/minutes,
+  s/sec/secs/second/seconds), with an
+  optional fraction (point, at most three
+  digits) on the last component only; only
+  the duration flags convert — a compound
+  duration on `--vr-frames` stays
+  not-a-count, never guessed as time. A lone
+  own-unit suffix keeps the M19.79 parse and
+  a lone seconds suffix on `--vr-minutes`
+  stays its mismatched suffix (`60s` there
+  is still not-a-count; `0m30s` is the
+  compound half minute). Only a duration
+  exact to a thousandth of the unit
+  converts; `0m1s` of a minute, a repeated
+  or out-of-order component, a missing unit
+  or number, a fraction before the last
+  component, interior whitespace, and a
+  trailing point stay not-a-count, never
+  rounded. Past the cap is the named
+  over-cap error, never an overflow,
+  however large a component (`999999h`);
+  `0m0s` keeps its named zero error naming
+  the value as typed. Plain digits
+  unchanged; after `--` ignored. Usage text
+  names it. 8 new harness checks; stub and
+  SDK counts in docs/M19-CI.md. Console
+  `--vr-seconds=1m30s` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
