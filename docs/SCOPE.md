@@ -2220,6 +2220,34 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.67 unambiguous long-flag
+  abbreviation (Dec 22, 2026): a long flag may
+  be typed as an unambiguous prefix —
+  `--vr-f=60` is `--vr-frames=60`, `--vr-s 2`,
+  `--vr-m=1`, `--hel`, `--vers`, `--prob` —
+  instead of falling back to the probe run.
+  An exact flag always wins (`--vr` is itself,
+  not an abbreviation of the value flags); an
+  ambiguous prefix (`--vr-`, `--v`) is a named
+  error listing the candidates, with probe
+  fallback, never a guess. Expansion precedes
+  dispatch, so a duplicate across abbreviated
+  and full forms and `--hel=x` (takes no
+  value, naming `--help`) behave as the full
+  spelling; case still matters (`--VR-F=60`
+  stays unknown) and an abbreviation after
+  `--` stays ignored. This supersedes the
+  M19.63 suggestion for `--vr-frame=60` /
+  `--vr-second` / `--vr-minute`: unambiguous
+  prefixes are honoured, not suggested.
+  Usage text names it.
+  8 new harness checks; stub and SDK counts
+  in docs/M19-CI.md. Console `--vr-f=60`
+  exercised locally (sustained, 60 frames; no
+  runtime here). UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

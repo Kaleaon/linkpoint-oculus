@@ -1865,6 +1865,33 @@ here).
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.67 unambiguous long-flag abbreviation
+
+A long flag may be typed as an unambiguous
+prefix: `--vr-f=60` is `--vr-frames=60`,
+`--vr-s 2`, `--vr-m=1`, `--hel`, `--vers`,
+`--prob`. An exact flag always wins (`--vr`
+is itself); an ambiguous prefix (`--vr-`,
+`--v`) is a named error listing the
+candidates, with probe fallback, never a
+guess. Expansion precedes dispatch, so
+duplicates across abbreviated/full forms and
+`--hel=x` (takes no value, naming `--help`)
+behave as the full spelling; `--VR-F=60`
+stays unknown and an abbreviation after
+`--` stays ignored. `--vr-frame=60` /
+`--vr-second` / `--vr-minute` are now
+honoured prefixes, superseding their M19.63
+suggestion checks. Usage text names it.
+Console `--vr-f=60` (sustained, 60 frames)
+and `--vr-` (named ambiguous fallback)
+exercised locally (no runtime here).
+
+8 new harness checks (stub 10277 / 0, SDK
+10274 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

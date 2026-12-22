@@ -196,7 +196,14 @@ struct VrRunOptions {
 // Flags are case-sensitive (M19.66): a case-mangled known
 // flag ("--VR", "--Help", "--Vr-Frames=60", "-H", "-v")
 // stays unknown with probe fallback, and the suggestion
-// names the exact known spelling.
+// names the exact known spelling. A long flag may be
+// abbreviated to an unambiguous prefix (M19.67):
+// "--vr-f=60" is "--vr-frames=60" and "--hel" is
+// "--help" (an exact flag always wins, so "--vr" is
+// itself); an ambiguous prefix ("--vr-", "--v") is a
+// named error listing the candidates, with probe
+// fallback, never a guess. Expansion precedes dispatch,
+// so duplicates/conflicts/precedence see the full flag.
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 

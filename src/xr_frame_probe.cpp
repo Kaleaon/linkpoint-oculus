@@ -116,6 +116,14 @@ uint32_t frame_ready_max_event_polls(uint32_t max_frames) {
 
 namespace {
 
+// Every known long flag, shared by the M19.63 suggestion
+// and the M19.67 abbreviation expansion.
+const char* const kKnownVrRunFlags[] = {
+    "--help",    "--version",   "--probe",
+    "--vr",      "--vr-frames", "--vr-seconds",
+    "--vr-minutes",
+};
+
 // M19.63: closest known long flag to an unknown argument,
 // for a "did you mean" hint in the error. Edit distance
 // (insert/delete/substitute) against the flag name only —
@@ -136,11 +144,7 @@ namespace {
 std::string vr_run_flag_suggestion(const std::string& arg) {
     const std::string name =
         arg.substr(0, arg.find('='));
-    static const char* const kKnown[] = {
-        "--help",    "--version",   "--probe",
-        "--vr",      "--vr-frames", "--vr-seconds",
-        "--vr-minutes",
-    };
+    const auto& kKnown = kKnownVrRunFlags;
     const auto lowered = [](const std::string& s) {
         std::string out = s;
         for (char& c : out)
@@ -235,7 +239,52 @@ VrRunOptions parse_vr_run_args(
                     "options)");
     };
     for (size_t i = 0; i < args.size(); ++i) {
-        const std::string& arg = args[i];
+        std::string arg = args[i];
+        if (arg != "--" && arg.rfind("--", 0) == 0 &&
+            arg.size() > 2) {
+            // M19.67: a long flag may be abbreviated to an
+            // unambiguous prefix ("--vr-f=60" is
+            // "--vr-frames=60", "--hel" is "--help") — the
+            // conventional long-option form a hardware-run
+            // script typed short must not fall back to the
+            // probe run. An exact flag always wins ("--vr"
+            // is itself, not an abbreviation); a prefix of
+            // several flags ("--vr-", "--v") is a named
+            // ambiguous error with probe fallback, never a
+            // guess. Case still matters: "--VR-F" matches
+            // nothing and stays unknown. Expansion happens
+            // before dispatch, so duplicates, conflicts,
+            // help/version precedence, and the takes-no-
+            // value error all see the full spelling.
+            const size_t eq = arg.find('=');
+            const std::string name = arg.substr(0, eq);
+            bool exact = false;
+            size_t matches = 0;
+            std::string only;
+            std::string candidates;
+            for (const char* known_c : kKnownVrRunFlags) {
+                const std::string known = known_c;
+                if (name == known) exact = true;
+                if (known.size() > name.size() &&
+                    known.rfind(name, 0) == 0) {
+                    ++matches;
+                    only = known;
+                    if (!candidates.empty())
+                        candidates += ", ";
+                    candidates += "'" + known + "'";
+                }
+            }
+            if (!exact && matches > 0) {
+                if (matches > 1)
+                    return fail(
+                        "ambiguous argument '" + name +
+                        "' (could be " + candidates + ")");
+                arg = only +
+                      (eq == std::string::npos
+                           ? std::string()
+                           : arg.substr(eq));
+            }
+        }
         if (arg == "--") {
             // M19.61: end of options — wrappers and
             // launchers commonly pass a bare "--"; every
@@ -659,7 +708,14 @@ std::string vr_run_usage_text() {
            "--vr-minutes take a value;\n"
            "\"--vr=true\" is a named error (the flag "
            "takes no value), not\n"
-           "a sustained run.\n";
+           "a sustained run.\n"
+           "Long flags may be abbreviated to an "
+           "unambiguous prefix:\n"
+           "\"--vr-f=60\" is \"--vr-frames=60\" and "
+           "\"--hel\" is \"--help\";\n"
+           "an ambiguous prefix (\"--vr-\") is a named "
+           "error naming the\n"
+           "candidates, never a guess.\n";
 }
 
 std::string vr_run_version_text() {

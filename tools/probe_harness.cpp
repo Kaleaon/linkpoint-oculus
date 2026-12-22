@@ -4401,23 +4401,20 @@ int main(int argc, char** argv) {
                       std::string::npos &&
                   falls_back(parse_vr_run_args({"--vrr"})),
               "vrrun: --vrr suggests --vr, probe fallback");
+        // M19.67 supersedes the suggestion for these:
+        // "--vr-frame" / "--vr-second" / "--vr-minute"
+        // are unambiguous prefixes, so they are honoured
+        // as the flag they abbreviate, not typos.
         check(parse_vr_run_args({"--vr-frame=60"})
-                      .error.find(
-                          "did you mean '--vr-frames'?") !=
-                      std::string::npos &&
-                  falls_back(
-                      parse_vr_run_args({"--vr-frame=60"})),
-              "vrrun: equals typo suggests --vr-frames");
+                      .sustained &&
+                  parse_vr_run_args({"--vr-frame=60"})
+                          .frames == 60,
+              "vrrun: --vr-frame=60 abbreviates --vr-frames");
         check(parse_vr_run_args({"--vr-second", "60"})
-                      .error.find(
-                          "did you mean '--vr-seconds'?") !=
-                      std::string::npos &&
+                      .frames == 5400 &&
                   parse_vr_run_args({"--vr-minute=1"})
-                          .error.find(
-                              "did you mean "
-                              "'--vr-minutes'?") !=
-                      std::string::npos,
-              "vrrun: duration typos suggest their flags");
+                          .frames == 5400,
+              "vrrun: duration prefixes abbreviate flags");
         check(parse_vr_run_args({"--helpp"})
                       .error.find(
                           "did you mean '--help'?") !=
@@ -4644,6 +4641,80 @@ int main(int argc, char** argv) {
                       "case-sensitive") !=
                       std::string::npos,
               "vrrun: far unknown unsuggested, usage names case");
+        // M19.67: a long flag may be abbreviated to an
+        // unambiguous prefix; an ambiguous prefix is a
+        // named error with probe fallback, never a guess.
+        check(parse_vr_run_args({"--vr-f=60"}).sustained &&
+                  parse_vr_run_args({"--vr-f=60"}).frames ==
+                      60 &&
+                  parse_vr_run_args({"--vr-f=60"})
+                          .vr_frames == 60 &&
+                  parse_vr_run_args({"--vr-f", "90"})
+                          .frames == 90,
+              "vrrun: --vr-f abbreviates --vr-frames");
+        check(parse_vr_run_args({"--vr-s", "2"}).frames ==
+                      180 &&
+                  parse_vr_run_args({"--vr-m=1"}).frames ==
+                      5400 &&
+                  parse_vr_run_args({"--vr-s=2"}).vr_seconds ==
+                      2,
+              "vrrun: --vr-s/--vr-m abbreviate durations");
+        check(parse_vr_run_args({"--hel", "--vr"}).help &&
+                  !parse_vr_run_args({"--hel", "--vr"})
+                       .sustained &&
+                  parse_vr_run_args({"--vers"}).version &&
+                  parse_vr_run_args({"--prob"}).probe &&
+                  parse_vr_run_args({"--vr"}).sustained,
+              "vrrun: --hel/--vers/--prob, --vr exact wins");
+        check(falls_back(parse_vr_run_args({"--vr-"})) &&
+                  parse_vr_run_args({"--vr-"})
+                          .error.find("ambiguous argument "
+                                      "'--vr-'") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-"})
+                          .error.find("'--vr-frames'") !=
+                      std::string::npos &&
+                  !parse_vr_run_args({"--vr-"}).sustained,
+              "vrrun: --vr- ambiguous, candidates named");
+        check(falls_back(parse_vr_run_args({"--v"})) &&
+                  parse_vr_run_args({"--v"})
+                          .error.find("ambiguous") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--v"})
+                          .error.find("'--version'") !=
+                      std::string::npos &&
+                  !parse_vr_run_args({"--v"}).version,
+              "vrrun: --v ambiguous, version not guessed");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-f", "60", "--vr-frames", "90"})) &&
+                  parse_vr_run_args(
+                      {"--vr-f", "60", "--vr-frames", "90"})
+                          .error.find("duplicate argument "
+                                      "'--vr-frames'") !=
+                      std::string::npos &&
+                  falls_back(
+                      parse_vr_run_args({"--hel=x"})) &&
+                  parse_vr_run_args({"--hel=x"})
+                          .error.find("'--help' takes no "
+                                      "value") !=
+                      std::string::npos,
+              "vrrun: abbrev duplicate/no-value see full flag");
+        check(parse_vr_run_args({"--", "--vr-f=60"})
+                      .error.empty() &&
+                  !parse_vr_run_args({"--", "--vr-f=60"})
+                       .sustained &&
+                  parse_vr_run_args({"--", "--vr-"})
+                      .error.empty(),
+              "vrrun: abbreviation after -- ignored");
+        check(falls_back(
+                  parse_vr_run_args({"--VR-F=60"})) &&
+                  !parse_vr_run_args({"--VR-F=60"})
+                       .sustained &&
+                  vr_run_usage_text().find("abbreviated") !=
+                      std::string::npos &&
+                  vr_run_usage_text().find("ambiguous") !=
+                      std::string::npos,
+              "vrrun: case-mangled abbrev unknown, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
