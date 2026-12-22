@@ -448,9 +448,30 @@ VrRunOptions parse_vr_run_args(
     // is only padding stay not-a-count; zero / over-cap
     // keep their named errors naming the value as typed,
     // padding included.
+    // M19.79: a count may carry its own unit as a suffix
+    // ("--vr-frames=60f", "--vr-seconds=60s",
+    // "--vr-minutes=1m", and the long forms "frames" /
+    // "seconds" / "minutes", any case) — the way a
+    // hardware-run invocation is typed when the unit is
+    // spelled out. Only the flag's own unit converts:
+    // a mismatched unit ("--vr-frames=60s",
+    // "--vr-minutes=60s") is never converted and stays
+    // not-a-count, as do a suffix alone and a doubled
+    // suffix. The suffix is stripped after padding is
+    // trimmed, and spaces/tabs between the count and
+    // the suffix are trimmed with it, so
+    // " +54,000 frames " works; zero / over-cap keep
+    // their named errors naming the value as typed.
+    static const char* const kFrameUnits[] = {
+        "frames", "frame", "f"};
+    static const char* const kSecondUnits[] = {
+        "seconds", "second", "secs", "sec", "s"};
+    static const char* const kMinuteUnits[] = {
+        "minutes", "minute", "mins", "min", "m"};
     const auto parse_count =
         [](const std::string& value, uint32_t cap,
-           uint64_t& parsed) {
+           uint64_t& parsed, const char* const* units,
+           size_t unit_count) {
             parsed = 0;
             size_t start = 0;
             size_t end = value.size();
@@ -463,6 +484,28 @@ VrRunOptions parse_vr_run_args(
                     value[end - 1] == '\t'))
                 --end;
             if (start >= end) return false;
+            for (size_t u = 0; u < unit_count; ++u) {
+                const std::string unit = units[u];
+                if (end - start <= unit.size()) continue;
+                bool match = true;
+                for (size_t k = 0; k < unit.size(); ++k) {
+                    char c = value[end - unit.size() + k];
+                    if (c >= 'A' && c <= 'Z')
+                        c = static_cast<char>(c - 'A' + 'a');
+                    if (c != unit[k]) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) {
+                    end -= unit.size();
+                    while (end > start &&
+                           (value[end - 1] == ' ' ||
+                            value[end - 1] == '\t'))
+                        --end;
+                    break;
+                }
+            }
             if (value[start] == '+') {
                 if (start + 1 >= end ||
                     value[start + 1] < '0' ||
@@ -645,7 +688,9 @@ VrRunOptions parse_vr_run_args(
             }
             uint64_t parsed = 0;
             const bool numeric = parse_count(
-                value, kSustainedVrMaxFrames, parsed);
+                value, kSustainedVrMaxFrames, parsed,
+                kFrameUnits,
+                sizeof(kFrameUnits) / sizeof(kFrameUnits[0]));
             if (!numeric)
                 return fail(
                     "argument '--vr-frames' value '" + value +
@@ -696,7 +741,10 @@ VrRunOptions parse_vr_run_args(
             }
             uint64_t parsed = 0;
             const bool numeric =
-                parse_count(value, kSustainedVrMaxSeconds, parsed);
+                parse_count(value, kSustainedVrMaxSeconds,
+                            parsed, kSecondUnits,
+                            sizeof(kSecondUnits) /
+                                sizeof(kSecondUnits[0]));
             if (!numeric)
                 return fail(
                     "argument '--vr-seconds' value '" +
@@ -752,7 +800,10 @@ VrRunOptions parse_vr_run_args(
             }
             uint64_t parsed = 0;
             const bool numeric =
-                parse_count(value, kSustainedVrMaxMinutes, parsed);
+                parse_count(value, kSustainedVrMaxMinutes,
+                            parsed, kMinuteUnits,
+                            sizeof(kMinuteUnits) /
+                                sizeof(kMinuteUnits[0]));
             if (!numeric)
                 return fail(
                     "argument '--vr-minutes' value '" +
@@ -1175,7 +1226,14 @@ std::string vr_run_usage_text() {
            "\"--vr-frames= 60 \"\n"
            "is 60 frames; whitespace inside a count "
            "(\"6 0\") is named\n"
-           "not-a-count.\n";
+           "not-a-count.\n"
+           "A count may carry its own unit: "
+           "\"--vr-frames=60f\",\n"
+           "\"--vr-seconds=60s\", and \"--vr-minutes=1m\" "
+           "(long forms\n"
+           "too); a mismatched unit "
+           "(\"--vr-frames=60s\") is named\n"
+           "not-a-count, never converted.\n";
 }
 
 std::string vr_run_version_text() {

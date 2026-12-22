@@ -5562,6 +5562,76 @@ int main(int argc, char** argv) {
                   parse_vr_run_args({"--vr-frames=60"})
                           .frames == 60,
               "vrrun: padded after --, usage names");
+        // M19.79: a count may carry its own unit suffix.
+        check(parse_vr_run_args({"--vr-frames=60f"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames", "60frames"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames:54000Frame"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: frame unit suffixes");
+        check(parse_vr_run_args({"--vr-seconds=60s"})
+                          .frames == 5400 &&
+                  parse_vr_run_args({"/vr_seconds:2seconds"})
+                          .frames == 180 &&
+                  parse_vr_run_args({"-vr-seconds", "600SEC"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: second unit suffixes");
+        check(parse_vr_run_args({"--vr-minutes=1m"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args({"--vr-minutes=10minutes"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"--vr-minutes", "2Min"})
+                          .frames == 10800,
+              "vrrun: minute unit suffixes");
+        check(parse_vr_run_args(
+                  {"--vr-frames= +54,000 frames "})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"--vr-seconds= +60s "})
+                          .frames == 5400,
+              "vrrun: suffixed plus/grouped/padded");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=54001f"})) &&
+                  parse_vr_run_args({"--vr-frames=54001f"})
+                          .error.find("'54001f'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=601s"})),
+              "vrrun: suffixed over-cap named as typed");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=0f"})) &&
+                  parse_vr_run_args({"--vr-frames=0f"})
+                          .error.find("'0f' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0m"})),
+              "vrrun: suffixed zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=60s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=60f"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=60s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=60x"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=frames"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=60ff"})),
+              "vrrun: mismatched/stray suffix not-a-count");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=60s"})
+                   .sustained &&
+                  vr_run_usage_text().find("60s") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: suffixed after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

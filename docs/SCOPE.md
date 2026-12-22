@@ -2482,6 +2482,27 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
+- [x] M19.79 Unit-suffixed counts
+  (Dec 22, 2026): a count may carry its own unit —
+  `--vr-frames=60f`, `--vr-seconds=60s`,
+  `--vr-minutes=1m`, and the long forms
+  `frames`/`seconds`/`minutes` (any case, likewise
+  the space/colon/slash/single-dash forms) — instead
+  of a not-a-count fallback to the probe run. Only
+  the flag's own unit converts: a mismatched unit
+  (`--vr-frames=60s`, `--vr-minutes=60s`) is never
+  converted and stays not-a-count, as do a suffix
+  alone and a doubled suffix; spaces/tabs between
+  the count and the suffix are trimmed, so padded
+  plus/grouped ` +54,000 frames ` works. Suffixed
+  over-cap and zero keep their named errors naming
+  the value as typed. Plain digits unchanged; after
+  `--` ignored. Usage text names it. 8 new harness
+  checks; stub and SDK counts in docs/M19-CI.md.
+  Console `--vr-seconds=60s` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

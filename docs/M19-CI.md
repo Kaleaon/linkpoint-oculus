@@ -2090,6 +2090,26 @@ included. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.79 Unit-suffixed counts
+
+A count may carry its own unit: `--vr-frames=60f`,
+`--vr-seconds=60s`, `--vr-minutes=1m`, and the long
+forms `frames`/`seconds`/`minutes` (any case),
+likewise the space/colon/slash/single-dash forms.
+Only the flag's own unit converts — a mismatched
+unit (`--vr-frames=60s`) stays not-a-count, never
+converted, as do a suffix alone and a doubled
+suffix; spaces/tabs between count and suffix are
+trimmed, so ` +54,000 frames ` works. Suffixed
+over-cap and zero keep their named errors naming
+the value as typed. Usage text names it. Console
+`--vr-seconds=60s` exercised locally.
+
+8 new harness checks (stub 10373 / 0, SDK
+10370 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
