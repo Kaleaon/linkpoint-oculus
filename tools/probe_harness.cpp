@@ -5104,6 +5104,87 @@ int main(int argc, char** argv) {
                   vr_run_usage_text().find("\"/?\"") !=
                       std::string::npos,
               "vrrun: slash after -- ignored, usage names");
+        // M19.73: the colon form of a value flag is the
+        // same flag as the equals form, never a fallback.
+        check(parse_vr_run_args({"--vr-frames:60"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-seconds:2"})
+                          .frames == 180 &&
+                  parse_vr_run_args({"--vr-minutes:1"})
+                          .frames ==
+                      kSustainedVrDefaultFrames,
+              "vrrun: colon value forms are the flags");
+        check(parse_vr_run_args({"/vr-frames:60"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"/vr-seconds:2"})
+                          .frames == 180 &&
+                  parse_vr_run_args({"/vr-minutes:1"})
+                          .sustained,
+              "vrrun: slash colon value forms");
+        check(parse_vr_run_args({"--vr-f:60"}).frames ==
+                      60 &&
+                  falls_back(
+                      parse_vr_run_args({"--vr-:60"})) &&
+                  parse_vr_run_args({"--vr-:60"})
+                          .error.find("ambiguous") !=
+                      std::string::npos,
+              "vrrun: colon abbreviation, ambiguous named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames:60", "--vr-frames=60"})) &&
+                  parse_vr_run_args(
+                      {"--vr-frames:60", "--vr-frames=60"})
+                          .error.find("duplicate") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames", "60",
+                       "/vr-frames:61"})),
+              "vrrun: colon duplicates across forms");
+        check(parse_vr_run_args({"--vr:true"})
+                          .error.find("takes no value") !=
+                      std::string::npos &&
+                  !parse_vr_run_args({"--help:x"}).help &&
+                  parse_vr_run_args({"/h:x"})
+                          .error.find("takes no value") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "/help:x"})
+                          .error.find("got '/help:x' "
+                                      "instead") !=
+                      std::string::npos,
+              "vrrun: colon takes-no-value, missing value");
+        check(falls_back(parse_vr_run_args({"--VR:60"})) &&
+                  parse_vr_run_args({"--VR:60"})
+                          .error.find("did you mean "
+                                      "'--vr'") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--Vr-Frames:60"})
+                          .error.find("did you mean "
+                                      "'--vr-frames'") !=
+                      std::string::npos,
+              "vrrun: colon case-mangled stays unknown");
+        check(parse_vr_run_args({"12:30"})
+                          .error.find("unexpected "
+                                      "argument '12:30'") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"/tmp:60"})
+                          .error.find("unexpected "
+                                      "argument '/tmp:60'") !=
+                      std::string::npos &&
+                  falls_back(
+                      parse_vr_run_args({"--vr-frames:"})),
+              "vrrun: colon word stays positional, empty");
+        check(!parse_vr_run_args({"--", "--vr-frames:60"})
+                   .sustained &&
+                  parse_vr_run_args(
+                      {"--", "--vr-frames:60"})
+                      .error.empty() &&
+                  vr_run_usage_text().find(
+                      "colon separates") !=
+                      std::string::npos &&
+                  vr_run_usage_text().find(
+                      "\"--vr-frames:60\"") !=
+                      std::string::npos,
+              "vrrun: colon after -- ignored, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

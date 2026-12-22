@@ -220,7 +220,14 @@ struct VrRunOptions {
 // dispatch, so duplicates/conflicts/precedence see the
 // full spelling; "/VR" converts to "--VR" and stays
 // unknown with its suggestion, and a slash word that
-// is no flag ("/tmp") keeps its positional error.
+// is no flag ("/tmp") keeps its positional error. The
+// colon form of a value flag (M19.73) is the same flag
+// as the equals form: "--vr-frames:60" and
+// "/vr-frames:60" are "--vr-frames=60", conversion
+// precedes abbreviation and dispatch (so "--vr:true"
+// is the takes-no-value error and "--VR:60" stays
+// unknown with its suggestion), and a bare colon word
+// ("12:30") keeps its positional error.
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 

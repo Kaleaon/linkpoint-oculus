@@ -2352,6 +2352,28 @@ for it. Full queue in docs/M19-CI.md.
   exercised locally. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
+- [x] M19.73 Windows colon-form values
+  (Dec 22, 2026): the colon form of a value flag is
+  the same flag as the equals form —
+  `--vr-frames:60` and `/vr-frames:60` are
+  `--vr-frames=60` (likewise seconds/minutes) —
+  instead of an unknown/positional fallback to the
+  probe run. Conversion precedes abbreviation
+  expansion and dispatch, so duplicates across
+  forms, the ambiguous prefix error, and the
+  takes-no-value error (`--vr:true`, `/h:x`) all see
+  the full spelling, and a colon option after a
+  value flag is a named missing value. `--VR:60`
+  stays unknown with its suggestion, never honoured;
+  a colon word that is no flag (`12:30`, `/tmp:60`)
+  keeps its positional error; after `--` a colon
+  flag is ignored like everything else. Usage text
+  names it. 8 new harness checks; stub and SDK
+  counts in docs/M19-CI.md. Console
+  `--vr-frames:60` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

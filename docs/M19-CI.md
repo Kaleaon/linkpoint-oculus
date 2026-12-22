@@ -1978,6 +1978,25 @@ locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.73 Windows colon-form values
+
+The colon form of a value flag is the same flag as
+the equals form: `--vr-frames:60` and
+`/vr-frames:60` are `--vr-frames=60` (likewise
+seconds/minutes). Conversion precedes abbreviation
+and dispatch, so duplicates, the ambiguous prefix
+error, and the takes-no-value error (`--vr:true`,
+`/h:x`) see the full spelling; `--VR:60` stays
+unknown with its suggestion, and a colon word that
+is no flag (`12:30`, `/tmp:60`) keeps its
+positional error. Usage text names it. Console
+`--vr-frames:60` exercised locally.
+
+8 new harness checks (stub 10325 / 0, SDK
+10322 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

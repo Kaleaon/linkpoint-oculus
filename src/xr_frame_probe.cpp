@@ -257,16 +257,28 @@ VrRunOptions parse_vr_run_args(
         [](const std::string& arg) -> std::string {
         if (arg.size() < 2 || arg[0] != '/')
             return arg;
-        const size_t eq = arg.find('=');
-        const std::string name = arg.substr(1, eq - 1);
+        // M19.73: a colon separates the value the
+        // Windows way ("/vr-frames:60") exactly like
+        // "=" does; both become the equals form here.
+        const size_t sep = arg.find_first_of("=:");
+        const std::string name = arg.substr(1, sep - 1);
         const std::string rest =
-            eq == std::string::npos
+            sep == std::string::npos
                 ? std::string()
-                : arg.substr(eq);
+                : "=" + arg.substr(sep + 1);
         if (name.empty()) return arg;
         if (name == "?") return "--help" + rest;
-        if (name == "h" || name == "V" || name == "hV" ||
-            name == "Vh")
+        if (name == "h" || name == "V") {
+            // A value on a short flag ("/h:x") names the
+            // long flag so the takes-no-value error can
+            // name it too, instead of an unknown cluster.
+            if (!rest.empty())
+                return (name == "h" ? "--help"
+                                    : "--version") +
+                       rest;
+            return "-" + name;
+        }
+        if (name == "hV" || name == "Vh")
             return "-" + name + rest;
         std::string lowered = name;
         for (char& c : lowered)
@@ -300,6 +312,48 @@ VrRunOptions parse_vr_run_args(
         };
     for (size_t i = 0; i < args.size(); ++i) {
         std::string arg = normalize_slash(args[i]);
+        if (arg.rfind("--", 0) == 0) {
+            // M19.73: the colon form of a value flag
+            // ("--vr-frames:60") is the same flag as the
+            // equals form — the other separator Windows
+            // programs accept, and the one a hardware-run
+            // invocation typed natively after the slash
+            // form (M19.72) must not fall back to the
+            // probe run over. Only a name that is a known
+            // flag, a prefix of one, or a case-mangling of
+            // one converts ("--VR:60" becomes "--VR=60"
+            // and stays unknown with its suggestion); a
+            // colon after an "=" is part of the value and
+            // stays a bad count, and a bare colon word
+            // ("12:30") never reaches here and keeps its
+            // positional error. Conversion precedes
+            // abbreviation expansion and dispatch, so
+            // duplicates, conflicts, precedence, the
+            // ambiguous prefix error, and the
+            // takes-no-value error ("--vr:true") all see
+            // the full spelling.
+            const size_t colon = arg.find(':');
+            const size_t eq = arg.find('=');
+            if (colon != std::string::npos && colon > 2 &&
+                (eq == std::string::npos || colon < eq)) {
+                std::string lowered =
+                    arg.substr(0, colon);
+                for (char& c : lowered)
+                    if (c >= 'A' && c <= 'Z')
+                        c = static_cast<char>(c - 'A' +
+                                              'a');
+                for (const char* known_c :
+                     kKnownVrRunFlags) {
+                    const std::string known = known_c;
+                    if (lowered == known ||
+                        (known.size() > lowered.size() &&
+                         known.rfind(lowered, 0) == 0)) {
+                        arg[colon] = '=';
+                        break;
+                    }
+                }
+            }
+        }
         if (arg != "--" && arg.rfind("--", 0) == 0 &&
             arg.size() > 2) {
             // M19.67: a long flag may be abbreviated to an
@@ -917,7 +971,14 @@ std::string vr_run_usage_text() {
            "\"/vr-frames=60\", and \"/?\" for --help; "
            "\"/VR\" stays\n"
            "unknown, and a slash word that is no "
-           "flag stays unexpected.\n";
+           "flag stays unexpected.\n"
+           "A colon separates a value the Windows "
+           "way too: "
+           "\"--vr-frames:60\"\n"
+           "and \"/vr-frames:60\" are "
+           "\"--vr-frames=60\"; a colon word that "
+           "is no\n"
+           "flag (\"12:30\") stays unexpected.\n";
 }
 
 std::string vr_run_version_text() {
