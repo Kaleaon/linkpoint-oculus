@@ -249,6 +249,7 @@
 #include "linkpoint_oculus/filament_compass_letters_plan.h"
 #include "linkpoint_oculus/filament_corner_posts_plan.h"
 #include "linkpoint_oculus/filament_edge_rails_plan.h"
+#include "linkpoint_oculus/filament_floor_strips_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -4979,6 +4980,7 @@ int main(int argc, char** argv) {
                   "created, compass letters not "
                   "created, corner posts not "
                   "created, edge rails not "
+                  "created, floor strips not "
                   "created; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
@@ -5030,6 +5032,7 @@ int main(int argc, char** argv) {
                   "created, compass letters not "
                   "created, corner posts not "
                   "created, edge rails not "
+                  "created, floor strips not "
                   "created",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
@@ -9032,6 +9035,302 @@ int main(int argc, char** argv) {
                                     "created") !=
                           std::string::npos,
                   "edge rails: summary segment");
+        }
+        // --- M19.49: floor strips ------------------
+        // Four amber flat strips along the perimeter
+        // edges under the edge rails, so the
+        // boundary reads looking down at your feet;
+        // named refusals
+        // (filament_floor_strips_plan.h).
+        {
+            auto nearf = [](double a, double b) {
+                return std::fabs(a - b) < 1e-6;
+            };
+            const FilamentFloorStripsPlan strips_plan =
+                build_filament_floor_strips_plan(4096);
+            check(strips_plan.ready() &&
+                      strips_plan.vertices.size() ==
+                          kFilamentFloorStripVertexCount &&
+                      strips_plan.indices.size() ==
+                          kFilamentFloorStripIndexCount &&
+                      nearf(strips_plan.u_color[0], 1.0) &&
+                      nearf(strips_plan.u_color[1], 1.0) &&
+                      nearf(strips_plan.u_color[2], 1.0) &&
+                      nearf(strips_plan.u_color[3], 1.0),
+                  "floor strips: counts, white uColor");
+            // Centres N/E/S/W on the edges at +/-8,
+            // length 16 m + strip width corner to
+            // corner, 0.18 m wide, flat at y = 0.008
+            // (above grid 0.005 and rings 0.007,
+            // below origin marker 0.01), one uniform
+            // amber colour; summary names the
+            // half-extent.
+            const double centers[4][2] = {
+                {0.0, -8.0}, {8.0, 0.0},
+                {0.0, 8.0}, {-8.0, 0.0}};
+            const double length =
+                2.0 * kFilamentFloorStripHalfExtentM +
+                kFilamentFloorStripWidthM;
+            bool geometry_ok =
+                kFilamentGroundGridHeightM <
+                    kFilamentDistanceRingHeightM &&
+                kFilamentDistanceRingHeightM <
+                    kFilamentFloorStripHeightM &&
+                kFilamentFloorStripHeightM <
+                    kFilamentOriginMarkerHeightM &&
+                nearf(kFilamentFloorStripColor[0], 0.95) &&
+                nearf(kFilamentFloorStripColor[1], 0.65) &&
+                nearf(kFilamentFloorStripColor[2], 0.15) &&
+                nearf(kFilamentFloorStripColor[3], 1.0);
+            for (size_t strip = 0; strip < 4; ++strip) {
+                double lo[3] = {1e30, 1e30, 1e30};
+                double hi[3] = {-1e30, -1e30, -1e30};
+                for (size_t corner = 0; corner < 4;
+                     ++corner) {
+                    const auto& vertex =
+                        strips_plan
+                            .vertices[strip * 4 + corner];
+                    for (int axis = 0; axis < 3; ++axis) {
+                        lo[axis] = std::min(
+                            lo[axis],
+                            static_cast<double>(
+                                vertex.position[axis]));
+                        hi[axis] = std::max(
+                            hi[axis],
+                            static_cast<double>(
+                                vertex.position[axis]));
+                    }
+                    for (int axis = 0; axis < 4; ++axis)
+                        geometry_ok = geometry_ok &&
+                            nearf(vertex.color[axis],
+                                  kFilamentFloorStripColor[axis]);
+                }
+                const bool along_x = strip % 2 == 0;
+                geometry_ok = geometry_ok &&
+                    nearf((lo[0] + hi[0]) / 2,
+                          centers[strip][0]) &&
+                    nearf((lo[2] + hi[2]) / 2,
+                          centers[strip][1]) &&
+                    nearf(hi[0] - lo[0],
+                          along_x
+                              ? length
+                              : kFilamentFloorStripWidthM) &&
+                    nearf(hi[2] - lo[2],
+                          along_x
+                              ? kFilamentFloorStripWidthM
+                              : length) &&
+                    nearf(lo[1],
+                          kFilamentFloorStripHeightM) &&
+                    nearf(hi[1],
+                          kFilamentFloorStripHeightM);
+            }
+            check(geometry_ok &&
+                      filament_floor_strips_plan_summary(
+                          strips_plan)
+                              .find("4 strips at +/-8.00") !=
+                          std::string::npos,
+                  "floor strips: positions/colours/"
+                  "length/width/height");
+            // Every triangle winds CCW seen from
+            // above: its normal is +y; indices stay
+            // in range and inside their own strip.
+            bool winding_ok = true;
+            for (size_t tri = 0;
+                 tri < strips_plan.indices.size();
+                 tri += 3) {
+                const size_t strip = tri / 6;
+                const FilamentCubeVertex* corners[3];
+                for (int corner = 0; corner < 3;
+                     ++corner) {
+                    const uint32_t index =
+                        strips_plan.indices[tri + corner];
+                    winding_ok = winding_ok &&
+                        index <
+                            kFilamentFloorStripVertexCount &&
+                        index / 4 == strip;
+                    corners[corner] =
+                        &strips_plan.vertices[index];
+                }
+                const double edge_a[3] = {
+                    corners[1]->position[0] -
+                        corners[0]->position[0],
+                    corners[1]->position[1] -
+                        corners[0]->position[1],
+                    corners[1]->position[2] -
+                        corners[0]->position[2]};
+                const double edge_b[3] = {
+                    corners[2]->position[0] -
+                        corners[0]->position[0],
+                    corners[2]->position[1] -
+                        corners[0]->position[1],
+                    corners[2]->position[2] -
+                        corners[0]->position[2]};
+                const double normal[3] = {
+                    edge_a[1] * edge_b[2] -
+                        edge_a[2] * edge_b[1],
+                    edge_a[2] * edge_b[0] -
+                        edge_a[0] * edge_b[2],
+                    edge_a[0] * edge_b[1] -
+                        edge_a[1] * edge_b[0]};
+                winding_ok = winding_ok &&
+                    normal[1] > 0.0 &&
+                    nearf(normal[0], 0.0) &&
+                    nearf(normal[2], 0.0);
+            }
+            check(winding_ok,
+                  "floor strips: CCW from above "
+                  "winding");
+            // Bounds contain the geometry, centred on
+            // the origin out to the strip ends.
+            bool bounds_ok =
+                nearf(strips_plan.bounding_center[0],
+                      0.0) &&
+                nearf(strips_plan.bounding_center[1],
+                      kFilamentFloorStripHeightM) &&
+                nearf(strips_plan.bounding_center[2],
+                      0.0) &&
+                nearf(strips_plan.bounding_half_extent[0],
+                      8.09) &&
+                nearf(strips_plan.bounding_half_extent[1],
+                      0.01) &&
+                nearf(strips_plan.bounding_half_extent[2],
+                      8.09);
+            for (const auto& vertex :
+                 strips_plan.vertices) {
+                for (int axis = 0; axis < 3; ++axis)
+                    bounds_ok = bounds_ok &&
+                        std::fabs(vertex.position[axis] -
+                                  strips_plan
+                                      .bounding_center[axis]) <=
+                            strips_plan
+                                    .bounding_half_extent[axis] +
+                                1e-6;
+            }
+            check(bounds_ok,
+                  "floor strips: bounds contain "
+                  "geometry");
+            // Creation ends in scene; teardown starts
+            // by leaving it (grips/marker still created
+            // after / torn down before them in the
+            // scene).
+            check(strips_plan.creation_order.size() ==
+                          6 &&
+                      strips_plan.creation_order.back() ==
+                          FilamentFloorStripsCreateStep::
+                              kAddToScene &&
+                      strips_plan.teardown_order.size() ==
+                          6 &&
+                      strips_plan.teardown_order.front() ==
+                          FilamentFloorStripsTeardownStep::
+                              kRemoveFromScene,
+                  "floor strips: creation/teardown "
+                  "order");
+            // Refusals by name: empty material,
+            // non-finite / non-positive half-extent,
+            // width, and height, width at least
+            // twice the half-extent, height at or
+            // above the origin marker height.
+            FilamentFloorStripsParams bad;
+            bad.half_extent_m = std::nan("");
+            const bool extent_refused =
+                !build_filament_floor_strips_plan(4096, bad)
+                     .ready();
+            bad = FilamentFloorStripsParams();
+            bad.half_extent_m = 0.0;
+            const bool zero_extent_refused =
+                !build_filament_floor_strips_plan(4096, bad)
+                     .ready();
+            bad = FilamentFloorStripsParams();
+            bad.width_m = -0.18;
+            const bool width_refused =
+                !build_filament_floor_strips_plan(4096, bad)
+                     .ready();
+            bad = FilamentFloorStripsParams();
+            bad.width_m = 2.0 * bad.half_extent_m;
+            const bool wide_refused =
+                !build_filament_floor_strips_plan(4096, bad)
+                     .ready();
+            bad = FilamentFloorStripsParams();
+            bad.height_m = 0.0;
+            const bool height_refused =
+                !build_filament_floor_strips_plan(4096, bad)
+                     .ready();
+            bad = FilamentFloorStripsParams();
+            bad.height_m = std::nan("");
+            const bool nan_height_refused =
+                !build_filament_floor_strips_plan(4096, bad)
+                     .ready();
+            bad = FilamentFloorStripsParams();
+            bad.height_m = kFilamentOriginMarkerHeightM;
+            const bool marker_height_refused =
+                !build_filament_floor_strips_plan(4096, bad)
+                     .ready();
+            bad = FilamentFloorStripsParams();
+            bad.height_m = 0.5;
+            const bool high_refused =
+                !build_filament_floor_strips_plan(4096, bad)
+                     .ready();
+            check(!build_filament_floor_strips_plan(0)
+                       .ready() &&
+                      extent_refused &&
+                      zero_extent_refused &&
+                      width_refused && wide_refused &&
+                      height_refused &&
+                      nan_height_refused &&
+                      marker_height_refused &&
+                      high_refused &&
+                      filament_floor_strips_plan_summary(
+                          build_filament_floor_strips_plan(0))
+                              .find("blocked") !=
+                          std::string::npos,
+                  "floor strips: bad params refused "
+                  "by name");
+            // Non-default shape: custom half-extent,
+            // width, and height move the geometry,
+            // bounds, and summary (length still
+            // derived from the half-extent + width).
+            FilamentFloorStripsParams custom;
+            custom.half_extent_m = 5.0;
+            custom.width_m = 0.3;
+            custom.height_m = 0.009;
+            const FilamentFloorStripsPlan custom_plan =
+                build_filament_floor_strips_plan(4096,
+                                                 custom);
+            check(custom_plan.ready() &&
+                      custom_plan.vertices.size() ==
+                          kFilamentFloorStripVertexCount &&
+                      nearf(custom_plan.vertices[0]
+                                .position[0],
+                            -5.15) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[2],
+                            -5.15) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[1],
+                            0.009) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[0],
+                            5.15) &&
+                      nearf(custom_plan.bounding_center[1],
+                            0.009) &&
+                      filament_floor_strips_plan_summary(
+                          custom_plan)
+                              .find("4 strips at +/-5.00") !=
+                          std::string::npos,
+                  "floor strips: custom params");
+            // Summary segment in every shape: created
+            // says in scene, default says not created.
+            FilamentFrameProbe strips_probe =
+                joined_probe;
+            strips_probe.floor_strips_created = true;
+            check(filament_frame_summary(strips_probe)
+                          .find("floor strips in scene") !=
+                      std::string::npos &&
+                      filament_frame_summary(joined_probe)
+                              .find("floor strips not "
+                                    "created") !=
+                          std::string::npos,
+                  "floor strips: summary segment");
         }
 
         const ProbeResult absent;

@@ -1446,6 +1446,37 @@ unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.49 boundary floor strips
+
+Four flat amber strips lie on the ground along
+the grid perimeter edges (north z = -8, east
+x = +8, south z = +8, west x = -8), under the
+edge rails, each spanning corner to corner
+(16.18 m, ends meeting / overlapping at the
+corners and covering the corner-post footprint
+area), 0.18 m wide, flat at y = 0.008 m (above
+the grid's 0.005 and the distance rings'
+0.007, below the origin marker's 0.01), CCW
+wound seen from above, one uniform amber
+warning colour. They join the scene at
+creation, static, so the boundary / teleport
+limit also reads looking down at your feet on
+the first hardware run, not only at the top
+rails. Created after the edge rails, before
+the controller grips (teleport marker stays
+last-created / first-torn-down), torn down
+after the grips, before the edge rails; shared
+cube material, summary names them in every
+shape. CI's filament-windows job is the
+compile/link proof; no runtime draws the
+strips, so legibility at headset distance is
+unexercised.
+
+8 new harness checks (stub 10133 / 0, SDK
+10130 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

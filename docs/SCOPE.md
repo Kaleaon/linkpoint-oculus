@@ -1724,6 +1724,42 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.49 Boundary floor strips (Dec 21,
+  2026): four flat amber strips on the ground
+  along the grid perimeter edges (north
+  z = -8, east x = +8, south z = +8, west
+  x = -8), under the M19.48 edge rails, so the
+  boundary / teleport limit also reads looking
+  down at your feet, not only at the top rails.
+  Each strip is a flat quad centred on its edge,
+  length corner to corner (2 * half-extent +
+  strip width = 16.18 m, ends meeting /
+  overlapping at the corners, covering the
+  corner-post footprint area), 0.18 m wide, at
+  y = 0.008 m (above the grid's 0.005 and the
+  distance rings' 0.007, below the origin
+  marker's 0.01), CCW wound seen from above,
+  one uniform amber warning colour (vertex
+  colours, white uColor, shared cube material,
+  own buffers/entity), in the scene from
+  creation with no toggle and no per-frame
+  update; created after the edge rails and
+  before the controller grips so the teleport
+  marker stays last-created / first-torn-down,
+  torn down after the grips, before the edge
+  rails. Pure plan refuses bad parameters by
+  name (non-finite / non-positive half-extent,
+  width, or height, width at least twice the
+  half-extent, height at or above the origin
+  marker height, empty material); custom
+  parameters supported. Summary names the
+  floor strips in every shape. 8 new harness
+  checks; stub 10133/0, SDK 10130/0. No runtime
+  here, so strip legibility not exercised. Next
+  is first hardware run. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
