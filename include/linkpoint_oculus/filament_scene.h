@@ -83,6 +83,15 @@
 // before the grips so the teleport marker stays
 // last-created / first-torn-down, torn down after
 // the grips, before the origin marker.
+// M19.45: create also creates the cardinal pillars
+// (filament_cardinal_pillars_plan.h — shared cube
+// material, white instance, vertex-coloured boxes
+// at the grid-edge cardinal points, in the scene
+// from creation, static); created after the
+// distance rings and before the grips so the
+// teleport marker stays last-created /
+// first-torn-down, torn down after the grips,
+// before the distance rings.
 // Scene
 // creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
@@ -113,6 +122,7 @@
 #include "linkpoint_oculus/filament_engine.h"
 #include "linkpoint_oculus/filament_frame_plan.h"
 #include "linkpoint_oculus/filament_ground_grid_plan.h"
+#include "linkpoint_oculus/filament_cardinal_pillars_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -144,11 +154,13 @@ public:
     // M19.40 ground grid (in scene, static), the
     // M19.43 origin marker (in scene, static), the
     // M19.44 distance rings (in scene, static), the
-    // M19.41 controller grips (out of scene until
-    // shown), and the M19.39 teleport marker (out of
-    // scene until an armed preview resolves); a
-    // cube/ray/panel/grid/origin/rings/grip/marker-
-    // plan
+    // M19.45 cardinal pillars (in scene, static),
+    // the M19.41 controller grips (out of scene
+    // until shown), and the M19.39 teleport marker
+    // (out of scene until an armed preview
+    // resolves); a
+    // cube/ray/panel/grid/origin/rings/pillars/grip/
+    // marker-plan
     // refusal
     // fails creation by name (no half scene).
     FilamentSceneDecision create(XrFilamentEngine& engine,
@@ -261,6 +273,9 @@ public:
     bool distance_rings_created() const {
         return rings_entity_.getId() != 0;
     }
+    bool cardinal_pillars_created() const {
+        return pillars_entity_.getId() != 0;
+    }
     bool controller_grips_created() const {
         return grip_entities_[0].getId() != 0 &&
                grip_entities_[1].getId() != 0;
@@ -347,6 +362,16 @@ private:
     filament::VertexBuffer* rings_vertices_ = nullptr;
     filament::IndexBuffer* rings_indices_ = nullptr;
     utils::Entity rings_entity_{};
+    // M19.45 cardinal pillars: shared cube material,
+    // own instance/entity/buffers, in scene from
+    // creation (created after the distance rings,
+    // before the grips; dies after the grips, before
+    // the distance rings).
+    filament::MaterialInstance* pillars_instance_ =
+        nullptr;
+    filament::VertexBuffer* pillars_vertices_ = nullptr;
+    filament::IndexBuffer* pillars_indices_ = nullptr;
+    utils::Entity pillars_entity_{};
     // M19.41 controller grips: shared cube material,
     // own instance/entity per hand, own unit-box
     // buffers, out of scene until shown (created

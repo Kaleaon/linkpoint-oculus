@@ -1339,6 +1339,31 @@ headset distance is unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.45 cardinal pillars
+
+Four vertical box pillars at the grid-edge
+cardinal points (north (0, -8), east (8, 0),
+south (0, 8), west (-8, 0); 0.18 x 0.18 m
+footprint, 1.6 m tall from y = 0, north orange /
+east teal / south muted purple / west amber)
+join the scene at creation, static, so heading
+stays readable above the ground plane after a
+snap turn or teleport on the first hardware run.
+Created after the distance rings, before the
+controller grips (teleport marker stays
+last-created / first-torn-down), torn down after
+the grips, before the distance rings; shared
+cube material, summary names them in every
+shape. CI's filament-windows job is the
+compile/link proof; no runtime draws the
+pillars, so legibility at headset distance is
+unexercised.
+
+8 new harness checks (stub 10101 / 0, SDK
+10098 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

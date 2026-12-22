@@ -1594,6 +1594,36 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.45 Cardinal pillars (Dec 21, 2026): four
+  vertical box pillars at the grid-edge cardinal
+  points — north (0, -8), east (8, 0), south
+  (0, 8), west (-8, 0) — so heading has a
+  reference visible above the ground plane after
+  a snap turn or teleport, where the flat arrow
+  and rings leave the view. Each 0.18 x 0.18 m
+  footprint, 1.6 m tall from y = 0, all faces
+  outward-wound. North orange (the origin marker
+  head's), east teal, south muted purple, west
+  amber (vertex colours, white uColor, shared
+  cube material, own buffers/entity), in the
+  scene from creation with no toggle and no
+  per-frame update; created after the distance
+  rings and before the controller grips so the
+  teleport marker stays last-created /
+  first-torn-down, torn down after the grips,
+  before the distance rings. Pure plan refuses
+  bad parameters by name (non-finite /
+  non-positive distance, footprint, or height,
+  footprint at least the distance, sunk base,
+  empty material); custom parameters supported.
+  Summary names the cardinal pillars in every
+  shape. 8 new harness checks; stub 10101/0, SDK
+  10098/0. No runtime here, so pillar legibility
+  not exercised. Next is first hardware run.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

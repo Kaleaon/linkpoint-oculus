@@ -130,7 +130,9 @@
 // (filament_origin_marker_plan.h) from creation;
 // the probe only records that it was created.
 // M19.44: same for the static distance rings
-// (filament_distance_rings_plan.h).
+// (filament_distance_rings_plan.h). M19.45: same
+// for the static cardinal pillars
+// (filament_cardinal_pillars_plan.h).
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -265,6 +267,12 @@ struct FilamentFrameProbe {
     // scene ever created them; the summary says not
     // created.
     bool distance_rings_created = false;
+    // M19.45: cardinal pillars created with the
+    // scene and in it from creation (static,
+    // world-fixed; no per-frame decision to count).
+    // False = no scene ever created them; the
+    // summary says not created.
+    bool cardinal_pillars_created = false;
     // M19.41: controller grips created with the
     // scene; per-hand shown vs hidden on frames
     // Filament rendered (presents verified), with
