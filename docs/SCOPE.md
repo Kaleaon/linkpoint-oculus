@@ -2690,6 +2690,33 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
+- [x] M19.88 Clock-duration counts
+  (Dec 22, 2026): a duration count may be clock
+  form — `--vr-seconds=1:30` is 90 seconds,
+  `--vr-minutes=1:30` is 1.5 minutes, and `10:00`
+  is either cap (likewise the space/colon/slash/
+  single-dash forms, with plus/padding/unit
+  suffix) — instead of a not-a-count fallback to
+  the probe run. Minutes and exactly two second
+  digits (00–59), with an optional fraction of at
+  most three digits after the seconds; only the
+  duration flags convert — a colon count on
+  `--vr-frames` stays not-a-count, never guessed
+  as time. Only a clock exact to a thousandth of
+  the unit converts; `0:01` of a minute, a second
+  colon, one or three second digits, seconds past
+  59, a missing side, interior whitespace, and a
+  trailing point stay not-a-count, never rounded.
+  Past the cap is the named over-cap error, never
+  an overflow, however large the minute side;
+  `0:00` keeps its named zero error naming the
+  value as typed. Plain digits unchanged; after
+  `--` ignored. Usage text names it. 8 new
+  harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console `--vr-seconds=1:30`
+  exercised locally. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

@@ -6192,6 +6192,84 @@ int main(int argc, char** argv) {
                   parse_vr_run_args({"--vr-frames=60"})
                           .frames == 60,
               "vrrun: percent after --, usage names");
+        // M19.88: a duration count may be clock form.
+        check(parse_vr_run_args({"--vr-seconds=1:30"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds", "0:30"})
+                          .frames == 2700 &&
+                  parse_vr_run_args({"--vr-seconds=10:00"})
+                          .frames == kSustainedVrMaxFrames,
+              "vrrun: clock seconds");
+        check(parse_vr_run_args({"--vr-minutes=1:30"})
+                          .frames == 8100 &&
+                  parse_vr_run_args({"/vr_seconds:1:30"})
+                          .frames == 8100 &&
+                  parse_vr_run_args({"-vr-minutes", "0:30"})
+                          .frames == 2700,
+              "vrrun: clock minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +1:30 s "})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=+1:30m"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1:30.5"})
+                          .frames == 8145,
+              "vrrun: clock plus/unit/padded/fraction");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=10:00"})
+                          .frames == kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"--vr-seconds=060"})
+                          .frames == 5400 &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: clock cap, plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=10:01"})) &&
+                  parse_vr_run_args({"--vr-seconds=10:01"})
+                          .error.find("'10:01'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=999999:00"})),
+              "vrrun: clock over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0:00"})) &&
+                  parse_vr_run_args({"--vr-minutes=0:00"})
+                          .error.find("'0:00' is zero") !=
+                      std::string::npos,
+              "vrrun: clock zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=1:30"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1:60"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1:5"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1:500"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=:30"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1:"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1:30:00"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0:01"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1:30."})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1 :30"})),
+              "vrrun: malformed clock refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=1:30"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "1:30") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: clock after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

@@ -576,6 +576,26 @@ VrRunOptions parse_vr_run_args(
     // the named over-cap error, never an overflow,
     // however large the literal; "0%" keeps its
     // named zero error naming the value as typed.
+    // M19.88: a duration count may be clock form
+    // ("--vr-seconds=1:30" is 90 seconds,
+    // "--vr-minutes=1:30" is 1.5 minutes, "10:00" is
+    // either cap) — the form a hardware-run script
+    // types a run length in off a stopwatch. Minutes
+    // and exactly two second digits (00-59), with an
+    // optional fraction of at most three digits after
+    // the seconds; only the duration flags convert —
+    // a colon count on "--vr-frames" stays
+    // not-a-count, never guessed as time. Only a
+    // clock exact to a thousandth of the unit
+    // converts ("0:01" of a minute stays not-a-count,
+    // never rounded, as a 1/60 ratio does); a second
+    // colon, one or three second digits, seconds
+    // past 59, a missing side, interior whitespace,
+    // and a trailing point stay not-a-count. Past
+    // the cap is the named over-cap error, never an
+    // overflow, however large the minute side;
+    // "0:00" keeps its named zero error naming the
+    // value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -775,6 +795,82 @@ VrRunOptions parse_vr_run_args(
                     static_cast<uint64_t>(cap);
                 if (scaled % 100 != 0) return false;
                 parsed = scaled / 100;
+                return true;
+            }
+            if (value.find(':', start) < end) {
+                // Clock form is a duration only: the
+                // frames flag never guesses it as time.
+                const bool minutes_flag =
+                    std::string(units[0]) == "minutes";
+                if (!minutes_flag &&
+                    std::string(units[0]) != "seconds")
+                    return false;
+                const size_t colon = value.find(':', start);
+                if (colon == start || colon + 1 >= end ||
+                    value.find(':', colon + 1) < end)
+                    return false;
+                uint64_t clock_minutes = 0;
+                for (size_t k = start; k < colon; ++k) {
+                    const char c = value[k];
+                    if (c < '0' || c > '9') return false;
+                    if (clock_minutes <= 10000)
+                        clock_minutes =
+                            clock_minutes * 10 +
+                            static_cast<uint64_t>(c - '0');
+                }
+                size_t k = colon + 1;
+                if (k + 2 > end ||
+                    value[k] < '0' || value[k] > '9' ||
+                    value[k + 1] < '0' ||
+                    value[k + 1] > '9')
+                    return false;
+                const uint64_t clock_seconds =
+                    static_cast<uint64_t>(value[k] - '0') *
+                        10 +
+                    static_cast<uint64_t>(value[k + 1] - '0');
+                if (clock_seconds > 59) return false;
+                k += 2;
+                std::string frac_digits;
+                if (k < end && value[k] == '.') {
+                    ++k;
+                    for (; k < end; ++k) {
+                        const char c = value[k];
+                        if (c < '0' || c > '9')
+                            return false;
+                        frac_digits += c;
+                    }
+                    if (frac_digits.empty() ||
+                        frac_digits.size() > 3)
+                        return false;
+                }
+                if (k < end) return false;
+                while (frac_digits.size() < 3)
+                    frac_digits += '0';
+                uint64_t frac_milli = 0;
+                for (char c : frac_digits)
+                    frac_milli = frac_milli * 10 +
+                        static_cast<uint64_t>(c - '0');
+                const uint64_t total_milli_seconds =
+                    (clock_minutes * 60 + clock_seconds) *
+                        1000 +
+                    frac_milli;
+                const uint64_t cap_milli_seconds =
+                    static_cast<uint64_t>(cap) *
+                    (minutes_flag ? 60000 : 1000);
+                if (total_milli_seconds >
+                    cap_milli_seconds) {
+                    parsed =
+                        (static_cast<uint64_t>(cap) + 1) *
+                        1000;
+                    return true;
+                }
+                if (minutes_flag) {
+                    if (total_milli_seconds % 60 != 0)
+                        return false;
+                    parsed = total_milli_seconds / 60;
+                } else {
+                    parsed = total_milli_seconds;
+                }
                 return true;
             }
             if (value.find('/', start) < end) {
@@ -1788,7 +1884,14 @@ std::string vr_run_usage_text() {
            "past \"100%\" is the named over-cap error "
            "and a percentage\n"
            "not exact to a thousandth is named "
-           "not-a-count.\n";
+           "not-a-count.\n"
+           "A duration count may be clock form: "
+           "\"--vr-seconds=1:30\"\n"
+           "is 90 seconds and \"--vr-minutes=1:30\" is "
+           "1.5 minutes;\n"
+           "a colon count on \"--vr-frames\" and "
+           "seconds past 59 are\n"
+           "named not-a-count.\n";
 }
 
 std::string vr_run_version_text() {

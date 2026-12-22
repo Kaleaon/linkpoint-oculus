@@ -2277,6 +2277,30 @@ locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.88 Clock-duration counts
+
+A duration count may be clock form:
+`--vr-seconds=1:30` is 90 seconds,
+`--vr-minutes=1:30` is 1.5 minutes, and `10:00`
+is either cap, likewise the other flag forms
+and with plus/padding/unit suffix. Minutes and
+exactly two second digits (00–59), with an
+optional fraction after the seconds; only the
+duration flags convert — a colon count on
+`--vr-frames` stays not-a-count. Only a clock
+exact to a thousandth of the unit converts;
+`0:01` of a minute and malformed clocks stay
+not-a-count, never rounded. Past the cap is
+the named over-cap error, never an overflow;
+`0:00` keeps its named zero error naming the
+value as typed. Usage text names it. Console
+`--vr-seconds=1:30` exercised locally.
+
+8 new harness checks (stub 10445 / 0, SDK
+10442 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
