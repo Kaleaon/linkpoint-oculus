@@ -1364,6 +1364,32 @@ unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.46 compass letters
+
+One 5x7 bitmap letter (N / E / S / W) floats
+above each cardinal pillar (centred over the
+pillar, centre height 1.95 m, glyph pixels
+0.06 m, letter 0.30 x 0.42 m; W added to the
+panel glyph table), facing the world origin so
+it reads unmirrored from inside the grid, in
+its pillar's colour. They join the scene at
+creation, static, so heading has a name as well
+as a colour on the first hardware run. Created
+after the cardinal pillars, before the
+controller grips (teleport marker stays
+last-created / first-torn-down), torn down after
+the grips, before the cardinal pillars; shared
+cube material, summary names them in every
+shape. CI's filament-windows job is the
+compile/link proof; no runtime draws the
+letters, so legibility at headset distance is
+unexercised.
+
+8 new harness checks (stub 10109 / 0, SDK
+10106 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

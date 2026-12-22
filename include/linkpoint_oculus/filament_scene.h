@@ -92,6 +92,15 @@
 // teleport marker stays last-created /
 // first-torn-down, torn down after the grips,
 // before the distance rings.
+// M19.46: create also creates the compass letters
+// (filament_compass_letters_plan.h — shared cube
+// material, white instance, vertex-coloured glyph
+// quads above the cardinal pillars, in the scene
+// from creation, static); created after the
+// cardinal pillars and before the grips so the
+// teleport marker stays last-created /
+// first-torn-down, torn down after the grips,
+// before the cardinal pillars.
 // Scene
 // creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
@@ -123,6 +132,7 @@
 #include "linkpoint_oculus/filament_frame_plan.h"
 #include "linkpoint_oculus/filament_ground_grid_plan.h"
 #include "linkpoint_oculus/filament_cardinal_pillars_plan.h"
+#include "linkpoint_oculus/filament_compass_letters_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -155,11 +165,12 @@ public:
     // M19.43 origin marker (in scene, static), the
     // M19.44 distance rings (in scene, static), the
     // M19.45 cardinal pillars (in scene, static),
+    // the M19.46 compass letters (in scene, static),
     // the M19.41 controller grips (out of scene
     // until shown), and the M19.39 teleport marker
     // (out of scene until an armed preview
     // resolves); a
-    // cube/ray/panel/grid/origin/rings/pillars/grip/
+    // cube/ray/panel/grid/origin/rings/pillars/letters/grip/
     // marker-plan
     // refusal
     // fails creation by name (no half scene).
@@ -276,6 +287,9 @@ public:
     bool cardinal_pillars_created() const {
         return pillars_entity_.getId() != 0;
     }
+    bool compass_letters_created() const {
+        return letters_entity_.getId() != 0;
+    }
     bool controller_grips_created() const {
         return grip_entities_[0].getId() != 0 &&
                grip_entities_[1].getId() != 0;
@@ -372,6 +386,16 @@ private:
     filament::VertexBuffer* pillars_vertices_ = nullptr;
     filament::IndexBuffer* pillars_indices_ = nullptr;
     utils::Entity pillars_entity_{};
+    // M19.46 compass letters: shared cube material,
+    // own instance/entity/buffers, in scene from
+    // creation (created after the cardinal pillars,
+    // before the grips; dies after the grips, before
+    // the cardinal pillars).
+    filament::MaterialInstance* letters_instance_ =
+        nullptr;
+    filament::VertexBuffer* letters_vertices_ = nullptr;
+    filament::IndexBuffer* letters_indices_ = nullptr;
+    utils::Entity letters_entity_{};
     // M19.41 controller grips: shared cube material,
     // own instance/entity per hand, own unit-box
     // buffers, out of scene until shown (created

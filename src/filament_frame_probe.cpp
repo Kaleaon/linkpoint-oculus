@@ -35,6 +35,7 @@
 // content like the grid; the probe only records its
 // creation. M19.44: same for the distance rings.
 // M19.45: same for the cardinal pillars.
+// M19.46: same for the compass letters.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
 #include "linkpoint_oculus/filament_controller_plan.h"
@@ -400,6 +401,19 @@ static std::string cardinal_pillars_segment(
                : ", cardinal pillars not created";
 }
 
+// M19.46: the compass-letters segment, appended
+// after the cardinal-pillars segment in every
+// summary shape. The letters are static and in
+// the scene from creation, so there is no
+// per-frame count: created says in scene,
+// otherwise not created plainly.
+static std::string compass_letters_segment(
+    const FilamentFrameProbe& probe) {
+    return probe.compass_letters_created
+               ? ", compass letters in scene"
+               : ", compass letters not created";
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -433,6 +447,7 @@ static std::string touch_segment(
         out += origin_marker_segment(probe);
         out += distance_rings_segment(probe);
         out += cardinal_pillars_segment(probe);
+        out += compass_letters_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -453,6 +468,7 @@ static std::string touch_segment(
         out += origin_marker_segment(probe);
         out += distance_rings_segment(probe);
         out += cardinal_pillars_segment(probe);
+        out += compass_letters_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -473,6 +489,7 @@ static std::string touch_segment(
     out += origin_marker_segment(probe);
     out += distance_rings_segment(probe);
     out += cardinal_pillars_segment(probe);
+    out += compass_letters_segment(probe);
     return out;
 }
 
@@ -924,6 +941,8 @@ FilamentFrameProbe probe_filament_frame(
                     scene->distance_rings_created();
                 out.cardinal_pillars_created =
                     scene->cardinal_pillars_created();
+                out.compass_letters_created =
+                    scene->compass_letters_created();
                 out.controller_grips_created =
                     scene->controller_grips_created();
             } else {

@@ -132,7 +132,9 @@
 // M19.44: same for the static distance rings
 // (filament_distance_rings_plan.h). M19.45: same
 // for the static cardinal pillars
-// (filament_cardinal_pillars_plan.h).
+// (filament_cardinal_pillars_plan.h). M19.46: same
+// for the static compass letters
+// (filament_compass_letters_plan.h).
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -273,6 +275,12 @@ struct FilamentFrameProbe {
     // False = no scene ever created them; the
     // summary says not created.
     bool cardinal_pillars_created = false;
+    // M19.46: compass letters created with the
+    // scene and in it from creation (static,
+    // world-fixed; no per-frame decision to count).
+    // False = no scene ever created them; the
+    // summary says not created.
+    bool compass_letters_created = false;
     // M19.41: controller grips created with the
     // scene; per-hand shown vs hidden on frames
     // Filament rendered (presents verified), with

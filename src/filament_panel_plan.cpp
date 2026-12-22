@@ -24,7 +24,8 @@ constexpr double kPanelCorners[4][3] = {
 
 // M19.38 built-in 5x7 glyphs, one byte per row
 // (bit 4 = leftmost column), rows top-to-bottom.
-// Only the letters SPIN/RAYS/CUBE/LINKPOINT need.
+// Only the letters SPIN/RAYS/CUBE/LINKPOINT need,
+// plus W for the M19.46 compass letters (NESW).
 struct Glyph {
     char letter;
     uint8_t rows[7];
@@ -44,6 +45,7 @@ constexpr Glyph kGlyphs[] = {
     {'S', {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}},
     {'T', {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}},
     {'U', {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}},
+    {'W', {0x11, 0x11, 0x11, 0x11, 0x15, 0x15, 0x0A}},
     {'Y', {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04}},
 };
 

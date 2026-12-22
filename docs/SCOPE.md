@@ -1624,6 +1624,38 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.46 Compass letters (Dec 21, 2026): one
+  5x7 bitmap letter (N / E / S / W) floats above
+  each cardinal pillar, so heading has a name as
+  well as a colour. Each letter is centred over
+  its pillar at centre height 1.95 m (above the
+  1.6 m pillar top), glyph pixels 0.06 m
+  (letter 0.30 x 0.42 m), lit-pixel quads from
+  the panel's built-in glyphs (W added to that
+  table). Each plane faces the world origin,
+  wound CCW from the origin side so the letter
+  reads unmirrored from inside the grid. Each
+  letter wears its pillar's colour (vertex
+  colours, white uColor, shared cube material,
+  own buffers/entity), in the scene from
+  creation with no toggle and no per-frame
+  update; created after the cardinal pillars and
+  before the controller grips so the teleport
+  marker stays last-created / first-torn-down,
+  torn down after the grips, before the cardinal
+  pillars. Pure plan refuses bad parameters by
+  name (non-finite / non-positive distance or
+  pixel, centre not above the pillar top or
+  non-finite, unsupported glyph, empty
+  material); custom parameters supported.
+  Summary names the compass letters in every
+  shape. 8 new harness checks; stub 10109/0, SDK
+  10106/0. No runtime here, so letter legibility
+  not exercised. Next is first hardware run.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

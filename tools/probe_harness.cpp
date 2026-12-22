@@ -246,6 +246,7 @@
 #include "linkpoint_oculus/filament_frame_probe.h"
 #include "linkpoint_oculus/filament_ground_grid_plan.h"
 #include "linkpoint_oculus/filament_cardinal_pillars_plan.h"
+#include "linkpoint_oculus/filament_compass_letters_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -4973,6 +4974,7 @@ int main(int argc, char** argv) {
                   "not shown, origin marker not "
                   "created, distance rings not "
                   "created, cardinal pillars not "
+                  "created, compass letters not "
                   "created; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
@@ -5021,6 +5023,7 @@ int main(int argc, char** argv) {
                   "not shown, origin marker not "
                   "created, distance rings not "
                   "created, cardinal pillars not "
+                  "created, compass letters not "
                   "created",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
@@ -8092,6 +8095,349 @@ int main(int argc, char** argv) {
                                     "created") !=
                           std::string::npos,
                   "cardinal pillars: summary segment");
+        }
+
+        // --- M19.46: compass letters ---------------
+        // N/E/S/W glyph quads above the cardinal
+        // pillars, facing the origin, in each
+        // pillar's colour; named refusals
+        // (filament_compass_letters_plan.h).
+        {
+            auto nearf = [](double a, double b) {
+                return std::fabs(a - b) < 1e-6;
+            };
+            const FilamentCompassLettersPlan
+                letters_plan =
+                    build_filament_compass_letters_plan(
+                        4096);
+            // Per-letter quad counts match the panel
+            // glyph table (W included since M19.46);
+            // four vertices / six indices per quad.
+            size_t total_quads = 0;
+            bool counts_ok = letters_plan.ready() &&
+                filament_panel_glyph_supported('W');
+            for (size_t letter = 0; letter < 4;
+                 ++letter) {
+                const char text[2] = {
+                    kFilamentCompassLetters[letter],
+                    '\0'};
+                counts_ok = counts_ok &&
+                    letters_plan
+                            .letter_quad_counts[letter] ==
+                        static_cast<size_t>(
+                            filament_panel_text_quad_count(
+                                text));
+                total_quads +=
+                    letters_plan
+                        .letter_quad_counts[letter];
+            }
+            check(counts_ok &&
+                      letters_plan.vertices.size() ==
+                          total_quads * 4 &&
+                      letters_plan.indices.size() ==
+                          total_quads * 6 &&
+                      nearf(letters_plan.u_color[0], 1.0) &&
+                      nearf(letters_plan.u_color[1], 1.0) &&
+                      nearf(letters_plan.u_color[2], 1.0) &&
+                      nearf(letters_plan.u_color[3], 1.0),
+                  "compass letters: counts, white "
+                  "uColor");
+            // Each letter centred over its pillar
+            // (plane at the pillar centre, tangential
+            // span 0.30 m about it), centre height
+            // 1.95 m (span 1.74..2.16, clear of the
+            // 1.6 m pillar top), one colour per
+            // letter — its pillar's; summary names
+            // the distance.
+            const double centers[4][2] = {
+                {0.0, -8.0}, {8.0, 0.0},
+                {0.0, 8.0}, {-8.0, 0.0}};
+            const double* const colors[4] = {
+                kFilamentCardinalPillarNorthColor,
+                kFilamentCardinalPillarEastColor,
+                kFilamentCardinalPillarSouthColor,
+                kFilamentCardinalPillarWestColor};
+            bool geometry_ok = true;
+            size_t vertex_at = 0;
+            for (size_t letter = 0; letter < 4;
+                 ++letter) {
+                double lo[3] = {1e30, 1e30, 1e30};
+                double hi[3] = {-1e30, -1e30, -1e30};
+                const size_t letter_vertices =
+                    letters_plan
+                        .letter_quad_counts[letter] *
+                    4;
+                for (size_t i = 0; i < letter_vertices;
+                     ++i) {
+                    const auto& vertex =
+                        letters_plan
+                            .vertices[vertex_at + i];
+                    for (int axis = 0; axis < 3; ++axis) {
+                        lo[axis] = std::min(
+                            lo[axis],
+                            static_cast<double>(
+                                vertex.position[axis]));
+                        hi[axis] = std::max(
+                            hi[axis],
+                            static_cast<double>(
+                                vertex.position[axis]));
+                    }
+                    for (int axis = 0; axis < 4; ++axis)
+                        geometry_ok = geometry_ok &&
+                            nearf(vertex.color[axis],
+                                  colors[letter][axis]);
+                }
+                vertex_at += letter_vertices;
+                // Plane axis is z for north/south, x
+                // for east/west; the other horizontal
+                // axis carries the 0.30 m span.
+                const int plane_axis =
+                    (letter % 2 == 0) ? 2 : 0;
+                const int span_axis =
+                    (letter % 2 == 0) ? 0 : 2;
+                geometry_ok = geometry_ok &&
+                    nearf(lo[plane_axis],
+                          centers[letter][plane_axis == 0
+                                              ? 0
+                                              : 1]) &&
+                    nearf(hi[plane_axis], lo[plane_axis]) &&
+                    nearf((lo[span_axis] +
+                           hi[span_axis]) /
+                              2,
+                          centers[letter][span_axis == 0
+                                              ? 0
+                                              : 1]) &&
+                    nearf(hi[span_axis] - lo[span_axis],
+                          5 * kFilamentCompassLetterPixelM) &&
+                    nearf((lo[1] + hi[1]) / 2,
+                          kFilamentCompassLetterCenterYM) &&
+                    nearf(hi[1] - lo[1],
+                          7 * kFilamentCompassLetterPixelM) &&
+                    lo[1] >
+                        kFilamentCardinalPillarHeightM;
+            }
+            check(geometry_ok &&
+                      filament_compass_letters_plan_summary(
+                          letters_plan)
+                              .find("4 letters at 8.00") !=
+                          std::string::npos,
+                  "compass letters: positions/colours/"
+                  "centre heights");
+            // Every triangle winds toward the origin:
+            // its normal points inward (north +z,
+            // east -x, south -z, west +x), so the
+            // letter reads unmirrored from inside;
+            // indices stay in range.
+            const double inward[4][3] = {
+                {0.0, 0.0, 1.0}, {-1.0, 0.0, 0.0},
+                {0.0, 0.0, -1.0}, {1.0, 0.0, 0.0}};
+            bool winding_ok = true;
+            size_t index_at = 0;
+            for (size_t letter = 0; letter < 4;
+                 ++letter) {
+                const size_t letter_indices =
+                    letters_plan
+                        .letter_quad_counts[letter] *
+                    6;
+                for (size_t tri = 0;
+                     tri < letter_indices; tri += 3) {
+                    const FilamentCubeVertex* corners[3];
+                    for (int corner = 0; corner < 3;
+                         ++corner) {
+                        const uint32_t index =
+                            letters_plan.indices
+                                [index_at + tri + corner];
+                        winding_ok = winding_ok &&
+                            index <
+                                letters_plan.vertices
+                                    .size();
+                        corners[corner] =
+                            &letters_plan
+                                 .vertices[index];
+                    }
+                    const double edge_a[3] = {
+                        corners[1]->position[0] -
+                            corners[0]->position[0],
+                        corners[1]->position[1] -
+                            corners[0]->position[1],
+                        corners[1]->position[2] -
+                            corners[0]->position[2]};
+                    const double edge_b[3] = {
+                        corners[2]->position[0] -
+                            corners[0]->position[0],
+                        corners[2]->position[1] -
+                            corners[0]->position[1],
+                        corners[2]->position[2] -
+                            corners[0]->position[2]};
+                    const double normal[3] = {
+                        edge_a[1] * edge_b[2] -
+                            edge_a[2] * edge_b[1],
+                        edge_a[2] * edge_b[0] -
+                            edge_a[0] * edge_b[2],
+                        edge_a[0] * edge_b[1] -
+                            edge_a[1] * edge_b[0]};
+                    winding_ok = winding_ok &&
+                        normal[0] * inward[letter][0] +
+                                normal[1] *
+                                    inward[letter][1] +
+                                normal[2] *
+                                    inward[letter][2] >
+                            0.0;
+                }
+                index_at += letter_indices;
+            }
+            check(winding_ok,
+                  "compass letters: inward winding");
+            // Bounds contain the geometry, centred on
+            // the origin at letter height.
+            bool bounds_ok =
+                nearf(letters_plan.bounding_center[0],
+                      0.0) &&
+                nearf(letters_plan.bounding_center[1],
+                      kFilamentCompassLetterCenterYM) &&
+                nearf(letters_plan.bounding_center[2],
+                      0.0) &&
+                nearf(letters_plan.bounding_half_extent[0],
+                      8.0) &&
+                nearf(letters_plan.bounding_half_extent[1],
+                      3.5 * kFilamentCompassLetterPixelM) &&
+                nearf(letters_plan.bounding_half_extent[2],
+                      8.0);
+            for (const auto& vertex :
+                 letters_plan.vertices) {
+                for (int axis = 0; axis < 3; ++axis)
+                    bounds_ok = bounds_ok &&
+                        std::fabs(vertex.position[axis] -
+                                  letters_plan
+                                      .bounding_center[axis]) <=
+                            letters_plan
+                                    .bounding_half_extent[axis] +
+                                1e-6;
+            }
+            check(bounds_ok,
+                  "compass letters: bounds contain "
+                  "geometry");
+            // Creation ends in scene; teardown starts
+            // by leaving it (grips/marker still created
+            // after / torn down before them in the
+            // scene).
+            check(letters_plan.creation_order.size() ==
+                          6 &&
+                      letters_plan.creation_order.back() ==
+                          FilamentCompassLettersCreateStep::
+                              kAddToScene &&
+                      letters_plan.teardown_order.size() ==
+                          6 &&
+                      letters_plan.teardown_order.front() ==
+                          FilamentCompassLettersTeardownStep::
+                              kRemoveFromScene,
+                  "compass letters: creation/teardown "
+                  "order");
+            // Refusals by name: empty material,
+            // non-finite / non-positive distance and
+            // pixel, centre not above the pillar top
+            // or non-finite, unsupported glyph, not
+            // one letter per cardinal point.
+            FilamentCompassLettersParams bad;
+            bad.distance_m = std::nan("");
+            const bool distance_refused =
+                !build_filament_compass_letters_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentCompassLettersParams();
+            bad.pixel_m = 0.0;
+            const bool pixel_refused =
+                !build_filament_compass_letters_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentCompassLettersParams();
+            bad.center_y_m =
+                kFilamentCardinalPillarHeightM;
+            const bool low_refused =
+                !build_filament_compass_letters_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentCompassLettersParams();
+            bad.center_y_m = std::nan("");
+            const bool nan_centre_refused =
+                !build_filament_compass_letters_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentCompassLettersParams();
+            bad.letters = "NESX";
+            const bool glyph_refused =
+                !build_filament_compass_letters_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentCompassLettersParams();
+            bad.letters = "NE";
+            const bool count_refused =
+                !build_filament_compass_letters_plan(
+                     4096, bad)
+                     .ready();
+            check(!build_filament_compass_letters_plan(0)
+                       .ready() &&
+                      distance_refused && pixel_refused &&
+                      low_refused && nan_centre_refused &&
+                      glyph_refused && count_refused &&
+                      filament_compass_letters_plan_summary(
+                          build_filament_compass_letters_plan(
+                              0))
+                              .find("blocked") !=
+                          std::string::npos,
+                  "compass letters: bad params refused "
+                  "by name");
+            // Non-default shape: custom distance,
+            // pixel, and centre move the geometry,
+            // bounds, and summary.
+            FilamentCompassLettersParams custom;
+            custom.distance_m = 5.0;
+            custom.pixel_m = 0.1;
+            custom.center_y_m = 2.5;
+            const FilamentCompassLettersPlan
+                custom_plan =
+                    build_filament_compass_letters_plan(
+                        4096, custom);
+            check(custom_plan.ready() &&
+                      custom_plan.vertices.size() ==
+                          letters_plan.vertices.size() &&
+                      nearf(custom_plan.vertices[0]
+                                .position[0],
+                            -0.25) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[1],
+                            2.75) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[2],
+                            -5.0) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[0],
+                            5.0) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[1],
+                            0.35) &&
+                      nearf(custom_plan.bounding_center[1],
+                            2.5) &&
+                      filament_compass_letters_plan_summary(
+                          custom_plan)
+                              .find("4 letters at 5.00") !=
+                          std::string::npos,
+                  "compass letters: custom params");
+            // Summary segment in every shape: created
+            // says in scene, default says not created.
+            FilamentFrameProbe letters_probe =
+                joined_probe;
+            letters_probe.compass_letters_created =
+                true;
+            check(filament_frame_summary(letters_probe)
+                          .find("compass letters in "
+                                "scene") !=
+                      std::string::npos &&
+                      filament_frame_summary(joined_probe)
+                              .find("compass letters not "
+                                    "created") !=
+                          std::string::npos,
+                  "compass letters: summary segment");
         }
         const ProbeResult absent;
         const VulkanLoaderProbe loader;
