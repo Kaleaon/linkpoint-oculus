@@ -7877,6 +7877,112 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: centisecond after --, usage names");
+        // M19.103: a compound duration may carry days.
+        check(parse_vr_run_args({"--vr-seconds=0.001d"})
+                          .frames == 7776 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds", "0d1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0.006d"})
+                          .frames == 46656,
+              "vrrun: day seconds");
+        check(parse_vr_run_args({"--vr-minutes=0.005d"})
+                          .frames == 38880 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:0.001d"})
+                          .frames == 7776 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes", "0.001d"})
+                          .frames == 7776 &&
+                  parse_vr_run_args(
+                      {"--vr-s=0d1m30s"})
+                          .frames == 8100,
+              "vrrun: day minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +0.001D "})
+                          .frames == 7776 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "0d1minute30seconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0.001days"})
+                          .frames == 7776 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0.001day"})
+                          .frames == 7776 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "0d0h1m30s0ds0cs0ms0us0ns0ps0fs"
+                       "0as0zs0ys0rs0qs"})
+                          .frames == 8100,
+              "vrrun: day plus/padded/case/long");
+        check(parse_vr_run_args({"--vr-seconds=0d60"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=0d54000"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=1m"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: day decimal-prefix/plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=1d"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1d"})
+                          .error.find("'1d'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.007d"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=1d"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=999999d"})),
+              "vrrun: day over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0d"})) &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=0d"})
+                          .error.find("'0d' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0d0s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.000d"})),
+              "vrrun: day zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=0.001d"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1h0d"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0d0d"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1d30"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.001d30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.0001d"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0d 1m30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=d"})),
+              "vrrun: malformed day refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=0.001d"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-seconds=0.001d") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: day after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

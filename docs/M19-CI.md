@@ -2813,6 +2813,34 @@ value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.103 day compound durations
+
+A compound duration may carry days:
+`--vr-seconds=0.001d` is 86.4 seconds,
+`--vr-seconds=0d1m30s` is 90 seconds, and
+`--vr-minutes=0.005d` is 7.2 minutes, likewise
+the other flag forms and with plus/padding.
+Days come before hours, at most once,
+case-insensitive, long unit words too
+(d/day/days); only the duration flags convert
+— days on `--vr-frames` stay not-a-count. A
+day fraction exact to a thousandth converts; a
+fraction before a finer component
+(`0.001d30s`) and malformed compound durations
+stay not-a-count, never rounded. The
+explicit-decimal prefix keeps its parse
+(`0d60` is still decimal 60), while `0d` alone
+is now the named zero error. Past the cap is
+the named over-cap error, never an overflow;
+`0d` keeps its named zero error naming the
+value as typed. Usage text names it. Console
+`--vr-seconds=0d1m30s` exercised locally.
+
+8 new harness checks (stub 10565 / 0, SDK
+10562 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
