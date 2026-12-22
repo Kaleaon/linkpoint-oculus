@@ -5264,6 +5264,92 @@ int main(int argc, char** argv) {
                       "\"-vr-frames=60\"") !=
                       std::string::npos,
               "vrrun: single-dash after --, usage names");
+        // M19.75: the underscore spelling of a long
+        // flag is the same flag, never a fallback.
+        check(parse_vr_run_args({"--vr_frames=60"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr_seconds", "2"})
+                          .frames == 180 &&
+                  parse_vr_run_args({"--vr_minutes:1"})
+                          .frames ==
+                      kSustainedVrDefaultFrames,
+              "vrrun: underscore long flags are the flags");
+        check(parse_vr_run_args({"-vr_frames=60"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"/vr_seconds:2"})
+                          .frames == 180 &&
+                  parse_vr_run_args({"/vr_minutes", "1"})
+                          .sustained &&
+                  parse_vr_run_args({"-vr_seconds", "2"})
+                          .frames == 180,
+              "vrrun: underscore single-dash, slash forms");
+        check(parse_vr_run_args({"--vr_f=60"}).frames ==
+                      60 &&
+                  falls_back(
+                      parse_vr_run_args({"--vr_:60"})) &&
+                  parse_vr_run_args({"--vr_:60"})
+                          .error.find("ambiguous") !=
+                      std::string::npos,
+              "vrrun: underscore abbreviation, ambiguous");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr_frames=60", "--vr-frames=61"})) &&
+                  parse_vr_run_args(
+                      {"--vr_frames=60", "--vr-frames=61"})
+                          .error.find("duplicate") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"-vr_frames=60",
+                       "/vr-frames:61"})),
+              "vrrun: underscore duplicates across forms");
+        check(parse_vr_run_args({"--vr_frames"})
+                          .error.find("needs a frame "
+                                      "count") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr_frames", "--help"})
+                          .error.find("got '--help' "
+                                      "instead") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "/vr_frames=60"})
+                          .error.find("got '/vr_frames=60' "
+                                      "instead") !=
+                      std::string::npos,
+              "vrrun: underscore missing value named");
+        check(falls_back(
+                  parse_vr_run_args({"--VR_FRAMES=60"})) &&
+                  parse_vr_run_args({"--VR_FRAMES=60"})
+                          .error.find("did you mean "
+                                      "'--vr-frames'") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"-VR_FRAMES=60"})
+                          .error.find("did you mean "
+                                      "'--vr-frames'") !=
+                      std::string::npos,
+              "vrrun: underscore case-mangled unknown");
+        check(falls_back(
+                  parse_vr_run_args({"--bogus_name"})) &&
+                  parse_vr_run_args({"--bogus_name"})
+                          .error.find("unknown argument "
+                                      "'--bogus_name'") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"vr_frames"})
+                          .error.find("did you mean "
+                                      "'--vr-frames'") !=
+                      std::string::npos,
+              "vrrun: underscore no-flag, bare suggests");
+        check(!parse_vr_run_args({"--", "--vr_frames=60"})
+                   .sustained &&
+                  parse_vr_run_args(
+                      {"--", "--vr_frames=60"})
+                      .error.empty() &&
+                  vr_run_usage_text().find(
+                      "underscore") !=
+                      std::string::npos &&
+                  vr_run_usage_text().find(
+                      "\"--vr_frames=60\"") !=
+                      std::string::npos,
+              "vrrun: underscore after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

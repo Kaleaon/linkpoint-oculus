@@ -280,7 +280,12 @@ VrRunOptions parse_vr_run_args(
         }
         if (name == "hV" || name == "Vh")
             return "-" + name + rest;
-        std::string lowered = name;
+        // M19.75: underscores in the name are hyphens
+        // ("/vr_frames=60"); see normalize_underscore.
+        std::string candidate = name;
+        for (char& c : candidate)
+            if (c == '_') c = '-';
+        std::string lowered = candidate;
         for (char& c : lowered)
             if (c >= 'A' && c <= 'Z')
                 c = static_cast<char>(c - 'A' + 'a');
@@ -290,7 +295,7 @@ VrRunOptions parse_vr_run_args(
             if (lowered == known ||
                 (known.size() > lowered.size() &&
                  known.rfind(lowered, 0) == 0))
-                return "--" + name + rest;
+                return "--" + candidate + rest;
         }
         return arg;
     };
@@ -330,7 +335,12 @@ VrRunOptions parse_vr_run_args(
             return arg;
         }
         if (name == "hV" || name == "Vh") return arg;
-        std::string lowered = name;
+        // M19.75: underscores in the name are hyphens
+        // ("-vr_frames=60"); see normalize_underscore.
+        std::string candidate = name;
+        for (char& c : candidate)
+            if (c == '_') c = '-';
+        std::string lowered = candidate;
         for (char& c : lowered)
             if (c >= 'A' && c <= 'Z')
                 c = static_cast<char>(c - 'A' + 'a');
@@ -340,7 +350,57 @@ VrRunOptions parse_vr_run_args(
             if (lowered == known ||
                 (known.size() > lowered.size() &&
                  known.rfind(lowered, 0) == 0))
-                return "--" + name + rest;
+                return "--" + candidate + rest;
+        }
+        return arg;
+    };
+    // M19.75: the underscore spelling of a long flag
+    // ("--vr_frames=60", "--vr_seconds 2",
+    // "--vr_minutes:1") is the same flag — the other
+    // separator a hardware-run invocation typed from
+    // habit (environment-variable / config spelling)
+    // must not fall back to the probe run over. Only
+    // a name that is a known flag with underscores
+    // substituted for hyphens, a prefix of one, or a
+    // case-mangling of one converts ("--VR_FRAMES"
+    // becomes "--VR-FRAMES" and stays unknown with
+    // its suggestion, never honoured); a word with
+    // underscores that is no flag ("--bogus_name")
+    // is untouched and keeps its unknown error. The
+    // slash and single-dash normalizers above apply
+    // the same substitution, so "/vr_frames" and
+    // "-vr_frames" are the same flag too. Conversion
+    // precedes the colon conversion, abbreviation
+    // expansion, and dispatch, so duplicates across
+    // forms, the ambiguous prefix error, and a
+    // missing value before an underscore option all
+    // see the full spelling. (No takes-no-value flag
+    // has a hyphen, so none has an underscore form.)
+    const auto normalize_underscore =
+        [](const std::string& arg) -> std::string {
+        if (arg.size() < 3 || arg.rfind("--", 0) != 0)
+            return arg;
+        const size_t sep = arg.find_first_of("=:");
+        const std::string name = arg.substr(2, sep - 2);
+        const std::string rest =
+            sep == std::string::npos
+                ? std::string()
+                : arg.substr(sep);
+        std::string candidate = name;
+        for (char& c : candidate)
+            if (c == '_') c = '-';
+        if (candidate == name) return arg;
+        std::string lowered = candidate;
+        for (char& c : lowered)
+            if (c >= 'A' && c <= 'Z')
+                c = static_cast<char>(c - 'A' + 'a');
+        for (const char* known_c : kKnownVrRunFlags) {
+            const std::string known =
+                std::string(known_c).substr(2);
+            if (lowered == known ||
+                (known.size() > lowered.size() &&
+                 known.rfind(lowered, 0) == 0))
+                return "--" + candidate + rest;
         }
         return arg;
     };
@@ -361,8 +421,9 @@ VrRunOptions parse_vr_run_args(
                    normalize_slash(value) != value;
         };
     for (size_t i = 0; i < args.size(); ++i) {
-        std::string arg = normalize_single_dash(
-            normalize_slash(args[i]));
+        std::string arg = normalize_underscore(
+            normalize_single_dash(
+                normalize_slash(args[i])));
         if (arg.rfind("--", 0) == 0) {
             // M19.73: the colon form of a value flag
             // ("--vr-frames:60") is the same flag as the
@@ -728,9 +789,14 @@ VrRunOptions parse_vr_run_args(
                     "unexpected empty argument (no "
                     "positional arguments are accepted)");
             std::string suggestion;
+            // M19.75: a bare underscore flag name
+            // ("vr_frames") suggests the flag too.
+            std::string bare = arg;
+            for (char& c : bare)
+                if (c == '_') c = '-';
             for (const char* known_c :
                  kKnownVrRunFlags)
-                if (arg == std::string(known_c).substr(2))
+                if (bare == std::string(known_c).substr(2))
                     suggestion = known_c;
             if (arg == "h") suggestion = "-h";
             if (arg == "V") suggestion = "-V";
@@ -1035,7 +1101,15 @@ std::string vr_run_usage_text() {
            "\"-vr\", \"-vr-frames=60\", and \"-help\"; "
            "\"-VR\" stays\n"
            "unknown, and \"-hV\" still combines the "
-           "short flags.\n";
+           "short flags.\n"
+           "An underscore in a long flag is a hyphen "
+           "too:\n"
+           "\"--vr_frames=60\" is \"--vr-frames=60\" "
+           "(likewise\n"
+           "\"-vr_frames\" and \"/vr_frames\"); "
+           "\"--VR_FRAMES\" stays\n"
+           "unknown, and \"--bogus_name\" stays "
+           "unknown.\n";
 }
 
 std::string vr_run_version_text() {

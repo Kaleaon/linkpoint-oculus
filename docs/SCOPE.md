@@ -2398,6 +2398,33 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
+- [x] M19.75 Underscore-form long flags
+  (Dec 22, 2026): the underscore spelling of a long
+  flag is the same flag — `--vr_frames=60`,
+  `--vr_seconds 2`, `--vr_minutes:1` are the hyphen
+  forms (likewise `-vr_frames` and `/vr_frames`) —
+  instead of an unknown-argument fallback to the
+  probe run. Only a name that is a known flag with
+  underscores substituted for hyphens, a prefix of
+  one, or a case-mangling of one converts;
+  conversion precedes the colon conversion,
+  abbreviation expansion, and dispatch, so
+  duplicates across forms, the ambiguous prefix
+  error, and a missing value before an underscore
+  option all see the full spelling (no
+  takes-no-value flag has a hyphen, so none has an
+  underscore form). `--VR_FRAMES` stays unknown
+  with its suggestion, never honoured; a word with
+  underscores that is no flag (`--bogus_name`)
+  keeps its unknown error and a bare `vr_frames`
+  suggests the flag; after `--` an underscore flag
+  is ignored like everything else. Usage text
+  names it. 8 new harness checks; stub and SDK
+  counts in docs/M19-CI.md. Console
+  `--vr_frames=60` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
 
 ## Explicitly NOT in M1
 

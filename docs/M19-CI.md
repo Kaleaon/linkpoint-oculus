@@ -2016,6 +2016,26 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.75 Underscore-form long flags
+
+The underscore spelling of a long flag is the same
+flag: `--vr_frames=60`, `--vr_seconds 2`,
+`--vr_minutes:1`, likewise `-vr_frames` and
+`/vr_frames`. Conversion precedes the colon
+conversion, abbreviation, and dispatch, so
+duplicates, the ambiguous prefix error, and a
+missing value before an underscore option see the
+full spelling; `--VR_FRAMES` stays unknown with
+its suggestion, `--bogus_name` keeps its unknown
+error, and a bare `vr_frames` suggests the flag.
+Usage text names it. Console `--vr_frames=60`
+exercised locally.
+
+8 new harness checks (stub 10341 / 0, SDK
+10338 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
