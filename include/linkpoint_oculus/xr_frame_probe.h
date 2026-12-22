@@ -189,7 +189,10 @@ struct VrRunOptions {
 // with probe fallback. An unknown argument close to a
 // known long flag names it ("did you mean '--vr'?",
 // M19.63) — the suggestion never runs the flag it names,
-// the probe fallback still applies.
+// the probe fallback still applies. An equals value on a
+// flag that takes none ("--vr=true", M19.65) is a named
+// takes-no-value error, never honoured and never answered
+// with a suggestion of the flag already spelled right.
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 

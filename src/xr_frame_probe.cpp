@@ -406,6 +406,28 @@ VrRunOptions parse_vr_run_args(
                     " minutes");
             explicit_minutes =
                 static_cast<uint32_t>(parsed);
+        } else if (arg.rfind("--", 0) == 0 &&
+                   arg.find('=') != std::string::npos &&
+                   (arg.substr(0, arg.find('=')) ==
+                        "--help" ||
+                    arg.substr(0, arg.find('=')) ==
+                        "--version" ||
+                    arg.substr(0, arg.find('=')) ==
+                        "--probe" ||
+                    arg.substr(0, arg.find('=')) ==
+                        "--vr")) {
+            // M19.65: an equals value on a flag that takes
+            // none ("--vr=true", the form value flags
+            // accept) is named as such — before this it
+            // fell through to unknown-argument and the
+            // suggestion logic, stripping the value,
+            // answered the nonsense "did you mean '--vr'?"
+            // for a flag already spelled right. The flag
+            // is not honoured; probe fallback applies.
+            const size_t eq = arg.find('=');
+            return fail("argument '" + arg.substr(0, eq) +
+                        "' takes no value (got '" +
+                        arg.substr(eq) + "')");
         } else if (arg.size() > 2 && arg[0] == '-' &&
                    arg[1] != '-') {
             // M19.64: combined short flags — "-hV" is
@@ -606,7 +628,12 @@ std::string vr_run_usage_text() {
            "An unknown argument close to a known flag "
            "names it (\"did you\n"
            "mean '--vr'?\"); the suggestion never runs "
-           "the flag it names.\n";
+           "the flag it names.\n"
+           "Only --vr-frames / --vr-seconds / "
+           "--vr-minutes take a value;\n"
+           "\"--vr=true\" is a named error (the flag "
+           "takes no value), not\n"
+           "a sustained run.\n";
 }
 
 std::string vr_run_version_text() {

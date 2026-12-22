@@ -4508,6 +4508,69 @@ int main(int argc, char** argv) {
                   vr_run_usage_text().find("-hV") !=
                       std::string::npos,
               "vrrun: cluster after -- ignored, usage names it");
+        // M19.65: an equals value on a no-value flag is
+        // named as such, never honoured, and never
+        // answered with a suggestion of itself.
+        check(falls_back(parse_vr_run_args({"--vr=true"})) &&
+                  parse_vr_run_args({"--vr=true"})
+                          .error.find(
+                              "'--vr' takes no value") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr=true"})
+                          .error.find("did you mean") ==
+                      std::string::npos &&
+                  !parse_vr_run_args({"--vr=true"})
+                       .sustained,
+              "vrrun: --vr=true takes no value, fallback");
+        check(falls_back(
+                  parse_vr_run_args({"--help=please"})) &&
+                  !parse_vr_run_args({"--help=please"})
+                       .help &&
+                  parse_vr_run_args({"--help=please"})
+                          .error.find(
+                              "'--help' takes no value") !=
+                      std::string::npos,
+              "vrrun: --help=x takes no value, no help");
+        check(falls_back(
+                  parse_vr_run_args({"--version=1"})) &&
+                  !parse_vr_run_args({"--version=1"})
+                       .version &&
+                  falls_back(
+                      parse_vr_run_args({"--probe=yes"})) &&
+                  !parse_vr_run_args({"--probe=yes"})
+                       .probe,
+              "vrrun: --version/--probe equals refused");
+        check(falls_back(parse_vr_run_args({"--vr="})) &&
+                  parse_vr_run_args({"--vr="})
+                          .error.find("got '='") !=
+                      std::string::npos,
+              "vrrun: --vr= empty value still refused");
+        check(parse_vr_run_args({"--vr-frames=60"})
+                      .frames == 60 &&
+                  parse_vr_run_args({"--vr-seconds=2"})
+                          .frames == 180 &&
+                  parse_vr_run_args({"--vr-minutes=1"})
+                          .frames == 5400,
+              "vrrun: value flags keep equals form");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr", "--vr=true"})) &&
+                  parse_vr_run_args({"--vr", "--vr=true"})
+                          .error.find("takes no value") !=
+                      std::string::npos,
+              "vrrun: equals after --vr still refused");
+        check(parse_vr_run_args({"--", "--vr=true"})
+                      .error.empty() &&
+                  !parse_vr_run_args({"--", "--vr=true"})
+                       .sustained,
+              "vrrun: --vr=true after -- ignored");
+        check(vr_run_usage_text().find(
+                  "takes no value") !=
+                      std::string::npos &&
+                  vr_run_options_summary(
+                      parse_vr_run_args({"--vr=true"}))
+                          .find("takes no value") !=
+                      std::string::npos,
+              "vrrun: usage and summary name no-value");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

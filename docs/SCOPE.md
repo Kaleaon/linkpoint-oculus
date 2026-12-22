@@ -2180,6 +2180,26 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.65 equals value on a no-value flag
+  (Dec 22, 2026): `--vr=true` (and `--help=x`,
+  `--version=1`, `--probe=yes`, `--vr=`) is a
+  named takes-no-value error with probe
+  fallback, never honoured. Before this it
+  fell through to unknown-argument and the
+  M19.63 suggestion logic, stripping the
+  value, answered the nonsense "did you mean
+  '--vr'?" for a flag already spelled right.
+  The value flags keep their equals form
+  (`--vr-frames=60` etc.); an equals form
+  after `--` stays ignored. Usage text names
+  it. 8 new harness checks; stub and SDK
+  counts in docs/M19-CI.md. Console
+  `--vr=true` exercised locally (named probe
+  fallback; no runtime here).
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

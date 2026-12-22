@@ -1829,6 +1829,24 @@ locally (no runtime here).
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.65 equals value on a no-value flag
+
+`--vr=true` / `--help=x` / `--version=1` /
+`--probe=yes` / `--vr=` is a named
+takes-no-value error with probe fallback,
+never honoured and never answered with a
+"did you mean" suggestion of the flag
+already spelled right. Value flags keep
+their equals form; after `--` it stays
+ignored. Usage text names it. Console
+`--vr=true` exercised locally (no runtime
+here).
+
+8 new harness checks (stub 10261 / 0, SDK
+10258 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
