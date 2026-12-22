@@ -5038,6 +5038,72 @@ int main(int argc, char** argv) {
                       "backslash before a quote") !=
                       std::string::npos,
               "vrrun: escaped-quoted value named, usage");
+        // M19.72: the Windows slash form of a known flag
+        // is the same flag, never a positional fallback.
+        check(parse_vr_run_args({"/?"}).help &&
+                  parse_vr_run_args({"/vr", "/?"}).help &&
+                  !parse_vr_run_args({"/vr", "/?"})
+                       .sustained,
+              "vrrun: /? is help and wins over /vr");
+        check(parse_vr_run_args({"/vr"}).sustained &&
+                  parse_vr_run_args({"/vr"}).frames ==
+                      kSustainedVrDefaultFrames &&
+                  vr_run_options_summary(
+                      parse_vr_run_args({"/vr"}))
+                          .find("(--vr)") !=
+                      std::string::npos,
+              "vrrun: /vr is the sustained run");
+        check(parse_vr_run_args({"/vr-frames=60"})
+                          .frames == 60 &&
+                  parse_vr_run_args(
+                      {"/vr-frames", "60"})
+                          .frames == 60 &&
+                  falls_back(parse_vr_run_args(
+                      {"/vr", "--vr"})),
+              "vrrun: slash value forms, cross duplicate");
+        check(parse_vr_run_args({"/vr-f=60"}).frames ==
+                      60 &&
+                  falls_back(
+                      parse_vr_run_args({"/vr-"})) &&
+                  parse_vr_run_args({"/vr-"})
+                          .error.find("ambiguous") !=
+                      std::string::npos,
+              "vrrun: slash abbreviation, ambiguous named");
+        check(falls_back(parse_vr_run_args(
+                  {"/help", "-h"})) &&
+                  parse_vr_run_args({"/V"}).version &&
+                  parse_vr_run_args({"/hV"}).help &&
+                  !parse_vr_run_args({"/hV"}).version,
+              "vrrun: slash help/version/cluster forms");
+        check(falls_back(parse_vr_run_args({"/VR"})) &&
+                  parse_vr_run_args({"/VR"})
+                          .error.find("did you mean "
+                                      "'--vr'") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"/tmp"})
+                          .error.find("unexpected "
+                                      "argument '/tmp'") !=
+                      std::string::npos,
+              "vrrun: /VR unknown, /tmp stays positional");
+        check(parse_vr_run_args({"/vr=true"})
+                          .error.find("takes no value") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "/help"})
+                          .error.find("got '/help' "
+                                      "instead") !=
+                      std::string::npos,
+              "vrrun: slash takes-no-value, missing value");
+        check(!parse_vr_run_args({"--", "/vr"})
+                   .sustained &&
+                  parse_vr_run_args({"--", "/vr"})
+                      .error.empty() &&
+                  vr_run_usage_text().find(
+                      "slash form") !=
+                      std::string::npos &&
+                  vr_run_usage_text().find("\"/?\"") !=
+                      std::string::npos,
+              "vrrun: slash after -- ignored, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

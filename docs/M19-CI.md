@@ -1961,6 +1961,23 @@ Console `--help` exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.72 Windows slash-form flags
+
+The Windows slash form of a known flag is the same
+flag: `/vr`, `/vr-frames=60`, `/?` for help, `/h`,
+`/V`, `/hV`. Conversion precedes abbreviation and
+dispatch, so duplicates, conflicts, precedence, and
+the takes-no-value error see the full spelling;
+`/VR` stays unknown with its suggestion, and a slash
+word that is no flag (`/tmp`) keeps its positional
+error. Usage text names it. Console `/?` exercised
+locally.
+
+8 new harness checks (stub 10317 / 0, SDK
+10314 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

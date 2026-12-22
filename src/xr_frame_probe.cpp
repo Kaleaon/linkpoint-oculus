@@ -238,6 +238,50 @@ VrRunOptions parse_vr_run_args(
                     "--vr-minutes=N, or -- to end "
                     "options)");
     };
+    // M19.72: the Windows slash form of a known flag
+    // ("/vr", "/vr-frames=60", "/?" for help, "/h",
+    // "/V", "/hV") is the same flag — this is a Windows
+    // program, and a hardware-run invocation typed the
+    // native way must not fall back to the probe run as
+    // an unexpected positional. Only a name that is a
+    // known flag, an unambiguous-or-ambiguous prefix of
+    // one, or a case-mangling of one converts ("/VR"
+    // becomes "--VR" and stays unknown with its
+    // suggestion, never honoured); anything else
+    // starting with '/' ("/tmp", "/bogus") is untouched
+    // and keeps its positional error. Conversion
+    // precedes abbreviation expansion and dispatch, so
+    // duplicates, conflicts, precedence, and the
+    // takes-no-value error all see the full spelling.
+    const auto normalize_slash =
+        [](const std::string& arg) -> std::string {
+        if (arg.size() < 2 || arg[0] != '/')
+            return arg;
+        const size_t eq = arg.find('=');
+        const std::string name = arg.substr(1, eq - 1);
+        const std::string rest =
+            eq == std::string::npos
+                ? std::string()
+                : arg.substr(eq);
+        if (name.empty()) return arg;
+        if (name == "?") return "--help" + rest;
+        if (name == "h" || name == "V" || name == "hV" ||
+            name == "Vh")
+            return "-" + name + rest;
+        std::string lowered = name;
+        for (char& c : lowered)
+            if (c >= 'A' && c <= 'Z')
+                c = static_cast<char>(c - 'A' + 'a');
+        for (const char* known_c : kKnownVrRunFlags) {
+            const std::string known =
+                std::string(known_c).substr(2);
+            if (lowered == known ||
+                (known.size() > lowered.size() &&
+                 known.rfind(lowered, 0) == 0))
+                return "--" + name + rest;
+        }
+        return arg;
+    };
     // M19.68: a value flag followed by another option
     // ("--vr-frames --help") is a missing value, not a
     // non-numeric one: naming "--help" as a bad frame
@@ -245,14 +289,17 @@ VrRunOptions parse_vr_run_args(
     // spelled right, and the option after it must not
     // be honoured either. A negative number ("-5") is
     // not option-like and keeps its not-a-count error.
-    const auto option_like = [](const std::string& value) {
-        return value.size() >= 2 && value[0] == '-' &&
-               ((value[1] >= 'a' && value[1] <= 'z') ||
-                (value[1] >= 'A' && value[1] <= 'Z') ||
-                value[1] == '-');
-    };
+    // A slash-form option ("/help", M19.72) counts too.
+    const auto option_like =
+        [&normalize_slash](const std::string& value) {
+            return (value.size() >= 2 && value[0] == '-' &&
+                    ((value[1] >= 'a' && value[1] <= 'z') ||
+                     (value[1] >= 'A' && value[1] <= 'Z') ||
+                     value[1] == '-')) ||
+                   normalize_slash(value) != value;
+        };
     for (size_t i = 0; i < args.size(); ++i) {
-        std::string arg = args[i];
+        std::string arg = normalize_slash(args[i]);
         if (arg != "--" && arg.rfind("--", 0) == 0 &&
             arg.size() > 2) {
             // M19.67: a long flag may be abbreviated to an
@@ -864,7 +911,13 @@ std::string vr_run_usage_text() {
            "as such. A backslash before a quote "
            "escapes it (\\\" is a\n"
            "literal quote, not grouping), as in "
-           "other Windows programs.\n";
+           "other Windows programs.\n"
+           "The Windows slash form of a flag is the "
+           "same flag: \"/vr\",\n"
+           "\"/vr-frames=60\", and \"/?\" for --help; "
+           "\"/VR\" stays\n"
+           "unknown, and a slash word that is no "
+           "flag stays unexpected.\n";
 }
 
 std::string vr_run_version_text() {

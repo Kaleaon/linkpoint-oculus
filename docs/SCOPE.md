@@ -2332,6 +2332,27 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.72 Windows slash-form flags
+  (Dec 22, 2026): the Windows slash form of a known
+  flag is the same flag — `/vr`, `/vr-frames=60`,
+  `/?` for help, `/h`, `/V`, `/hV` — instead of an
+  unexpected positional falling back to the probe
+  run. Conversion precedes abbreviation expansion
+  and dispatch, so duplicates across forms,
+  conflicts, help/version precedence, the ambiguous
+  prefix error, and the takes-no-value error all see
+  the full spelling, and a slash option after a
+  value flag is a named missing value. `/VR`
+  converts to `--VR` and stays unknown with its
+  suggestion, never honoured; a slash word that is
+  no flag (`/tmp`) keeps its positional error; after
+  `--` a slash flag is ignored like everything else.
+  Usage text names it. 8 new harness checks; stub
+  and SDK counts in docs/M19-CI.md. Console `/?`
+  exercised locally. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

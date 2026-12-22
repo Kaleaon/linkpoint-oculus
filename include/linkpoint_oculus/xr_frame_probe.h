@@ -213,7 +213,14 @@ struct VrRunOptions {
 // (M19.69) is a positional, and none are accepted: it
 // is named as unexpected with probe fallback (a bare
 // flag name such as "vr" suggests '--vr', never runs
-// it); after "--" it stays ignored.
+// it); after "--" it stays ignored. The Windows slash
+// form of a known flag (M19.72) is the same flag:
+// "/vr", "/vr-frames=60", "/?" for help, "/h", "/V",
+// "/hV" — conversion precedes abbreviation and
+// dispatch, so duplicates/conflicts/precedence see the
+// full spelling; "/VR" converts to "--VR" and stays
+// unknown with its suggestion, and a slash word that
+// is no flag ("/tmp") keeps its positional error.
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 
