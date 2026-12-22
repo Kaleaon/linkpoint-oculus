@@ -196,6 +196,21 @@ VrRunOptions parse_vr_run_args(
         options.error = error;
         return options;
     };
+    const auto unknown = [&fail](const std::string& arg) {
+        const std::string suggestion =
+            vr_run_flag_suggestion(arg);
+        return fail("unknown argument '" + arg + "'" +
+                    (suggestion.empty()
+                         ? std::string()
+                         : " (did you mean '" + suggestion +
+                               "'?)") +
+                    " (expected --help, --version, "
+                    "--probe, --vr, --vr-frames N / "
+                    "--vr-frames=N, --vr-seconds N / "
+                    "--vr-seconds=N, --vr-minutes N / "
+                    "--vr-minutes=N, or -- to end "
+                    "options)");
+    };
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& arg = args[i];
         if (arg == "--") {
@@ -391,20 +406,33 @@ VrRunOptions parse_vr_run_args(
                     " minutes");
             explicit_minutes =
                 static_cast<uint32_t>(parsed);
+        } else if (arg.size() > 2 && arg[0] == '-' &&
+                   arg[1] != '-') {
+            // M19.64: combined short flags — "-hV" is
+            // "-h -V", the conventional cluster form.
+            // Only h/V exist; any other letter makes the
+            // whole argument unknown (never partially
+            // honoured), and a letter repeated in the
+            // cluster or across forms is the same named
+            // duplicate as the long form.
+            for (size_t k = 1; k < arg.size(); ++k) {
+                if (arg[k] == 'h') {
+                    if (saw_help)
+                        return fail(
+                            "duplicate argument '--help'");
+                    saw_help = true;
+                } else if (arg[k] == 'V') {
+                    if (saw_version)
+                        return fail(
+                            "duplicate argument "
+                            "'--version'");
+                    saw_version = true;
+                } else {
+                    return unknown(arg);
+                }
+            }
         } else {
-            const std::string suggestion =
-                vr_run_flag_suggestion(arg);
-            return fail("unknown argument '" + arg + "'" +
-                        (suggestion.empty()
-                             ? std::string()
-                             : " (did you mean '" +
-                                   suggestion + "'?)") +
-                        " (expected --help, --version, "
-                        "--probe, --vr, --vr-frames N / "
-                        "--vr-frames=N, --vr-seconds N / "
-                        "--vr-seconds=N, --vr-minutes N / "
-                        "--vr-minutes=N, or -- to end "
-                        "options)");
+            return unknown(arg);
         }
     }
     if (saw_frames && saw_seconds && !saw_help &&
@@ -567,7 +595,9 @@ std::string vr_run_usage_text() {
            "starts. Help wins over --vr.\n"
            "  --version, -V   Print the version and "
            "exit; nothing starts.\n"
-           "                  Help wins over --version.\n"
+           "                  Help wins over --version. "
+           "Short flags\n"
+           "                  combine: -hV is -h -V.\n"
            "\n"
            "An unknown, duplicate, or invalid argument "
            "is named in the startup\n"

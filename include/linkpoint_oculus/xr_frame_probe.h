@@ -176,7 +176,11 @@ struct VrRunOptions {
 // no arguments; options before it keep their effect and
 // errors/help/version before it keep their precedence;
 // --help / -h = usage
-// only; --version / -V = version only. --vr and --vr-frames
+// only; --version / -V = version only; the short flags
+// combine into one cluster ("-hV" is "-h -V", M19.64 —
+// any other letter makes the whole argument unknown,
+// never partially honoured, and a repeated letter is the
+// same named duplicate as the long form). --vr and --vr-frames
 // may combine (the explicit count wins); help and version
 // may combine with either and with each other (help wins
 // over version, both win over a run — no run starts). A

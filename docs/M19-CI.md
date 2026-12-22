@@ -1812,6 +1812,23 @@ suggestion; no runtime here).
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.64 combined short flags
+
+`-hV` is `-h -V`: help wins over version
+either order and over `--vr`, a repeated
+letter or a cluster duplicating a long form
+is the named duplicate error, any other
+letter makes the whole argument unknown
+(never partially honoured), a cluster after
+`--` stays ignored. Usage text names the
+form. Console `-hV` and `-hx` exercised
+locally (no runtime here).
+
+8 new harness checks (stub 10253 / 0, SDK
+10250 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

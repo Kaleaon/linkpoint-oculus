@@ -4461,6 +4461,53 @@ int main(int argc, char** argv) {
                           .find("did you mean '--vr'?") !=
                       std::string::npos,
               "vrrun: usage and summary name the suggestion");
+        // M19.64: combined short flags — "-hV" is
+        // "-h -V"; help still wins over version, a
+        // repeated letter or an unknown letter keeps
+        // the named probe fallback.
+        check(parse_vr_run_args({"-hV"}).help &&
+                  !parse_vr_run_args({"-hV"}).version &&
+                  parse_vr_run_args({"-hV"}).error.empty() &&
+                  !parse_vr_run_args({"-hV"}).sustained,
+              "vrrun: -hV is help, wins over version");
+        check(parse_vr_run_args({"-Vh"}).help &&
+                  parse_vr_run_args({"-Vh"}).error.empty(),
+              "vrrun: -Vh is help either order");
+        check(parse_vr_run_args({"--vr", "-hV"}).help &&
+                  !parse_vr_run_args({"--vr", "-hV"})
+                       .sustained,
+              "vrrun: cluster help wins over --vr");
+        check(falls_back(parse_vr_run_args({"-hh"})) &&
+                  parse_vr_run_args({"-hh"})
+                          .error.find("duplicate") !=
+                      std::string::npos &&
+                  !parse_vr_run_args({"-hh"}).help,
+              "vrrun: -hh duplicate help, probe fallback");
+        check(falls_back(parse_vr_run_args({"-VV"})) &&
+                  parse_vr_run_args({"-VV"})
+                          .error.find("duplicate") !=
+                      std::string::npos &&
+                  !parse_vr_run_args({"-VV"}).version,
+              "vrrun: -VV duplicate version, fallback");
+        check(falls_back(
+                  parse_vr_run_args({"-hV", "--help"})) &&
+                  falls_back(
+                      parse_vr_run_args({"--version", "-Vh"})),
+              "vrrun: cluster duplicates across forms");
+        check(falls_back(parse_vr_run_args({"-hx"})) &&
+                  !parse_vr_run_args({"-hx"}).help &&
+                  parse_vr_run_args({"-hx"})
+                          .error.find("unknown argument "
+                                      "'-hx'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args({"-Vx"})),
+              "vrrun: unknown cluster letter, not partial");
+        check(parse_vr_run_args({"--", "-hV"})
+                      .error.empty() &&
+                  !parse_vr_run_args({"--", "-hV"}).help &&
+                  vr_run_usage_text().find("-hV") !=
+                      std::string::npos,
+              "vrrun: cluster after -- ignored, usage names it");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

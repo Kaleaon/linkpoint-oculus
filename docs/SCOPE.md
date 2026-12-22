@@ -2161,6 +2161,25 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.64 combined short flags (Dec 22,
+  2026): `-hV` is `-h -V`, the conventional
+  cluster form for the only two short flags.
+  Help still wins over version either order
+  and over `--vr`; a repeated letter (`-hh`,
+  `-VV`) or a cluster duplicating a long form
+  is the same named duplicate error with probe
+  fallback; any other letter (`-hx`) makes the
+  whole argument unknown, never partially
+  honoured; a cluster after `--` stays ignored.
+  Usage text names the form. 8 new harness
+  checks; stub and SDK counts in
+  docs/M19-CI.md. Console `-hV` (usage) and
+  `-hx` (named probe fallback) exercised
+  locally (no runtime here).
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
