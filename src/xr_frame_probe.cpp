@@ -114,6 +114,61 @@ uint32_t frame_ready_max_event_polls(uint32_t max_frames) {
                : kFrameProbeMaxEventPolls;
 }
 
+namespace {
+
+// M19.63: closest known long flag to an unknown argument,
+// for a "did you mean" hint in the error. Edit distance
+// (insert/delete/substitute) against the flag name only —
+// an equals value is stripped first, so "--vr-frame=60"
+// suggests "--vr-frames". Short names must be one edit
+// away ("--xx" suggests nothing); longer names may be
+// two. Empty when nothing is close: a guess further away
+// than that would mislead more than it helps, and the
+// probe fallback applies either way.
+std::string vr_run_flag_suggestion(const std::string& arg) {
+    const std::string name =
+        arg.substr(0, arg.find('='));
+    static const char* const kKnown[] = {
+        "--help",    "--version",   "--probe",
+        "--vr",      "--vr-frames", "--vr-seconds",
+        "--vr-minutes",
+    };
+    std::string best;
+    size_t best_distance = name.size() + 1;
+    for (const char* known_c : kKnown) {
+        const std::string known = known_c;
+        std::vector<size_t> prev(known.size() + 1);
+        std::vector<size_t> cur(known.size() + 1);
+        for (size_t j = 0; j <= known.size(); ++j)
+            prev[j] = j;
+        for (size_t i = 1; i <= name.size(); ++i) {
+            cur[0] = i;
+            for (size_t j = 1; j <= known.size(); ++j) {
+                const size_t substitute =
+                    prev[j - 1] +
+                    (name[i - 1] == known[j - 1] ? 0 : 1);
+                const size_t erase = prev[j] + 1;
+                const size_t insert = cur[j - 1] + 1;
+                cur[j] = substitute < erase
+                             ? (substitute < insert
+                                    ? substitute
+                                    : insert)
+                             : (erase < insert ? erase
+                                               : insert);
+            }
+            prev.swap(cur);
+        }
+        if (prev[known.size()] < best_distance) {
+            best_distance = prev[known.size()];
+            best = known;
+        }
+    }
+    const size_t limit = best.size() <= 4 ? 1 : 2;
+    return best_distance <= limit ? best : std::string();
+}
+
+}  // namespace
+
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args) {
     VrRunOptions options;
@@ -337,8 +392,14 @@ VrRunOptions parse_vr_run_args(
             explicit_minutes =
                 static_cast<uint32_t>(parsed);
         } else {
-            return fail("unknown argument '" + arg +
-                        "' (expected --help, --version, "
+            const std::string suggestion =
+                vr_run_flag_suggestion(arg);
+            return fail("unknown argument '" + arg + "'" +
+                        (suggestion.empty()
+                             ? std::string()
+                             : " (did you mean '" +
+                                   suggestion + "'?)") +
+                        " (expected --help, --version, "
                         "--probe, --vr, --vr-frames N / "
                         "--vr-frames=N, --vr-seconds N / "
                         "--vr-seconds=N, --vr-minutes N / "
@@ -511,7 +572,11 @@ std::string vr_run_usage_text() {
            "An unknown, duplicate, or invalid argument "
            "is named in the startup\n"
            "log and falls back to the probe run; it "
-           "never silently long-runs.\n";
+           "never silently long-runs.\n"
+           "An unknown argument close to a known flag "
+           "names it (\"did you\n"
+           "mean '--vr'?\"); the suggestion never runs "
+           "the flag it names.\n";
 }
 
 std::string vr_run_version_text() {

@@ -182,7 +182,10 @@ struct VrRunOptions {
 // over version, both win over a run — no run starts). A
 // repeated flag, an unknown argument, a
 // missing/non-numeric/zero/over-cap value is a named error
-// with probe fallback.
+// with probe fallback. An unknown argument close to a
+// known long flag names it ("did you mean '--vr'?",
+// M19.63) — the suggestion never runs the flag it names,
+// the probe fallback still applies.
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 

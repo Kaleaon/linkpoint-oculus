@@ -4392,6 +4392,75 @@ int main(int argc, char** argv) {
                       parse_vr_run_args({"--probe"})) ==
                       "VR run: probe, 30 frames (--probe)",
               "vrrun: probe summaries unchanged by M19.62");
+        // M19.63: an unknown argument close to a known
+        // long flag names it; the suggestion never runs
+        // the flag it names.
+        check(parse_vr_run_args({"--vrr"})
+                      .error.find(
+                          "did you mean '--vr'?") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args({"--vrr"})),
+              "vrrun: --vrr suggests --vr, probe fallback");
+        check(parse_vr_run_args({"--vr-frame=60"})
+                      .error.find(
+                          "did you mean '--vr-frames'?") !=
+                      std::string::npos &&
+                  falls_back(
+                      parse_vr_run_args({"--vr-frame=60"})),
+              "vrrun: equals typo suggests --vr-frames");
+        check(parse_vr_run_args({"--vr-second", "60"})
+                      .error.find(
+                          "did you mean '--vr-seconds'?") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-minute=1"})
+                          .error.find(
+                              "did you mean "
+                              "'--vr-minutes'?") !=
+                      std::string::npos,
+              "vrrun: duration typos suggest their flags");
+        check(parse_vr_run_args({"--helpp"})
+                      .error.find(
+                          "did you mean '--help'?") !=
+                      std::string::npos &&
+                  !parse_vr_run_args({"--helpp"}).help &&
+                  parse_vr_run_args({"--verson"})
+                          .error.find(
+                              "did you mean '--version'?") !=
+                      std::string::npos &&
+                  !parse_vr_run_args({"--verson"}).version,
+              "vrrun: help/version typos suggest, not run");
+        check(parse_vr_run_args({"--probes"})
+                      .error.find(
+                          "did you mean '--probe'?") !=
+                      std::string::npos &&
+                  !parse_vr_run_args({"--probes"}).probe,
+              "vrrun: --probes suggests --probe, not chosen");
+        check(parse_vr_run_args({"--bogus"})
+                      .error.find("did you mean") ==
+                      std::string::npos &&
+                  parse_vr_run_args({"--xx"})
+                          .error.find("did you mean") ==
+                      std::string::npos &&
+                  parse_vr_run_args({"-x"})
+                          .error.find("did you mean") ==
+                      std::string::npos,
+              "vrrun: far unknowns suggest nothing");
+        check(parse_vr_run_args({"--vr", "--vrr"})
+                      .error.find(
+                          "did you mean '--vr'?") !=
+                      std::string::npos &&
+                  falls_back(
+                      parse_vr_run_args({"--vr", "--vrr"})) &&
+                  parse_vr_run_args({"--", "--vrr"})
+                          .error.empty(),
+              "vrrun: typo after --vr falls back, after -- ignored");
+        check(vr_run_usage_text().find("did you") !=
+                      std::string::npos &&
+                  vr_run_options_summary(
+                      parse_vr_run_args({"--vrr"}))
+                          .find("did you mean '--vr'?") !=
+                      std::string::npos,
+              "vrrun: usage and summary name the suggestion");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

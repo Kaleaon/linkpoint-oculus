@@ -1792,6 +1792,26 @@ no runtime here).
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.63 unknown-argument suggestion
+
+An unknown argument close to a known long
+flag names it in the error ("did you mean
+'--vr'?"): edit distance 1 for short names,
+2 for longer ones, equals values stripped
+first (`--vr-frame=60` suggests
+`--vr-frames`). Far unknowns suggest
+nothing. The suggestion never runs the flag
+it names — probe fallback still applies, a
+typo after `--` stays ignored, and the usage
+text names the behaviour. Console `--vrr`
+exercised locally (probe fallback naming the
+suggestion; no runtime here).
+
+8 new harness checks (stub 10245 / 0, SDK
+10242 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
