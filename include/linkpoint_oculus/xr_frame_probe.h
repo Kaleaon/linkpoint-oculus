@@ -146,8 +146,10 @@ struct VrRunOptions {
     bool probe = false;
     bool vr = false;
     uint32_t vr_frames = 0;
-    uint32_t vr_seconds = 0;
-    uint32_t vr_minutes = 0;
+    // M19.80: fractional durations (0.5 minutes) are
+    // recorded as typed, so these are not integers.
+    double vr_seconds = 0;
+    double vr_minutes = 0;
     uint32_t frames = kVrRunProbeFrames;
     std::string error;
 };

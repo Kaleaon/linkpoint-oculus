@@ -2110,6 +2110,25 @@ the value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.80 Fractional counts
+
+A count may carry a decimal fraction:
+`--vr-minutes=0.5`, `--vr-seconds=1.5`, and
+`--vr-frames=60.0`, likewise the other flag forms
+and with plus/grouping/padding/unit suffix. Only a
+fraction landing on a whole frame converts — a
+fraction of a frame (`60.5` frames, `0.01` seconds)
+stays not-a-count, never rounded, as do malformed
+fractions. Fractional over-cap and zero keep their
+named errors naming the value as typed; the summary
+names the fraction as typed. Usage text names it.
+Console `--vr-minutes=0.5` exercised locally.
+
+8 new harness checks (stub 10381 / 0, SDK
+10378 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

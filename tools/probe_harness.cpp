@@ -5632,6 +5632,73 @@ int main(int argc, char** argv) {
                   parse_vr_run_args({"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: suffixed after --, usage names");
+        // M19.80: a count may carry a decimal fraction.
+        check(parse_vr_run_args({"--vr-minutes=0.5"})
+                          .frames == 2700 &&
+                  parse_vr_run_args({"--vr-minutes=0.5"})
+                          .vr_minutes == 0.5 &&
+                  parse_vr_run_args({"--vr-minutes", "2.5"})
+                          .frames == 13500 &&
+                  vr_run_options_summary(parse_vr_run_args(
+                      {"--vr-minutes=0.5"}))
+                          .find("(--vr-minutes 0.5 at") !=
+                      std::string::npos,
+              "vrrun: fractional minutes");
+        check(parse_vr_run_args({"--vr-seconds=1.5"})
+                          .frames == 135 &&
+                  parse_vr_run_args({"/vr_seconds:0.5"})
+                          .frames == 45 &&
+                  parse_vr_run_args({"-vr-seconds", "60.2"})
+                          .frames == 5418,
+              "vrrun: fractional seconds");
+        check(parse_vr_run_args({"--vr-frames=60.0"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames=54,000.000"})
+                          .frames == kSustainedVrMaxFrames,
+              "vrrun: whole fractional frames");
+        check(parse_vr_run_args({"--vr-minutes= +0.5m "})
+                          .frames == 2700 &&
+                  parse_vr_run_args({"--vr-seconds=+1.500s"})
+                          .frames == 135,
+              "vrrun: fractional plus/unit/padded");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=10.5"})) &&
+                  parse_vr_run_args({"--vr-minutes=10.5"})
+                          .error.find("'10.5'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=600.5"})),
+              "vrrun: fractional over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0.0"})) &&
+                  parse_vr_run_args({"--vr-minutes=0.0"})
+                          .error.find("'0.0' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.000"})),
+              "vrrun: fractional zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=60.5"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.01"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=1."})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=.5"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=1.2345"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=1.2.3"})),
+              "vrrun: sub-frame/malformed fraction refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-minutes=0.5"})
+                   .sustained &&
+                  vr_run_usage_text().find("0.5") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-minutes=1"})
+                          .frames ==
+                      kSustainedVrDefaultFrames,
+              "vrrun: fractional after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

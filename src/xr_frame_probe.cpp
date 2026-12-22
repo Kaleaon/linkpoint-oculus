@@ -207,8 +207,9 @@ VrRunOptions parse_vr_run_args(
     bool saw_seconds = false;
     bool saw_minutes = false;
     uint32_t explicit_frames = 0;
-    uint32_t explicit_seconds = 0;
-    uint32_t explicit_minutes = 0;
+    double explicit_seconds = 0;
+    double explicit_minutes = 0;
+    uint32_t explicit_duration_frames = 0;
     const auto fail = [&options](const std::string& error) {
         // Probe fallback: a typo never silently long-runs.
         options.sustained = false;
@@ -462,6 +463,18 @@ VrRunOptions parse_vr_run_args(
     // the suffix are trimmed with it, so
     // " +54,000 frames " works; zero / over-cap keep
     // their named errors naming the value as typed.
+    // M19.80: a count may carry a decimal fraction
+    // ("--vr-minutes=0.5", "--vr-seconds=1.5",
+    // "--vr-frames=60.0") — half a minute is how a
+    // short hardware run is typed, and it must not
+    // fall back to the probe run. parse_count returns
+    // thousandths of the flag's unit; the caller only
+    // honours a fraction that lands on a whole frame
+    // (60.5 frames, 0.01 seconds stay not-a-count,
+    // never rounded). At most three fractional digits,
+    // a digit on both sides of the point, no grouping
+    // in the fraction; zero / over-cap keep their
+    // named errors naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -516,15 +529,19 @@ VrRunOptions parse_vr_run_args(
             char separator = '\0';
             size_t group = 0;
             bool grouped = false;
-            for (size_t k = start; k < end; ++k) {
+            bool any_digit = false;
+            size_t k = start;
+            for (; k < end; ++k) {
                 const char c = value[k];
                 if (c >= '0' && c <= '9') {
                     ++group;
+                    any_digit = true;
                     if (parsed <= cap)
                         parsed = parsed * 10 +
                                  static_cast<uint64_t>(c - '0');
                     continue;
                 }
+                if (c == '.') break;
                 if (c != ',' && c != '_') return false;
                 if (separator == '\0')
                     separator = c;
@@ -536,7 +553,26 @@ VrRunOptions parse_vr_run_args(
                 grouped = true;
                 group = 0;
             }
-            return !grouped || group == 3;
+            if (!any_digit || (grouped && group != 3))
+                return false;
+            parsed *= 1000;
+            if (k >= end) return true;
+            // Fraction: 1-3 digits, then the end.
+            const size_t frac_start = k + 1;
+            if (frac_start >= end ||
+                end - frac_start > 3)
+                return false;
+            uint64_t frac = 0;
+            for (size_t f = frac_start; f < end; ++f) {
+                if (value[f] < '0' || value[f] > '9')
+                    return false;
+                frac = frac * 10 +
+                       static_cast<uint64_t>(value[f] - '0');
+            }
+            for (size_t f = end - frac_start; f < 3; ++f)
+                frac *= 10;
+            parsed += frac;
+            return true;
         };
     for (size_t i = 0; i < args.size(); ++i) {
         std::string arg = normalize_underscore(
@@ -691,7 +727,7 @@ VrRunOptions parse_vr_run_args(
                 value, kSustainedVrMaxFrames, parsed,
                 kFrameUnits,
                 sizeof(kFrameUnits) / sizeof(kFrameUnits[0]));
-            if (!numeric)
+            if (!numeric || parsed % 1000 != 0)
                 return fail(
                     "argument '--vr-frames' value '" + value +
                     "' is not a frame count (1.." +
@@ -701,13 +737,15 @@ VrRunOptions parse_vr_run_args(
                 return fail(
                     "argument '--vr-frames' value '" + value +
                     "' is zero frames — nothing to run");
-            if (parsed > kSustainedVrMaxFrames)
+            if (parsed >
+                static_cast<uint64_t>(kSustainedVrMaxFrames) * 1000)
                 return fail(
                     "argument '--vr-frames' value '" + value +
                     "' exceeds the sustained-run cap of " +
                     std::to_string(kSustainedVrMaxFrames) +
                     " frames");
-            explicit_frames = static_cast<uint32_t>(parsed);
+            explicit_frames =
+                static_cast<uint32_t>(parsed / 1000);
         } else if (arg == "--vr-seconds" ||
                    arg.rfind("--vr-seconds=", 0) == 0) {
             // M19.59: duration form of the explicit count —
@@ -745,7 +783,10 @@ VrRunOptions parse_vr_run_args(
                             parsed, kSecondUnits,
                             sizeof(kSecondUnits) /
                                 sizeof(kSecondUnits[0]));
-            if (!numeric)
+            if (!numeric ||
+                (parsed * kSustainedVrFramesPerSecond) %
+                        1000 !=
+                    0)
                 return fail(
                     "argument '--vr-seconds' value '" +
                     value +
@@ -758,7 +799,8 @@ VrRunOptions parse_vr_run_args(
                     "argument '--vr-seconds' value '" +
                     value +
                     "' is zero seconds — nothing to run");
-            if (parsed > kSustainedVrMaxSeconds)
+            if (parsed >
+                static_cast<uint64_t>(kSustainedVrMaxSeconds) * 1000)
                 return fail(
                     "argument '--vr-seconds' value '" +
                     value +
@@ -766,8 +808,11 @@ VrRunOptions parse_vr_run_args(
                     std::to_string(
                         kSustainedVrMaxSeconds) +
                     " seconds");
-            explicit_seconds =
-                static_cast<uint32_t>(parsed);
+            explicit_seconds = parsed / 1000.0;
+            explicit_duration_frames =
+                static_cast<uint32_t>(
+                    parsed * kSustainedVrFramesPerSecond /
+                    1000);
         } else if (arg == "--vr-minutes" ||
                    arg.rfind("--vr-minutes=", 0) == 0) {
             // M19.60: minute granularity of the duration
@@ -804,7 +849,10 @@ VrRunOptions parse_vr_run_args(
                             parsed, kMinuteUnits,
                             sizeof(kMinuteUnits) /
                                 sizeof(kMinuteUnits[0]));
-            if (!numeric)
+            if (!numeric ||
+                (parsed * 60 * kSustainedVrFramesPerSecond) %
+                        1000 !=
+                    0)
                 return fail(
                     "argument '--vr-minutes' value '" +
                     value +
@@ -817,7 +865,8 @@ VrRunOptions parse_vr_run_args(
                     "argument '--vr-minutes' value '" +
                     value +
                     "' is zero minutes — nothing to run");
-            if (parsed > kSustainedVrMaxMinutes)
+            if (parsed >
+                static_cast<uint64_t>(kSustainedVrMaxMinutes) * 1000)
                 return fail(
                     "argument '--vr-minutes' value '" +
                     value +
@@ -825,8 +874,11 @@ VrRunOptions parse_vr_run_args(
                     std::to_string(
                         kSustainedVrMaxMinutes) +
                     " minutes");
-            explicit_minutes =
-                static_cast<uint32_t>(parsed);
+            explicit_minutes = parsed / 1000.0;
+            explicit_duration_frames =
+                static_cast<uint32_t>(
+                    parsed * 60 *
+                    kSustainedVrFramesPerSecond / 1000);
         } else if (arg.rfind("--", 0) == 0 &&
                    arg.find('=') != std::string::npos &&
                    (arg.substr(0, arg.find('=')) ==
@@ -956,13 +1008,11 @@ VrRunOptions parse_vr_run_args(
     } else if (saw_minutes) {
         options.sustained = true;
         options.vr_minutes = explicit_minutes;
-        options.frames = explicit_minutes * 60 *
-                         kSustainedVrFramesPerSecond;
+        options.frames = explicit_duration_frames;
     } else if (saw_seconds) {
         options.sustained = true;
         options.vr_seconds = explicit_seconds;
-        options.frames = explicit_seconds *
-                         kSustainedVrFramesPerSecond;
+        options.frames = explicit_duration_frames;
     } else if (saw_frames) {
         // M19.62: name the source flag in the summary,
         // like the duration forms — a hardware-run log
@@ -1053,6 +1103,22 @@ std::string vr_run_options_summary(
     if (options.version && options.error.empty())
         return "VR run: version requested "
                "(no probe or VR run)";
+    // M19.80: fractional durations print as typed
+    // (0.5, not 0.500000); whole counts stay whole.
+    const auto count_text = [](double count) {
+        const uint64_t milli =
+            static_cast<uint64_t>(count * 1000 + 0.5);
+        std::string text = std::to_string(milli / 1000);
+        if (milli % 1000 != 0) {
+            std::string frac =
+                std::to_string(milli % 1000 + 1000)
+                    .substr(1);
+            while (!frac.empty() && frac.back() == '0')
+                frac.pop_back();
+            text += "." + frac;
+        }
+        return text;
+    };
     std::string out =
         std::string("VR run: ") +
         (options.sustained ? "sustained, " : "probe, ") +
@@ -1063,12 +1129,12 @@ std::string vr_run_options_summary(
         out += options.probe ? " (--probe)" : " (no --vr)";
     else if (options.vr_minutes > 0)
         out += " (--vr-minutes " +
-               std::to_string(options.vr_minutes) + " at " +
+               count_text(options.vr_minutes) + " at " +
                std::to_string(kSustainedVrFramesPerSecond) +
                " Hz)";
     else if (options.vr_seconds > 0)
         out += " (--vr-seconds " +
-               std::to_string(options.vr_seconds) + " at " +
+               count_text(options.vr_seconds) + " at " +
                std::to_string(kSustainedVrFramesPerSecond) +
                " Hz)";
     else if (options.vr_frames > 0)
@@ -1233,7 +1299,14 @@ std::string vr_run_usage_text() {
            "(long forms\n"
            "too); a mismatched unit "
            "(\"--vr-frames=60s\") is named\n"
-           "not-a-count, never converted.\n";
+           "not-a-count, never converted.\n"
+           "A count may carry a decimal fraction: "
+           "\"--vr-minutes=0.5\"\n"
+           "and \"--vr-seconds=1.5\" are honoured when "
+           "they land on a\n"
+           "whole frame; a fraction of a frame "
+           "(\"--vr-frames=60.5\")\n"
+           "is named not-a-count, never rounded.\n";
 }
 
 std::string vr_run_version_text() {

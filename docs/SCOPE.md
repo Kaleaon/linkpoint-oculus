@@ -2504,6 +2504,27 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.80 Fractional counts
+  (Dec 22, 2026): a count may carry a decimal
+  fraction — `--vr-minutes=0.5`, `--vr-seconds=1.5`,
+  and `--vr-frames=60.0` (likewise the space/colon/
+  slash/single-dash forms, with plus/grouping/
+  padding/unit suffix) — instead of a not-a-count
+  fallback to the probe run. Only a fraction landing
+  on a whole frame converts: a fraction of a frame
+  (`60.5` frames, `0.01` seconds) stays not-a-count,
+  never rounded, as do a trailing/leading point,
+  more than three fractional digits, and a second
+  point. Fractional over-cap and zero keep their
+  named errors naming the value as typed; the
+  summary names the fraction as typed. Plain digits
+  unchanged; after `--` ignored. Usage text names
+  it. 8 new harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console `--vr-minutes=0.5`
+  exercised locally. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
