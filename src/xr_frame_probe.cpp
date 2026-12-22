@@ -122,13 +122,16 @@ VrRunOptions parse_vr_run_args(
     bool saw_help = false;
     bool saw_version = false;
     bool saw_probe = false;
+    bool saw_seconds = false;
     uint32_t explicit_frames = 0;
+    uint32_t explicit_seconds = 0;
     const auto fail = [&options](const std::string& error) {
         // Probe fallback: a typo never silently long-runs.
         options.sustained = false;
         options.help = false;
         options.version = false;
         options.probe = false;
+        options.vr_seconds = 0;
         options.frames = kVrRunProbeFrames;
         options.error = error;
         return options;
@@ -209,21 +212,87 @@ VrRunOptions parse_vr_run_args(
                     std::to_string(kSustainedVrMaxFrames) +
                     " frames");
             explicit_frames = static_cast<uint32_t>(parsed);
+        } else if (arg == "--vr-seconds" ||
+                   arg.rfind("--vr-seconds=", 0) == 0) {
+            // M19.59: duration form of the explicit count —
+            // a hardware-run script asks for minutes, not
+            // frame arithmetic. Equals form is the same
+            // flag, duplicates counted across both forms.
+            if (saw_seconds)
+                return fail(
+                    "duplicate argument '--vr-seconds'");
+            saw_seconds = true;
+            std::string value;
+            if (arg == "--vr-seconds") {
+                if (i + 1 >= args.size())
+                    return fail(
+                        "argument '--vr-seconds' needs a "
+                        "second count (1.." +
+                        std::to_string(
+                            kSustainedVrMaxSeconds) +
+                        ")");
+                value = args[++i];
+            } else {
+                value = arg.substr(
+                    std::string("--vr-seconds=").size());
+            }
+            uint64_t parsed = 0;
+            bool numeric = !value.empty();
+            for (const char ch : value) {
+                if (ch < '0' || ch > '9') {
+                    numeric = false;
+                    break;
+                }
+                if (parsed <= kSustainedVrMaxSeconds)
+                    parsed = parsed * 10 +
+                             static_cast<uint64_t>(ch - '0');
+            }
+            if (!numeric)
+                return fail(
+                    "argument '--vr-seconds' value '" +
+                    value +
+                    "' is not a second count (1.." +
+                    std::to_string(
+                        kSustainedVrMaxSeconds) +
+                    ")");
+            if (parsed == 0)
+                return fail(
+                    "argument '--vr-seconds' value '0' "
+                    "is zero seconds — nothing to run");
+            if (parsed > kSustainedVrMaxSeconds)
+                return fail(
+                    "argument '--vr-seconds' value '" +
+                    value +
+                    "' exceeds the sustained-run cap of " +
+                    std::to_string(
+                        kSustainedVrMaxSeconds) +
+                    " seconds");
+            explicit_seconds =
+                static_cast<uint32_t>(parsed);
         } else {
             return fail("unknown argument '" + arg +
                         "' (expected --help, --version, "
-                        "--probe, --vr, or --vr-frames N / "
-                        "--vr-frames=N)");
+                        "--probe, --vr, --vr-frames N / "
+                        "--vr-frames=N, or --vr-seconds N / "
+                        "--vr-seconds=N)");
         }
     }
-    if (saw_probe && (saw_vr || saw_frames) &&
+    if (saw_frames && saw_seconds && !saw_help &&
+        !saw_version) {
+        // Two explicit counts: which one bounds the run is
+        // ambiguous — name it, never guess.
+        return fail(
+            "argument '--vr-seconds' cannot combine with "
+            "'--vr-frames'");
+    }
+    if (saw_probe && (saw_vr || saw_frames || saw_seconds) &&
         !saw_help && !saw_version) {
         // Explicit probe plus a sustained flag is ambiguous
         // about which run was meant — name it and fall back
         // to the probe run rather than guessing long.
         return fail(
             "argument '--probe' cannot combine with "
-            "'--vr' / '--vr-frames'");
+            "'--vr' / '--vr-frames' / '--vr-seconds'");
     }
     if (saw_help) {
         // Help wins over version and over a sustained flag:
@@ -237,6 +306,11 @@ VrRunOptions parse_vr_run_args(
         options.version = true;
         options.sustained = false;
         options.frames = kVrRunProbeFrames;
+    } else if (saw_seconds) {
+        options.sustained = true;
+        options.vr_seconds = explicit_seconds;
+        options.frames = explicit_seconds *
+                         kSustainedVrFramesPerSecond;
     } else if (saw_frames) {
         options.sustained = true;
         options.frames = explicit_frames;
@@ -266,19 +340,26 @@ std::string vr_run_options_summary(
         out += " (argument error: " + options.error + ")";
     else if (!options.sustained)
         out += options.probe ? " (--probe)" : " (no --vr)";
+    else if (options.vr_seconds > 0)
+        out += " (--vr-seconds " +
+               std::to_string(options.vr_seconds) + " at " +
+               std::to_string(kSustainedVrFramesPerSecond) +
+               " Hz)";
     return out;
 }
 
 std::string vr_run_usage_text() {
     return "Usage: linkpoint-oculus [--probe] [--vr] "
-           "[--vr-frames N] [--help] [--version]\n"
+           "[--vr-frames N] [--vr-seconds N] [--help] "
+           "[--version]\n"
            "\n"
            "  (no arguments)  Probe run: startup checks, "
            "then the mirror window.\n"
            "  --probe         The same probe run, "
            "explicitly chosen. Cannot\n"
            "                  combine with --vr / "
-           "--vr-frames.\n"
+           "--vr-frames /\n"
+           "                  --vr-seconds.\n"
            "  --vr            Sustained VR run, " +
            std::to_string(kSustainedVrDefaultFrames) +
            " frames.\n"
@@ -289,6 +370,18 @@ std::string vr_run_usage_text() {
            "                  the explicit count wins. "
            "The --vr-frames=N\n"
            "                  form is the same flag.\n"
+           "  --vr-seconds N  Sustained VR run for N "
+           "seconds at " +
+           std::to_string(kSustainedVrFramesPerSecond) +
+           " Hz (1.." +
+           std::to_string(kSustainedVrMaxSeconds) +
+           "),\n"
+           "                  converted to frames. May "
+           "combine with --vr;\n"
+           "                  cannot combine with "
+           "--vr-frames. The\n"
+           "                  --vr-seconds=N form is the "
+           "same flag.\n"
            "  --help, -h      Print this usage and exit; "
            "no diagnostics, probe,\n"
            "                  DLL load, or VR session "

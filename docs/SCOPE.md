@@ -2041,6 +2041,34 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.59 `--vr-seconds N` duration form
+  (Dec 22, 2026): a hardware-run script can
+  now ask for minutes instead of doing frame
+  arithmetic. `--vr-seconds N` (or
+  `--vr-seconds=N`, the same flag, duplicates
+  counted across both forms) is a sustained
+  run at N x 90 frames (1..600 s; the cap is
+  the frame cap, 600 x 90 = 54000), summary
+  "VR run: sustained, 5400 frames
+  (--vr-seconds 60 at 90 Hz)" naming the
+  conversion — the frame count is what is
+  bounded, so an 80 Hz Rift S runs
+  proportionally longer in wall time. It may
+  combine with `--vr` (explicit count wins);
+  combining it with `--vr-frames` (two
+  explicit counts) or `--probe` is a named
+  conflict with probe fallback, help/version
+  still win over it, and empty/zero/
+  non-numeric/over-cap values keep the named
+  probe fallback. Usage text and the
+  unknown-argument error name it. 8 new
+  harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console `--vr-seconds=2`
+  exercised locally (sustained, 180 frames;
+  no runtime here). UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

@@ -1700,6 +1700,30 @@ in the startup log; no runtime here).
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.59 `--vr-seconds N` duration form
+
+The parser recognises `--vr-seconds N` and
+`--vr-seconds=N` as the same flag: a
+sustained run at N x 90 frames (1..600 s,
+cap equal to the frame cap), summary naming
+the conversion ("--vr-seconds 60 at 90 Hz")
+so the bounded frame count stays explicit.
+It may combine with `--vr` (explicit count
+wins); combining with `--vr-frames` or
+`--probe` is a named conflict with probe
+fallback, duplicates are counted across
+both forms, help/version win over it, and
+bad values keep the named probe fallback.
+Usage text and the unknown-argument error
+name it. Console `--vr-seconds=2`
+exercised locally (sustained, 180 frames;
+no runtime here).
+
+8 new harness checks (stub 10213 / 0, SDK
+10210 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

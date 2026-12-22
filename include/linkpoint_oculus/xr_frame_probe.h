@@ -93,6 +93,14 @@ constexpr uint32_t kFrameProbeMaxFrames = 90;
 constexpr uint32_t kVrRunProbeFrames = 30;
 constexpr uint32_t kSustainedVrDefaultFrames = 5400;
 constexpr uint32_t kSustainedVrMaxFrames = 54000;
+// M19.59: --vr-seconds N names a sustained run by duration
+// instead of frame arithmetic, converted at the Rift's
+// 90 Hz (a Rift S at 80 Hz runs proportionally longer in
+// wall time — the frame count, named in the summary, is
+// what is actually bounded). The cap is the frame cap:
+// 600 s x 90 = kSustainedVrMaxFrames.
+constexpr uint32_t kSustainedVrFramesPerSecond = 90;
+constexpr uint32_t kSustainedVrMaxSeconds = 600;
 
 // Pure guard for a loop target: 1..kSustainedVrMaxFrames.
 // Returns every problem by name; empty = the loop may run.
@@ -116,15 +124,19 @@ uint32_t frame_ready_max_event_polls(uint32_t max_frames);
 // given. `probe` (M19.58) means --probe was given explicitly:
 // the same 30-frame probe run as no arguments, named as
 // chosen rather than defaulted; it cannot combine with a
-// sustained flag. On any parse error `error` names it and the
-// options fall back to the probe run (not sustained, not
-// help, not version, not explicit probe, kVrRunProbeFrames)
-// — a typo never silently long-runs.
+// sustained flag. `vr_seconds` (M19.59) is the explicit
+// --vr-seconds count when that flag chose the frame count,
+// else 0, so the summary can name the conversion. On any
+// parse error `error` names it and the options fall back to
+// the probe run (not sustained, not help, not version, not
+// explicit probe, vr_seconds 0, kVrRunProbeFrames) — a typo
+// never silently long-runs.
 struct VrRunOptions {
     bool sustained = false;
     bool help = false;
     bool version = false;
     bool probe = false;
+    uint32_t vr_seconds = 0;
     uint32_t frames = kVrRunProbeFrames;
     std::string error;
 };
@@ -138,7 +150,12 @@ struct VrRunOptions {
 // form --vr-frames=N, M19.57 — the same flag, duplicates
 // counted across both forms) = sustained at N
 // (1..kSustainedVrMaxFrames, even at or below the probe
-// bound — explicit means sustained); --help / -h = usage
+// bound — explicit means sustained); --vr-seconds N (or
+// --vr-seconds=N, M19.59) = sustained at N x
+// kSustainedVrFramesPerSecond frames (1..600 s; combining
+// it with --vr-frames is a named conflict — two explicit
+// counts — while --vr may combine and the explicit count
+// wins); --help / -h = usage
 // only; --version / -V = version only. --vr and --vr-frames
 // may combine (the explicit count wins); help and version
 // may combine with either and with each other (help wins
@@ -154,7 +171,8 @@ VrRunOptions parse_vr_run_args(
 // (no --vr)", "VR run: probe, 30 frames (--probe)",
 // "VR run: help requested (no probe or VR
 // run)", "VR run: version requested (no probe or VR
-// run)", or "VR run: probe, 30 frames (argument error:
+// run)", "VR run: sustained, 5400 frames (--vr-seconds 60
+// at 90 Hz)", or "VR run: probe, 30 frames (argument error:
 // <error>)".
 std::string vr_run_options_summary(const VrRunOptions& options);
 
