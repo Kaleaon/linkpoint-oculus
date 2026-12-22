@@ -1928,6 +1928,23 @@ locally (named probe fallback; no runtime here).
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.70 Windows command-line splitter pinned
+
+The wWinMain splitter is now the pure
+`split_vr_run_command_line`, harness-pinned on every
+platform: space/tab separate, double quotes group
+(empty pair = named empty argument, adjacent quotes
+join, unterminated quote groups to the end),
+backslash ordinary, non-ASCII becomes '?' and is
+named as unknown. Semantics unchanged from the
+Windows-only original. Usage text names the
+quoting. Console `--help` exercised locally.
+
+8 new harness checks (stub 10301 / 0, SDK
+10298 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

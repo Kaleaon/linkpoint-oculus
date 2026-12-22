@@ -311,39 +311,6 @@ std::vector<std::string> startup_lines(
     return lines;
 }
 
-#if defined(_WIN32)
-// Splits the wWinMain command line into ASCII arguments for
-// parse_vr_run_args: whitespace-separated, double quotes
-// group, non-ASCII becomes '?' so it parses as an unknown
-// argument and is named, never silently dropped.
-std::vector<std::string> command_line_args(PWSTR command_line) {
-    std::vector<std::string> args;
-    if (!command_line) return args;
-    std::string current;
-    bool quoted = false;
-    bool in_arg = false;
-    for (const wchar_t* p = command_line;; ++p) {
-        const wchar_t c = *p;
-        if (c == L'\0' ||
-            (!quoted && (c == L' ' || c == L'\t'))) {
-            if (in_arg) args.push_back(current);
-            current.clear();
-            in_arg = false;
-            if (c == L'\0') break;
-        } else if (c == L'"') {
-            quoted = !quoted;
-            in_arg = true;
-        } else {
-            in_arg = true;
-            current.push_back(
-                c >= 0x20 && c < 0x7f
-                    ? static_cast<char>(c)
-                    : '?');
-        }
-    }
-    return args;
-}
-#endif
 
 #if defined(_WIN32)
 // M19.55/M19.56: the Windows entry is a GUI-subsystem app
@@ -423,7 +390,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command_line,
                     int) {
     const lpoculus::VrRunOptions options =
         lpoculus::parse_vr_run_args(
-            command_line_args(command_line));
+            lpoculus::split_vr_run_command_line(
+                command_line ? command_line : L""));
     if (options.help) {
         show_text_message_box(
             lpoculus::vr_run_usage_text(),

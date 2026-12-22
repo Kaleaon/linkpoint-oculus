@@ -662,6 +662,38 @@ VrRunOptions parse_vr_run_args(
     return options;
 }
 
+std::vector<std::string> split_vr_run_command_line(
+    const std::wstring& command_line) {
+    // M19.70: the wWinMain splitter, verbatim semantics,
+    // now pure and harness-pinned (see the header).
+    std::vector<std::string> args;
+    std::string current;
+    bool quoted = false;
+    bool in_arg = false;
+    for (size_t i = 0;; ++i) {
+        const wchar_t c =
+            i < command_line.size() ? command_line[i]
+                                    : L'\0';
+        if (c == L'\0' ||
+            (!quoted && (c == L' ' || c == L'\t'))) {
+            if (in_arg) args.push_back(current);
+            current.clear();
+            in_arg = false;
+            if (c == L'\0') break;
+        } else if (c == L'"') {
+            quoted = !quoted;
+            in_arg = true;
+        } else {
+            in_arg = true;
+            current.push_back(
+                c >= 0x20 && c < 0x7f
+                    ? static_cast<char>(c)
+                    : '?');
+        }
+    }
+    return args;
+}
+
 std::string vr_run_options_summary(
     const VrRunOptions& options) {
     if (options.help && options.error.empty())
@@ -793,7 +825,12 @@ std::string vr_run_usage_text() {
            "bare flag name such\n"
            "as \"vr\" suggests '--vr', never runs "
            "it); after \"--\" it\n"
-           "is ignored like everything else.\n";
+           "is ignored like everything else.\n"
+           "On Windows, double quotes group one "
+           "argument on the command\n"
+           "line; an empty pair (\"\") is an empty "
+           "argument and is named\n"
+           "as such.\n";
 }
 
 std::string vr_run_version_text() {

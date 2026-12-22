@@ -2292,6 +2292,25 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.70 Windows command-line splitter pinned
+  (Dec 22, 2026): the wWinMain command-line splitter
+  moved out of the Windows-only entry point into the
+  pure `split_vr_run_command_line`, so its quoting
+  rules are harness-pinned on every platform instead
+  of only exercised on a real Windows box. Semantics
+  unchanged: space/tab separate, double quotes group
+  (an empty pair is an empty argument, which the
+  parser names), adjacent quotes join one argument,
+  an unterminated quote groups to the end, backslash
+  is ordinary, and any non-ASCII character becomes
+  '?' so it is named as unknown, never silently
+  dropped. Usage text names the quoting. 8 new
+  harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console `--help` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

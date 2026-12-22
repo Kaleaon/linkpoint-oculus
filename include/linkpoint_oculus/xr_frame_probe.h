@@ -217,6 +217,20 @@ struct VrRunOptions {
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 
+// Splits a Windows wWinMain command line into ASCII
+// arguments for parse_vr_run_args (M19.70 — moved out of
+// the Windows-only entry point so the quoting rules are
+// harness-pinned on every platform, not only exercised
+// on a real Windows box): whitespace (space/tab)
+// separates, double quotes group (an empty pair is an
+// empty argument, which the parser then names), an
+// unterminated quote groups to the end, and any
+// non-ASCII character becomes '?' so it parses as an
+// unknown argument and is named, never silently
+// dropped. Backslash is an ordinary character.
+std::vector<std::string> split_vr_run_command_line(
+    const std::wstring& command_line);
+
 // One human line naming the chosen mode, e.g. "VR run:
 // sustained, 5400 frames (--vr)", "VR run: sustained, 60
 // frames (--vr-frames 60)", "VR run: probe, 30 frames

@@ -4910,6 +4910,71 @@ int main(int argc, char** argv) {
                       "No positional arguments") !=
                       std::string::npos,
               "vrrun: positional after -- ignored, usage");
+        // M19.70: the Windows command-line splitter is
+        // pure and pinned here, not only on Windows.
+        check(split_vr_run_command_line(L"").empty() &&
+                  split_vr_run_command_line(L"  \t ")
+                      .empty() &&
+                  parse_vr_run_args(
+                      split_vr_run_command_line(L""))
+                      .error.empty(),
+              "vrrun: empty command line is probe");
+        check(parse_vr_run_args(
+                      split_vr_run_command_line(L"--vr"))
+                      .sustained &&
+                  parse_vr_run_args(
+                      split_vr_run_command_line(
+                          L"  --vr-frames\t 60  "))
+                          .frames == 60,
+              "vrrun: split spaces/tabs parse");
+        check(parse_vr_run_args(split_vr_run_command_line(
+                      L"\"--vr-frames=60\""))
+                      .frames == 60 &&
+                  parse_vr_run_args(
+                      split_vr_run_command_line(
+                          L"--vr-frames \"60\""))
+                          .frames == 60,
+              "vrrun: quoted flag/value parse");
+        check(split_vr_run_command_line(L"\"\"").size() ==
+                      1 &&
+                  falls_back(parse_vr_run_args(
+                      split_vr_run_command_line(
+                          L"\"\""))) &&
+                  parse_vr_run_args(
+                      split_vr_run_command_line(L"\"\""))
+                          .error.find(
+                              "unexpected empty") !=
+                      std::string::npos,
+              "vrrun: empty quotes named empty arg");
+        check(split_vr_run_command_line(
+                      L"\"--vr frames\"")
+                      .size() == 1 &&
+                  falls_back(parse_vr_run_args(
+                      split_vr_run_command_line(
+                          L"\"--vr frames\""))),
+              "vrrun: quoted space is one argument");
+        check(split_vr_run_command_line(
+                      L"--vr\"-frames=60\"") ==
+                      std::vector<std::string>{
+                          "--vr-frames=60"} &&
+                  parse_vr_run_args(
+                      split_vr_run_command_line(
+                          L"--vr\"-frames=60\""))
+                          .frames == 60,
+              "vrrun: adjacent quotes join argument");
+        check(split_vr_run_command_line(L"--vr\xe9") ==
+                      std::vector<std::string>{"--vr?"} &&
+                  falls_back(parse_vr_run_args(
+                      split_vr_run_command_line(
+                          L"--vr\xe9"))),
+              "vrrun: non-ASCII becomes named ?");
+        check(parse_vr_run_args(split_vr_run_command_line(
+                      L"\"--vr"))
+                      .sustained &&
+                  vr_run_usage_text().find(
+                      "double quotes group") !=
+                      std::string::npos,
+              "vrrun: unterminated quote, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
