@@ -1586,6 +1586,34 @@ distance is unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.54 height numerals
+
+Flat vertical numerals "1" / "2" stand just
+east of the M19.53 ruler pole, facing the
+origin, so the metre marks are named rather
+than counted band by band: built-in 5x7
+glyphs, one quad per lit pixel (24 quads),
+pixel 0.03 m (digit 0.15 x 0.21 m), left edge
+0.04 m east of the pole face on the plane of
+its south face. "1" centres on the 1.0 m band
+boundary; "2" top-aligns with the 2.0 m pole
+top instead of centring on it, so it does not
+overhang. They join the scene at creation,
+static. Created after the height ruler, before
+the controller grips (teleport marker stays
+last-created / first-torn-down), torn down
+after the grips, before the height ruler;
+shared cube material, summary names them in
+every shape. CI's filament-windows job is the
+compile/link proof; no runtime draws the
+labels, so legibility at headset distance is
+unexercised.
+
+8 new harness checks (stub 10173/0, SDK
+10170/0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

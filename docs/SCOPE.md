@@ -1905,6 +1905,46 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.54 Height numerals beside the ruler
+  pole (Dec 21, 2026): the M19.53 pole has bands
+  but no numbers, so eye height still had to be
+  counted. Flat vertical glyph labels "1" / "2"
+  from the built-in 5x7 glyph table (digits from
+  M19.52, existing glyphs unchanged; 24 glyph
+  quads), pixel 0.03 m (digit 0.15 x 0.21 m,
+  legible at the pole's 2.33 m from spawn),
+  placed just east of the pole face (left edge
+  x = 1.28, plane z = -1.96) facing the origin
+  (+z, unmirrored, CCW from the front). "1" is
+  centred on the 1.0 m band boundary; "2" is
+  top-aligned with the 2.0 m pole top rather
+  than centred on it, so it does not overhang
+  and claim height the pole does not have.
+  Vertex colours (the distance numerals' pale
+  blue-grey), white uColor, shared cube
+  material, own buffers/entity, in the scene
+  from creation with no toggle and no per-frame
+  update; created after the height ruler and
+  before the controller grips so the teleport
+  marker stays last-created / first-torn-down,
+  torn down after the grips, before the height
+  ruler. Pure plan refuses bad parameters by
+  name (non-finite / non-positive pixel or gap
+  east of the pole, so the label would cross
+  the pole footprint; label heights non-finite,
+  off a band boundary, below the ground, above
+  the pole top, or overlapping; crossing the
+  +/-8 m grid edge; inside the panel footprint
+  or the spinning cube's swept footprint; empty
+  material); custom parameters supported.
+  Summary names the height labels in every
+  shape. 8 new harness checks; stub 10173/0,
+  SDK 10170/0. No runtime here, so label
+  rendering / legibility not exercised. Next is
+  first hardware run. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

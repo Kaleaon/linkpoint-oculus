@@ -43,6 +43,7 @@
 // M19.51: same for the teleport range ring.
 // M19.52: same for the distance labels.
 // M19.53: same for the height ruler.
+// M19.54: same for the height labels.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
 #include "linkpoint_oculus/filament_controller_plan.h"
@@ -512,6 +513,19 @@ static std::string height_ruler_segment(
                : ", height ruler not created";
 }
 
+// M19.54: the height-labels segment, appended
+// after the height-ruler segment in every
+// summary shape. The labels are static and in
+// the scene from creation, so there is no
+// per-frame count: created says in scene,
+// otherwise not created plainly.
+static std::string height_labels_segment(
+    const FilamentFrameProbe& probe) {
+    return probe.height_labels_created
+               ? ", height labels in scene"
+               : ", height labels not created";
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -553,6 +567,7 @@ static std::string touch_segment(
         out += teleport_range_ring_segment(probe);
         out += distance_labels_segment(probe);
         out += height_ruler_segment(probe);
+        out += height_labels_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -581,6 +596,7 @@ static std::string touch_segment(
         out += teleport_range_ring_segment(probe);
         out += distance_labels_segment(probe);
         out += height_ruler_segment(probe);
+        out += height_labels_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -609,6 +625,7 @@ static std::string touch_segment(
     out += teleport_range_ring_segment(probe);
     out += distance_labels_segment(probe);
     out += height_ruler_segment(probe);
+    out += height_labels_segment(probe);
     return out;
 }
 
@@ -1076,6 +1093,8 @@ FilamentFrameProbe probe_filament_frame(
                     scene->distance_labels_created();
                 out.height_ruler_created =
                     scene->height_ruler_created();
+                out.height_labels_created =
+                    scene->height_labels_created();
                 out.controller_grips_created =
                     scene->controller_grips_created();
             } else {

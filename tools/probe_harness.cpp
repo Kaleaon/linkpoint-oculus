@@ -254,6 +254,7 @@
 #include "linkpoint_oculus/filament_teleport_range_ring_plan.h"
 #include "linkpoint_oculus/filament_distance_labels_plan.h"
 #include "linkpoint_oculus/filament_height_ruler_plan.h"
+#include "linkpoint_oculus/filament_height_labels_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -4989,6 +4990,7 @@ int main(int argc, char** argv) {
                   "created, teleport range ring not "
                   "created, distance labels not "
                   "created, height ruler not "
+                  "created, height labels not "
                   "created; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
@@ -5045,6 +5047,7 @@ int main(int argc, char** argv) {
                   "created, teleport range ring not "
                   "created, distance labels not "
                   "created, height ruler not "
+                  "created, height labels not "
                   "created",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
@@ -10796,6 +10799,319 @@ int main(int argc, char** argv) {
                                     "created") !=
                           std::string::npos,
                   "height ruler: summary segment");
+        }
+
+        // --- M19.54: height numerals ---------------
+        // Flat vertical 1/2 east of the ruler pole;
+        // named refusals
+        // (filament_height_labels_plan.h).
+        {
+            auto nearf = [](double a, double b) {
+                return std::fabs(a - b) < 1e-6;
+            };
+            const FilamentHeightLabelsPlan labels_plan =
+                build_filament_height_labels_plan(4096);
+            check(labels_plan.ready() &&
+                      kFilamentHeightLabelCount == 2 &&
+                      labels_plan.label_quad_counts[0] ==
+                          10 &&
+                      labels_plan.label_quad_counts[1] ==
+                          14 &&
+                      labels_plan.vertices.size() == 96 &&
+                      labels_plan.indices.size() == 144 &&
+                      nearf(labels_plan.u_color[0], 1.0) &&
+                      nearf(labels_plan.u_color[1], 1.0) &&
+                      nearf(labels_plan.u_color[2], 1.0) &&
+                      nearf(labels_plan.u_color[3], 1.0) &&
+                      filament_height_labels_plan_summary(
+                          labels_plan)
+                              .find("2 labels (1/2) east "
+                                    "of the height "
+                                    "ruler, 24 glyph "
+                                    "quads") !=
+                          std::string::npos,
+                  "height labels: counts, white uColor");
+            // Placement: pixel 0.03 (digit 0.15 x
+            // 0.21), left edge 0.04 east of the pole
+            // face (x 1.28..1.43), plane on the
+            // pole's south face (z -1.96), "1"
+            // centred on 1.0 (y 0.895..1.105), "2"
+            // top-aligned with the 2.0 pole top
+            // (y 1.79..2.0, no overhang).
+            bool geometry_ok =
+                nearf(kFilamentHeightLabelPixelM,
+                      0.03) &&
+                nearf(kFilamentHeightLabelGapM, 0.04) &&
+                nearf(kFilamentHeightLabelLeftXM,
+                      1.28) &&
+                nearf(kFilamentHeightLabelPlaneZM,
+                      -1.96) &&
+                nearf(kFilamentHeightLabelOneCenterYM,
+                      1.0) &&
+                nearf(kFilamentHeightLabelTwoTopYM,
+                      kFilamentHeightRulerTotalHeightM);
+            double min_y[2] = {1e9, 1e9};
+            double max_y[2] = {-1e9, -1e9};
+            for (size_t i = 0;
+                 i < labels_plan.vertices.size(); ++i) {
+                const auto& vertex =
+                    labels_plan.vertices[i];
+                const size_t label = i < 40 ? 0 : 1;
+                min_y[label] = std::min(
+                    min_y[label],
+                    static_cast<double>(
+                        vertex.position[1]));
+                max_y[label] = std::max(
+                    max_y[label],
+                    static_cast<double>(
+                        vertex.position[1]));
+                geometry_ok = geometry_ok &&
+                    vertex.position[0] >= 1.28 - 1e-6 &&
+                    vertex.position[0] <= 1.43 + 1e-6 &&
+                    nearf(vertex.position[2], -1.96);
+            }
+            geometry_ok = geometry_ok &&
+                nearf(min_y[0], 0.895) &&
+                nearf(max_y[0], 1.105) &&
+                nearf((min_y[0] + max_y[0]) / 2.0,
+                      1.0) &&
+                nearf(min_y[1], 1.79) &&
+                nearf(max_y[1], 2.0);
+            check(geometry_ok,
+                  "height labels: east of pole, 1 "
+                  "centred, 2 top-aligned");
+            // One uniform colour: the distance
+            // numerals' pale blue-grey.
+            bool colours_ok = true;
+            for (const auto& vertex :
+                 labels_plan.vertices)
+                for (int axis = 0; axis < 4; ++axis)
+                    colours_ok = colours_ok &&
+                        nearf(vertex.color[axis],
+                              kFilamentDistanceLabelColor
+                                  [axis]);
+            check(colours_ok,
+                  "height labels: uniform numeral "
+                  "colour");
+            // Every triangle winds CCW from the
+            // front (+z normal, unmirrored from the
+            // origin); indices stay in range and
+            // inside their own label.
+            bool winding_ok = true;
+            for (size_t tri = 0;
+                 tri < labels_plan.indices.size();
+                 tri += 3) {
+                const FilamentCubeVertex* corners[3];
+                for (int corner = 0; corner < 3;
+                     ++corner) {
+                    const uint32_t index =
+                        labels_plan.indices[tri + corner];
+                    winding_ok = winding_ok &&
+                        index <
+                            labels_plan.vertices.size() &&
+                        (tri < 60 ? index < 40
+                                  : index >= 40);
+                    corners[corner] =
+                        &labels_plan.vertices[index];
+                }
+                const double normal_z =
+                    (corners[1]->position[0] -
+                     corners[0]->position[0]) *
+                        (corners[2]->position[1] -
+                         corners[0]->position[1]) -
+                    (corners[1]->position[1] -
+                     corners[0]->position[1]) *
+                        (corners[2]->position[0] -
+                         corners[0]->position[0]);
+                winding_ok =
+                    winding_ok && normal_z > 0.0;
+            }
+            check(winding_ok,
+                  "height labels: CCW from front");
+            // Bounds contain the labels; creation
+            // ends in scene, teardown starts by
+            // leaving it (grips/marker still created
+            // after / torn down before them in the
+            // scene).
+            bool bounds_ok =
+                nearf(labels_plan.bounding_center[0],
+                      1.355) &&
+                nearf(labels_plan.bounding_center[1],
+                      1.4475) &&
+                nearf(labels_plan.bounding_center[2],
+                      -1.96) &&
+                nearf(labels_plan
+                          .bounding_half_extent[0],
+                      0.075) &&
+                nearf(labels_plan
+                          .bounding_half_extent[1],
+                      0.5525) &&
+                nearf(labels_plan
+                          .bounding_half_extent[2],
+                      0.01);
+            for (const auto& vertex :
+                 labels_plan.vertices) {
+                for (int axis = 0; axis < 3; ++axis)
+                    bounds_ok = bounds_ok &&
+                        std::fabs(vertex.position[axis] -
+                                  labels_plan
+                                      .bounding_center[axis]) <=
+                            labels_plan
+                                    .bounding_half_extent[axis] +
+                                1e-6;
+            }
+            check(bounds_ok &&
+                      labels_plan.creation_order.size() ==
+                          6 &&
+                      labels_plan.creation_order.back() ==
+                          FilamentHeightLabelsCreateStep::
+                              kAddToScene &&
+                      labels_plan.teardown_order.size() ==
+                          6 &&
+                      labels_plan.teardown_order.front() ==
+                          FilamentHeightLabelsTeardownStep::
+                              kRemoveFromScene,
+                  "height labels: bounds contain "
+                  "geometry, creation/teardown order");
+            // Refusals by name: empty material,
+            // non-finite / non-positive pixel or
+            // gap (crossing the pole footprint),
+            // non-finite heights, heights off a
+            // band boundary, below the ground, above
+            // the pole top, labels overlapping, or
+            // crossing the grid edge.
+            auto refused =
+                [](const FilamentHeightLabelsParams& p) {
+                    return !build_filament_height_labels_plan(
+                                4096, p)
+                                .ready();
+                };
+            FilamentHeightLabelsParams bad;
+            bad.pixel_m = 0.0;
+            const bool pixel_refused = refused(bad);
+            bad = FilamentHeightLabelsParams();
+            bad.pixel_m = std::nan("");
+            const bool nan_pixel_refused = refused(bad);
+            bad = FilamentHeightLabelsParams();
+            bad.gap_m = 0.0;
+            const bool gap_refused = refused(bad);
+            bad = FilamentHeightLabelsParams();
+            bad.gap_m = -0.1;
+            const bool pole_cross_refused = refused(bad);
+            const std::string pole_blocker =
+                filament_height_labels_plan_summary(
+                    build_filament_height_labels_plan(
+                        4096, bad));
+            bad = FilamentHeightLabelsParams();
+            bad.gap_m = std::nan("");
+            const bool nan_gap_refused = refused(bad);
+            bad = FilamentHeightLabelsParams();
+            bad.one_center_y_m = std::nan("");
+            const bool nan_height_refused =
+                refused(bad);
+            bad = FilamentHeightLabelsParams();
+            bad.one_center_y_m = 1.1;
+            const bool boundary_refused = refused(bad);
+            bad = FilamentHeightLabelsParams();
+            bad.two_top_y_m = 1.9;
+            const bool top_boundary_refused =
+                refused(bad);
+            bad = FilamentHeightLabelsParams();
+            bad.one_center_y_m = 0.0;
+            const bool ground_refused = refused(bad);
+            bad = FilamentHeightLabelsParams();
+            bad.two_top_y_m = 2.25;
+            const bool above_top_refused = refused(bad);
+            bad = FilamentHeightLabelsParams();
+            bad.one_center_y_m = 2.0;
+            const bool one_above_refused = refused(bad);
+            bad = FilamentHeightLabelsParams();
+            bad.pixel_m = 0.1;
+            const bool overlap_refused = refused(bad);
+            bad = FilamentHeightLabelsParams();
+            bad.gap_m = 7.0;
+            const bool grid_refused = refused(bad);
+            check(!build_filament_height_labels_plan(0)
+                       .ready() &&
+                      pixel_refused &&
+                      nan_pixel_refused && gap_refused &&
+                      pole_cross_refused &&
+                      nan_gap_refused &&
+                      nan_height_refused &&
+                      boundary_refused &&
+                      top_boundary_refused &&
+                      ground_refused &&
+                      above_top_refused &&
+                      one_above_refused &&
+                      overlap_refused && grid_refused &&
+                      pole_blocker.find(
+                          "pole footprint") !=
+                          std::string::npos &&
+                      filament_height_labels_plan_summary(
+                          build_filament_height_labels_plan(
+                              0))
+                              .find("blocked") !=
+                          std::string::npos,
+                  "height labels: bad params refused "
+                  "by name");
+            // Non-default shape: custom pixel, gap,
+            // and label heights move the geometry
+            // and bounds.
+            FilamentHeightLabelsParams custom;
+            custom.pixel_m = 0.02;
+            custom.gap_m = 0.06;
+            custom.one_center_y_m = 0.75;
+            custom.two_top_y_m = 1.75;
+            const FilamentHeightLabelsPlan custom_plan =
+                build_filament_height_labels_plan(4096,
+                                                  custom);
+            double custom_min_y = 1e9, custom_max_y = -1e9;
+            for (const auto& vertex :
+                 custom_plan.vertices) {
+                custom_min_y = std::min(
+                    custom_min_y,
+                    static_cast<double>(
+                        vertex.position[1]));
+                custom_max_y = std::max(
+                    custom_max_y,
+                    static_cast<double>(
+                        vertex.position[1]));
+            }
+            check(custom_plan.ready() &&
+                      custom_plan.vertices.size() == 96 &&
+                      custom_plan.indices.size() == 144 &&
+                      nearf(custom_min_y, 0.68) &&
+                      nearf(custom_max_y, 1.75) &&
+                      nearf(custom_plan
+                                .bounding_center[0],
+                            1.35) &&
+                      nearf(custom_plan
+                                .bounding_center[1],
+                            1.215) &&
+                      nearf(custom_plan
+                                .bounding_center[2],
+                            -1.96) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[0],
+                            0.05) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[1],
+                            0.535),
+                  "height labels: custom params");
+            // Summary segment in every shape: created
+            // says in scene, default says not created.
+            FilamentFrameProbe labels_probe =
+                joined_probe;
+            labels_probe.height_labels_created = true;
+            check(filament_frame_summary(labels_probe)
+                              .find("height labels in "
+                                    "scene") !=
+                          std::string::npos &&
+                      filament_frame_summary(joined_probe)
+                              .find("height labels not "
+                                    "created") !=
+                          std::string::npos,
+                  "height labels: summary segment");
         }
 
         const ProbeResult absent;
