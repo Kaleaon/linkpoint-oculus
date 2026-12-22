@@ -2395,6 +2395,40 @@ locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.92 microsecond compound durations
+
+A compound duration may end in
+microseconds: `--vr-seconds=500000us` is
+half a second, `--vr-seconds=1s500000us`
+is 1.5 seconds, `--vr-minutes=30000000us`
+is half a minute, and `600000000us` is
+either cap, likewise the other flag forms
+and with plus/padding. Microseconds come
+after milliseconds, at most once,
+case-insensitive, long unit words too
+(us/usec/usecs/microsecond/microseconds);
+only the duration flags convert —
+microseconds on `--vr-frames` stay
+not-a-count. Only a duration exact to a
+thousandth of the unit converts; a
+fraction of a microsecond (`1.5us`), a
+microsecond count not a whole millisecond
+(`1500us`), `500000us` of a minute, a count
+landing off a whole frame (`10000us`), and
+malformed compound durations stay
+not-a-count, never rounded. Past the cap
+is the named over-cap error, never an
+overflow; `0us` keeps its named zero error
+naming the value as typed. Usage text
+names it. Console
+`--vr-seconds=1s500000us` exercised
+locally.
+
+8 new harness checks (stub 10477 / 0, SDK
+10474 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
