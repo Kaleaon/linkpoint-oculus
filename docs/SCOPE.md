@@ -1793,6 +1793,39 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.51 Teleport max-range ring (Dec 21,
+  2026): a flat dashed muted-red ring at radius
+  10 m centred at the origin, so the teleport
+  maximum itself is visible — the M19.44 distance
+  rings mark 2/4/6/8 m, but the actual reach
+  limit was not drawn. The strip is 0.08 m wide
+  centred on the radius (inner 9.96, outer
+  10.04), dashed (128 segments, alternate ones
+  present, 64 dashes, CCW from above), at height
+  0.0085 m (above the distance rings' 0.007 and
+  the floor strips' 0.008, below the origin
+  marker's 0.01), one uniform muted red colour
+  (vertex colours, white uColor, shared cube
+  material, own buffers/entity), in the scene
+  from creation with no toggle and no per-frame
+  update; created after the corner caps and
+  before the controller grips so the teleport
+  marker stays last-created / first-torn-down,
+  torn down after the grips, before the corner
+  caps. Pure plan refuses bad parameters by name
+  (non-finite / non-positive radius, strip width,
+  or height, strip width at least the radius,
+  height at or above the origin marker height,
+  segment count too low or odd, empty material);
+  custom parameters supported. Summary names the
+  teleport range ring in every shape. 8 new
+  harness checks; stub 10149/0, SDK 10146/0. No
+  runtime here, so ring legibility not
+  exercised. Next is first hardware run.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

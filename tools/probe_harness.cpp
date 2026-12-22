@@ -251,6 +251,7 @@
 #include "linkpoint_oculus/filament_edge_rails_plan.h"
 #include "linkpoint_oculus/filament_floor_strips_plan.h"
 #include "linkpoint_oculus/filament_corner_caps_plan.h"
+#include "linkpoint_oculus/filament_teleport_range_ring_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -4983,6 +4984,7 @@ int main(int argc, char** argv) {
                   "created, edge rails not "
                   "created, floor strips not "
                   "created, corner caps not "
+                  "created, teleport range ring not "
                   "created; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
@@ -5036,6 +5038,7 @@ int main(int argc, char** argv) {
                   "created, edge rails not "
                   "created, floor strips not "
                   "created, corner caps not "
+                  "created, teleport range ring not "
                   "created",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
@@ -9649,6 +9652,331 @@ int main(int argc, char** argv) {
                                     "created") !=
                           std::string::npos,
                   "corner caps: summary segment");
+        }
+
+        // --- M19.51: teleport range ring -----------
+        // Dashed muted-red ring at the 10 m teleport
+        // maximum, so the reach limit itself is
+        // visible past the 8 m distance ring; named
+        // refusals
+        // (filament_teleport_range_ring_plan.h).
+        {
+            auto nearf = [](double a, double b) {
+                return std::fabs(a - b) < 1e-6;
+            };
+            const FilamentTeleportRangeRingPlan
+                range_plan =
+                    build_filament_teleport_range_ring_plan(
+                        4096);
+            check(range_plan.ready() &&
+                      range_plan.vertices.size() ==
+                          kFilamentTeleportRangeRingVertexCount &&
+                      range_plan.indices.size() ==
+                          kFilamentTeleportRangeRingIndexCount &&
+                      kFilamentTeleportRangeRingDashCount ==
+                          64 &&
+                      nearf(range_plan.u_color[0], 1.0) &&
+                      nearf(range_plan.u_color[1], 1.0) &&
+                      nearf(range_plan.u_color[2], 1.0) &&
+                      nearf(range_plan.u_color[3], 1.0),
+                  "teleport range ring: counts, white "
+                  "uColor");
+            // Radius 10 m (the teleport maximum),
+            // 0.08 m strip centred on it (inner 9.96,
+            // outer 10.04), height 0.0085 between the
+            // distance rings / floor strips and the
+            // origin marker, one uniform muted red;
+            // summary names the dash count/radius.
+            bool geometry_ok =
+                nearf(kFilamentTeleportRangeRingRadiusM,
+                      10.0) &&
+                kFilamentTeleportRangeRingHeightM >
+                    kFilamentDistanceRingHeightM &&
+                kFilamentTeleportRangeRingHeightM >
+                    kFilamentFloorStripHeightM &&
+                kFilamentTeleportRangeRingHeightM <
+                    kFilamentOriginMarkerHeightM;
+            for (const auto& vertex :
+                 range_plan.vertices) {
+                const double radial = std::sqrt(
+                    static_cast<double>(
+                        vertex.position[0]) *
+                        vertex.position[0] +
+                    static_cast<double>(
+                        vertex.position[2]) *
+                        vertex.position[2]);
+                geometry_ok = geometry_ok &&
+                    (nearf(radial, 9.96) ||
+                     nearf(radial, 10.04)) &&
+                    nearf(vertex.position[1],
+                          kFilamentTeleportRangeRingHeightM);
+                for (int axis = 0; axis < 4; ++axis)
+                    geometry_ok = geometry_ok &&
+                        nearf(vertex.color[axis],
+                              kFilamentTeleportRangeRingColor
+                                  [axis]);
+            }
+            check(geometry_ok &&
+                      filament_teleport_range_ring_plan_summary(
+                          range_plan)
+                              .find("64 dashes at 10.00") !=
+                          std::string::npos,
+                  "teleport range ring: radius/width/"
+                  "height/colour");
+            // Dashes alternate: dash starts advance
+            // two segments at a time through the 128
+            // (present, gap, present, ...), each dash
+            // spanning exactly one segment.
+            const double step =
+                2.0 * 3.14159265358979323846 /
+                static_cast<double>(
+                    kFilamentTeleportRangeRingSegments);
+            bool dash_ok = true;
+            for (size_t dash = 0;
+                 dash < kFilamentTeleportRangeRingDashCount;
+                 ++dash) {
+                // Dash starts at even segment 2*dash
+                // and ends one segment later; the odd
+                // segment after it is the gap.
+                for (size_t corner : {0u, 2u}) {
+                    const auto& vertex =
+                        range_plan
+                            .vertices[dash * 4 + corner];
+                    double angle = std::atan2(
+                        static_cast<double>(
+                            vertex.position[2]),
+                        static_cast<double>(
+                            vertex.position[0]));
+                    if (angle < 0.0)
+                        angle +=
+                            2.0 * 3.14159265358979323846;
+                    const double expected =
+                        (static_cast<double>(dash) * 2.0 +
+                         (corner == 2 ? 1.0 : 0.0)) *
+                        step;
+                    dash_ok = dash_ok &&
+                        std::fabs(angle - expected) <
+                            1e-4;
+                }
+            }
+            check(dash_ok,
+                  "teleport range ring: dashes "
+                  "alternate");
+            // Every triangle winds CCW from above
+            // (+y normal); indices stay in range and
+            // inside their own dash.
+            bool winding_ok = true;
+            for (size_t tri = 0;
+                 tri < range_plan.indices.size();
+                 tri += 3) {
+                const size_t dash = tri / 6;
+                const FilamentCubeVertex* corners[3];
+                for (int corner = 0; corner < 3;
+                     ++corner) {
+                    const uint32_t index =
+                        range_plan.indices[tri + corner];
+                    winding_ok = winding_ok &&
+                        index <
+                            kFilamentTeleportRangeRingVertexCount &&
+                        index / 4 == dash;
+                    corners[corner] =
+                        &range_plan.vertices[index];
+                }
+                const double edge_a[3] = {
+                    corners[1]->position[0] -
+                        corners[0]->position[0],
+                    corners[1]->position[1] -
+                        corners[0]->position[1],
+                    corners[1]->position[2] -
+                        corners[0]->position[2]};
+                const double edge_b[3] = {
+                    corners[2]->position[0] -
+                        corners[0]->position[0],
+                    corners[2]->position[1] -
+                        corners[0]->position[1],
+                    corners[2]->position[2] -
+                        corners[0]->position[2]};
+                const double normal_y =
+                    edge_a[2] * edge_b[0] -
+                    edge_a[0] * edge_b[2];
+                winding_ok = winding_ok &&
+                    normal_y > 0.0;
+            }
+            check(winding_ok,
+                  "teleport range ring: CCW winding "
+                  "from above");
+            // Bounds contain the geometry, centred on
+            // the origin out to the outer edge;
+            // creation ends in scene, teardown starts
+            // by leaving it (grips/marker still
+            // created after / torn down before it in
+            // the scene).
+            bool bounds_ok =
+                nearf(range_plan.bounding_center[0],
+                      0.0) &&
+                nearf(range_plan.bounding_center[1],
+                      kFilamentTeleportRangeRingHeightM) &&
+                nearf(range_plan.bounding_center[2],
+                      0.0) &&
+                nearf(range_plan.bounding_half_extent[0],
+                      10.04) &&
+                nearf(range_plan.bounding_half_extent[1],
+                      0.01) &&
+                nearf(range_plan.bounding_half_extent[2],
+                      10.04);
+            for (const auto& vertex :
+                 range_plan.vertices) {
+                for (int axis = 0; axis < 3; ++axis)
+                    bounds_ok = bounds_ok &&
+                        std::fabs(vertex.position[axis] -
+                                  range_plan
+                                      .bounding_center[axis]) <=
+                            range_plan
+                                    .bounding_half_extent[axis] +
+                                1e-6;
+            }
+            check(bounds_ok &&
+                      range_plan.creation_order.size() ==
+                          6 &&
+                      range_plan.creation_order.back() ==
+                          FilamentTeleportRangeRingCreateStep::
+                              kAddToScene &&
+                      range_plan.teardown_order.size() ==
+                          6 &&
+                      range_plan.teardown_order.front() ==
+                          FilamentTeleportRangeRingTeardownStep::
+                              kRemoveFromScene,
+                  "teleport range ring: bounds contain "
+                  "geometry, creation/teardown order");
+            // Refusals by name: empty material,
+            // non-finite / non-positive radius, strip
+            // width, and height, strip width at least
+            // the radius, height at or above the
+            // origin marker, segment count too low or
+            // odd.
+            FilamentTeleportRangeRingParams bad;
+            bad.radius_m = std::nan("");
+            const bool radius_refused =
+                !build_filament_teleport_range_ring_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentTeleportRangeRingParams();
+            bad.radius_m = 0.0;
+            const bool zero_radius_refused =
+                !build_filament_teleport_range_ring_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentTeleportRangeRingParams();
+            bad.width_m = -0.08;
+            const bool width_refused =
+                !build_filament_teleport_range_ring_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentTeleportRangeRingParams();
+            bad.width_m = bad.radius_m;
+            const bool wide_refused =
+                !build_filament_teleport_range_ring_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentTeleportRangeRingParams();
+            bad.height_m = 0.0;
+            const bool height_refused =
+                !build_filament_teleport_range_ring_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentTeleportRangeRingParams();
+            bad.height_m = std::nan("");
+            const bool nan_height_refused =
+                !build_filament_teleport_range_ring_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentTeleportRangeRingParams();
+            bad.height_m =
+                kFilamentOriginMarkerHeightM;
+            const bool marker_height_refused =
+                !build_filament_teleport_range_ring_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentTeleportRangeRingParams();
+            bad.segments =
+                kFilamentTeleportRangeRingMinSegments - 2;
+            const bool segments_refused =
+                !build_filament_teleport_range_ring_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentTeleportRangeRingParams();
+            bad.segments =
+                kFilamentTeleportRangeRingSegments - 1;
+            const bool odd_segments_refused =
+                !build_filament_teleport_range_ring_plan(
+                     4096, bad)
+                     .ready();
+            check(!build_filament_teleport_range_ring_plan(0)
+                       .ready() &&
+                      radius_refused &&
+                      zero_radius_refused &&
+                      width_refused && wide_refused &&
+                      height_refused &&
+                      nan_height_refused &&
+                      marker_height_refused &&
+                      segments_refused &&
+                      odd_segments_refused &&
+                      filament_teleport_range_ring_plan_summary(
+                          build_filament_teleport_range_ring_plan(
+                              0))
+                              .find("blocked") !=
+                          std::string::npos,
+                  "teleport range ring: bad params "
+                  "refused by name");
+            // Non-default shape: custom radius, strip
+            // width, height, and segment count move
+            // the geometry, counts, bounds, and
+            // summary.
+            FilamentTeleportRangeRingParams custom;
+            custom.radius_m = 5.0;
+            custom.width_m = 0.1;
+            custom.height_m = 0.009;
+            custom.segments = 32;
+            const FilamentTeleportRangeRingPlan
+                custom_plan =
+                    build_filament_teleport_range_ring_plan(
+                        4096, custom);
+            check(custom_plan.ready() &&
+                      custom_plan.vertices.size() == 64 &&
+                      custom_plan.indices.size() == 96 &&
+                      nearf(custom_plan.vertices[0]
+                                .position[0],
+                            4.95) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[1],
+                            0.009) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[2],
+                            0.0) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[0],
+                            5.05) &&
+                      filament_teleport_range_ring_plan_summary(
+                          custom_plan)
+                              .find("16 dashes at 5.00") !=
+                          std::string::npos,
+                  "teleport range ring: custom params");
+            // Summary segment in every shape: created
+            // says in scene, default says not created.
+            FilamentFrameProbe range_probe =
+                joined_probe;
+            range_probe.teleport_range_ring_created =
+                true;
+            check(filament_frame_summary(range_probe)
+                          .find("teleport range ring in "
+                                "scene") !=
+                      std::string::npos &&
+                      filament_frame_summary(joined_probe)
+                              .find("teleport range ring "
+                                    "not created") !=
+                          std::string::npos,
+                  "teleport range ring: summary "
+                  "segment");
         }
 
         const ProbeResult absent;

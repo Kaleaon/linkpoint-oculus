@@ -1504,6 +1504,34 @@ unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.51 teleport max-range ring
+
+A flat dashed muted-red ring sits at radius
+10 m centred at the origin — the teleport
+maximum itself, past the outermost 8 m distance
+ring, so the reach limit is drawn rather than
+implied. The strip is 0.08 m wide centred on
+the radius, dashed (128 segments, alternate
+ones present, 64 dashes), at height 0.0085 m
+(above the distance rings and floor strips,
+below the origin marker). It joins the scene
+at creation, static, so a max-range aim reads
+against the limit on the first hardware run.
+Created after the corner caps, before the
+controller grips (teleport marker stays
+last-created / first-torn-down), torn down
+after the grips, before the corner caps;
+shared cube material, summary names it in
+every shape. CI's filament-windows job is the
+compile/link proof; no runtime draws the ring,
+so legibility at headset distance is
+unexercised.
+
+8 new harness checks (stub 10149 / 0, SDK
+10146 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

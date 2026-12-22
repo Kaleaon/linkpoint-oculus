@@ -135,6 +135,16 @@
 // before the grips so the teleport marker stays
 // last-created / first-torn-down, torn down
 // after the grips, before the floor strips.
+// M19.51: create also creates the teleport
+// max-range ring
+// (filament_teleport_range_ring_plan.h — shared
+// cube material, white instance, dashed muted-red
+// ring at the 10 m teleport maximum, in the scene
+// from creation, static); created after the
+// corner caps and before the grips so the
+// teleport marker stays last-created /
+// first-torn-down, torn down after the grips,
+// before the corner caps.
 // Scene
 // creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
@@ -171,6 +181,7 @@
 #include "linkpoint_oculus/filament_edge_rails_plan.h"
 #include "linkpoint_oculus/filament_floor_strips_plan.h"
 #include "linkpoint_oculus/filament_corner_caps_plan.h"
+#include "linkpoint_oculus/filament_teleport_range_ring_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -208,11 +219,13 @@ public:
     // the M19.48 edge rails (in scene, static),
     // the M19.49 floor strips (in scene, static),
     // the M19.50 corner caps (in scene, static),
+    // the M19.51 teleport range ring (in scene,
+    // static),
     // the M19.41 controller grips (out of scene
     // until shown), and the M19.39 teleport marker
     // (out of scene until an armed preview
     // resolves); a
-    // cube/ray/panel/grid/origin/rings/pillars/letters/posts/rails/strips/caps/grip/
+    // cube/ray/panel/grid/origin/rings/pillars/letters/posts/rails/strips/caps/range-ring/grip/
     // marker-plan
     // refusal
     // fails creation by name (no half scene).
@@ -343,6 +356,9 @@ public:
     }
     bool corner_caps_created() const {
         return caps_entity_.getId() != 0;
+    }
+    bool teleport_range_ring_created() const {
+        return range_ring_entity_.getId() != 0;
     }
     bool controller_grips_created() const {
         return grip_entities_[0].getId() != 0 &&
@@ -490,6 +506,18 @@ private:
     filament::VertexBuffer* caps_vertices_ = nullptr;
     filament::IndexBuffer* caps_indices_ = nullptr;
     utils::Entity caps_entity_{};
+    // M19.51 teleport range ring: shared cube
+    // material, own instance/entity/buffers, in
+    // scene from creation (created after the
+    // corner caps, before the grips; dies after
+    // the grips, before the corner caps).
+    filament::MaterialInstance* range_ring_instance_ =
+        nullptr;
+    filament::VertexBuffer* range_ring_vertices_ =
+        nullptr;
+    filament::IndexBuffer* range_ring_indices_ =
+        nullptr;
+    utils::Entity range_ring_entity_{};
     // M19.41 controller grips: shared cube material,
     // own instance/entity per hand, own unit-box
     // buffers, out of scene until shown (created

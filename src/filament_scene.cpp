@@ -91,8 +91,9 @@ void XrFilamentScene::rollback_create(
         // Controller grips next (created after the
         // grid, origin marker, distance rings,
         // cardinal pillars, compass letters, corner
-        // posts, edge rails, floor strips, and
-        // corner caps, before the teleport
+        // posts, edge rails, floor strips, corner
+        // caps, and teleport range ring, before the
+        // teleport
         // marker; out of scene
         // until
         // shown — removal only when in scene; their
@@ -125,8 +126,37 @@ void XrFilamentScene::rollback_create(
             engine->destroy(grip_vertices_);
             grip_vertices_ = nullptr;
         }
+        // Teleport range ring next (created after
+        // the corner caps, before the grips and
+        // teleport marker, in scene from creation;
+        // its instance borrows the cube material).
+        if (scene_ != nullptr && range_ring_entity_) {
+            scene_->remove(range_ring_entity_);
+        }
+        if (range_ring_entity_) {
+            engine->getRenderableManager().destroy(
+                range_ring_entity_);
+            engine->getTransformManager().destroy(
+                range_ring_entity_);
+            utils::EntityManager::get().destroy(
+                range_ring_entity_);
+            range_ring_entity_ = utils::Entity{};
+        }
+        if (range_ring_instance_ != nullptr) {
+            engine->destroy(range_ring_instance_);
+            range_ring_instance_ = nullptr;
+        }
+        if (range_ring_indices_ != nullptr) {
+            engine->destroy(range_ring_indices_);
+            range_ring_indices_ = nullptr;
+        }
+        if (range_ring_vertices_ != nullptr) {
+            engine->destroy(range_ring_vertices_);
+            range_ring_vertices_ = nullptr;
+        }
         // Corner caps next (created after the
-        // floor strips, before the grips and
+        // floor strips, before the teleport range
+        // ring, grips and
         // teleport marker, in scene from creation;
         // their instance borrows the cube material).
         if (scene_ != nullptr && caps_entity_) {
@@ -643,6 +673,15 @@ FilamentSceneDecision XrFilamentScene::create(
     if (!caps_plan.ready()) {
         return failed(lifecycle_,
                       caps_plan.blockers[0].c_str());
+    }
+    const FilamentTeleportRangeRingPlan
+        range_ring_plan =
+            build_filament_teleport_range_ring_plan(
+                kCubeMaterialPackage_size);
+    if (!range_ring_plan.ready()) {
+        return failed(
+            lifecycle_,
+            range_ring_plan.blockers[0].c_str());
     }
     const FilamentControllerPlan grip_plan =
         build_filament_controller_plan(
@@ -1779,6 +1818,85 @@ FilamentSceneDecision XrFilamentScene::create(
         .build(*filament_engine, caps_entity_);
     scene_->addEntity(caps_entity_);
 
+    // M19.51 teleport range ring, in plan order:
+    // dashed muted-red ring at the 10 m teleport
+    // maximum, an instance of the cube's material
+    // (white; vertex colours carry the red),
+    // entity + identity transform (the ring
+    // already sits at world height), renderable,
+    // in scene. Static — no per-frame update
+    // touches it. Created after the corner caps
+    // and before the grips so the teleport marker
+    // stays last-created / first-torn-down.
+    range_ring_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(static_cast<uint32_t>(
+                range_ring_plan.vertices.size()))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    range_ring_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            range_ring_plan.vertices.data(),
+            range_ring_plan.vertices.size() *
+                sizeof(FilamentCubeVertex)));
+    range_ring_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(static_cast<uint32_t>(
+                range_ring_plan.indices.size()))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    range_ring_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            range_ring_plan.indices.data(),
+            range_ring_plan.indices.size() * sizeof(uint32_t)));
+    range_ring_instance_ =
+        cube_material_->createInstance();
+    range_ring_instance_->setParameter(
+        "uColor",
+        filament::math::float4(
+            static_cast<float>(range_ring_plan.u_color[0]),
+            static_cast<float>(range_ring_plan.u_color[1]),
+            static_cast<float>(range_ring_plan.u_color[2]),
+            static_cast<float>(range_ring_plan.u_color[3])));
+    range_ring_entity_ = utils::EntityManager::get().create();
+    filament_engine->getTransformManager().create(
+        range_ring_entity_,
+        filament::TransformManager::Instance{},
+        filament::math::mat4());
+    filament::RenderableManager::Builder(1)
+        .boundingBox(
+            {{static_cast<float>(
+                  range_ring_plan.bounding_center[0]),
+              static_cast<float>(
+                  range_ring_plan.bounding_center[1]),
+              static_cast<float>(
+                  range_ring_plan.bounding_center[2])},
+             {static_cast<float>(
+                  range_ring_plan.bounding_half_extent[0]),
+              static_cast<float>(
+                  range_ring_plan.bounding_half_extent[1]),
+              static_cast<float>(
+                  range_ring_plan.bounding_half_extent[2])}})
+        .material(0, range_ring_instance_)
+        .geometry(0,
+                  filament::RenderableManager::
+                      PrimitiveType::TRIANGLES,
+                  range_ring_vertices_, range_ring_indices_)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*filament_engine, range_ring_entity_);
+    scene_->addEntity(range_ring_entity_);
+
     // M19.41 controller grips, in plan order: shared
     // unit-box buffers, an instance of the cube's
     // material per hand (darker shade of the ray
@@ -1788,8 +1906,9 @@ FilamentSceneDecision XrFilamentScene::create(
     // hand — no aim, no grip. Created after the grid,
     // origin marker, distance rings, cardinal
     // pillars, compass letters, corner posts,
-    // edge rails, floor strips, and corner caps,
-    // before the teleport marker so the
+    // edge rails, floor strips, corner caps, and
+    // teleport range ring, before the teleport
+    // marker so the
     // marker stays last-created / first-torn-down.
     grip_vertices_ =
         filament::VertexBuffer::Builder()
@@ -2235,7 +2354,8 @@ FilamentSceneDecision XrFilamentScene::destroy(
     if (filament_engine != nullptr) {
         // Teleport marker first (created last; removal
         // only when in scene), then controller grips,
-        // then corner caps, then floor strips, then
+        // then teleport range ring, then corner
+        // caps, then floor strips, then
         // edge rails, then
         // corner posts, then
         // compass letters,
@@ -2291,6 +2411,24 @@ FilamentSceneDecision XrFilamentScene::destroy(
         grip_indices_ = nullptr;
         filament_engine->destroy(grip_vertices_);
         grip_vertices_ = nullptr;
+        if (scene_ != nullptr && range_ring_entity_) {
+            scene_->remove(range_ring_entity_);
+        }
+        if (range_ring_entity_) {
+            filament_engine->getRenderableManager()
+                .destroy(range_ring_entity_);
+            filament_engine->getTransformManager()
+                .destroy(range_ring_entity_);
+            utils::EntityManager::get().destroy(
+                range_ring_entity_);
+            range_ring_entity_ = utils::Entity{};
+        }
+        filament_engine->destroy(range_ring_instance_);
+        range_ring_instance_ = nullptr;
+        filament_engine->destroy(range_ring_indices_);
+        range_ring_indices_ = nullptr;
+        filament_engine->destroy(range_ring_vertices_);
+        range_ring_vertices_ = nullptr;
         if (scene_ != nullptr && caps_entity_) {
             scene_->remove(caps_entity_);
         }
