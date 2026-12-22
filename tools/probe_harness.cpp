@@ -4571,6 +4571,79 @@ int main(int argc, char** argv) {
                           .find("takes no value") !=
                       std::string::npos,
               "vrrun: usage and summary name no-value");
+        // M19.66: flags are case-sensitive — a
+        // case-mangled known flag stays unknown with
+        // probe fallback, and the suggestion names the
+        // exact known spelling (case flips are not edits
+        // against the short-name limit).
+        check(falls_back(parse_vr_run_args({"--VR"})) &&
+                  parse_vr_run_args({"--VR"})
+                          .error.find(
+                              "did you mean '--vr'?") !=
+                      std::string::npos &&
+                  !parse_vr_run_args({"--VR"}).sustained,
+              "vrrun: --VR suggests --vr, fallback");
+        check(falls_back(parse_vr_run_args({"--Help"})) &&
+                  !parse_vr_run_args({"--Help"}).help &&
+                  parse_vr_run_args({"--Help"})
+                          .error.find(
+                              "did you mean '--help'?") !=
+                      std::string::npos,
+              "vrrun: --Help suggests --help, no help");
+        check(falls_back(parse_vr_run_args({"--PROBE"})) &&
+                  !parse_vr_run_args({"--PROBE"}).probe &&
+                  parse_vr_run_args({"--PROBE"})
+                          .error.find(
+                              "did you mean '--probe'?") !=
+                      std::string::npos,
+              "vrrun: --PROBE suggests --probe, no probe");
+        check(falls_back(
+                  parse_vr_run_args({"--Vr-Frames=60"})) &&
+                  parse_vr_run_args({"--Vr-Frames=60"})
+                          .error.find("did you mean "
+                                      "'--vr-frames'?") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--Vr-Frames=60"})
+                          .frames == 30,
+              "vrrun: --Vr-Frames=60 suggests --vr-frames");
+        check(falls_back(parse_vr_run_args({"-H"})) &&
+                  !parse_vr_run_args({"-H"}).help &&
+                  parse_vr_run_args({"-H"})
+                          .error.find(
+                              "did you mean '-h'?") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args({"-v"})) &&
+                  !parse_vr_run_args({"-v"}).version &&
+                  parse_vr_run_args({"-v"})
+                          .error.find(
+                              "did you mean '-V'?") !=
+                      std::string::npos,
+              "vrrun: -H/-v suggest -h/-V, neither runs");
+        check(parse_vr_run_args({"--", "--VR"})
+                      .error.empty() &&
+                  !parse_vr_run_args({"--", "--VR"})
+                       .sustained &&
+                  parse_vr_run_args({"--", "--Help"})
+                      .error.empty(),
+              "vrrun: case-mangled after -- ignored");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames", "600", "--VR"})) &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "600", "--VR"})
+                          .frames == 30 &&
+                  !parse_vr_run_args(
+                       {"--vr-frames", "600", "--VR"})
+                       .sustained,
+              "vrrun: suggestion never runs sustained");
+        check(falls_back(
+                  parse_vr_run_args({"--frobnicate"})) &&
+                  parse_vr_run_args({"--frobnicate"})
+                          .error.find("did you mean") ==
+                      std::string::npos &&
+                  vr_run_usage_text().find(
+                      "case-sensitive") !=
+                      std::string::npos,
+              "vrrun: far unknown unsuggested, usage names case");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

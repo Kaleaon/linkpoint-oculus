@@ -125,6 +125,14 @@ namespace {
 // two. Empty when nothing is close: a guess further away
 // than that would mislead more than it helps, and the
 // probe fallback applies either way.
+//
+// M19.66: a case-mangled known flag ("--VR", "--Help",
+// "--Vr-Frames=60", "-H", "-v") is checked first: flags
+// are case-sensitive, so it stays an unknown argument,
+// but the hint names the exact known spelling instead of
+// measuring case flips as edits ("--VR" is two edits from
+// "--vr", past the short-name limit, and got no hint).
+// The suggestion still never honours the flag.
 std::string vr_run_flag_suggestion(const std::string& arg) {
     const std::string name =
         arg.substr(0, arg.find('='));
@@ -133,6 +141,21 @@ std::string vr_run_flag_suggestion(const std::string& arg) {
         "--vr",      "--vr-frames", "--vr-seconds",
         "--vr-minutes",
     };
+    const auto lowered = [](const std::string& s) {
+        std::string out = s;
+        for (char& c : out)
+            if (c >= 'A' && c <= 'Z')
+                c = static_cast<char>(c - 'A' + 'a');
+        return out;
+    };
+    const std::string folded = lowered(name);
+    for (const char* known_c : kKnown)
+        if (folded == known_c)
+            return known_c;
+    if (folded == "-h")
+        return "-h";
+    if (folded == "-v")
+        return "-V";
     std::string best;
     size_t best_distance = name.size() + 1;
     for (const char* known_c : kKnown) {
@@ -629,6 +652,9 @@ std::string vr_run_usage_text() {
            "names it (\"did you\n"
            "mean '--vr'?\"); the suggestion never runs "
            "the flag it names.\n"
+           "Flags are case-sensitive: \"--VR\" is "
+           "unknown (it suggests\n"
+           "'--vr'), never a sustained run.\n"
            "Only --vr-frames / --vr-seconds / "
            "--vr-minutes take a value;\n"
            "\"--vr=true\" is a named error (the flag "

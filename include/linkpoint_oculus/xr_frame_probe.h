@@ -193,6 +193,10 @@ struct VrRunOptions {
 // flag that takes none ("--vr=true", M19.65) is a named
 // takes-no-value error, never honoured and never answered
 // with a suggestion of the flag already spelled right.
+// Flags are case-sensitive (M19.66): a case-mangled known
+// flag ("--VR", "--Help", "--Vr-Frames=60", "-H", "-v")
+// stays unknown with probe fallback, and the suggestion
+// names the exact known spelling.
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 

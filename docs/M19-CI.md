@@ -1847,6 +1847,24 @@ here).
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.66 case-mangled flag suggestion
+
+Flags are case-sensitive: `--VR` / `--Help` /
+`--PROBE` / `--Vr-Frames=60` / `-H` / `-v`
+stays an unknown argument with probe
+fallback, never honoured, and the suggestion
+names the exact known spelling instead of
+counting case flips as edits. After `--` it
+stays ignored; a far unknown still suggests
+nothing. Usage text names case sensitivity.
+Console `--VR` exercised locally (no runtime
+here).
+
+8 new harness checks (stub 10269 / 0, SDK
+10266 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

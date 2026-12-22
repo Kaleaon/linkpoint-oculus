@@ -2200,6 +2200,26 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.66 case-mangled flag suggestion
+  (Dec 22, 2026): flags are case-sensitive, so
+  `--VR` (also `--Help`, `--PROBE`,
+  `--Vr-Frames=60`, `-H`, `-v`) stays an
+  unknown argument with probe fallback, never
+  honoured — but the M19.63 suggestion now
+  names the exact known spelling instead of
+  measuring case flips as edits (`--VR` is two
+  edits from `--vr`, past the short-name
+  limit, and got no hint). A case-mangled flag
+  after `--` stays ignored; a far unknown
+  still suggests nothing. Usage text names
+  case sensitivity. 8 new harness checks;
+  stub and SDK counts in docs/M19-CI.md.
+  Console `--VR` exercised locally (named
+  probe fallback; no runtime here).
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
