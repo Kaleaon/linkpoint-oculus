@@ -646,6 +646,26 @@ VrRunOptions parse_vr_run_args(
     // large a component ("999999h"); "0m0s" keeps
     // its named zero error naming the value as
     // typed.
+    // M19.91: a compound duration may end in
+    // milliseconds ("--vr-seconds=500ms" is half a
+    // second, "--vr-seconds=1m30s500ms" is 90.5
+    // seconds, "--vr-minutes=30000ms" is half a
+    // minute) — the sub-second tail a hardware-run
+    // script types for a short run, beside the
+    // decimal fraction. Milliseconds come after
+    // seconds, at most once, case-insensitive, long
+    // unit words too (ms/msec/msecs/millisecond/
+    // milliseconds); only the duration flags
+    // convert — milliseconds on "--vr-frames" stay
+    // not-a-count. Only a duration exact to a
+    // thousandth of the unit converts: a fraction
+    // of a millisecond ("1.5ms"), "500ms" of a
+    // minute, and a millisecond count landing off
+    // a whole frame ("10ms") stay not-a-count,
+    // never rounded. Past the cap is the named
+    // over-cap error, never an overflow, however
+    // large the component; "0ms" keeps its named
+    // zero error naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -801,6 +821,11 @@ VrRunOptions parse_vr_run_args(
                                           "second",
                                           "secs", "sec",
                                           "s"};
+                    static const char* const
+                        kMilliWords[] = {"milliseconds",
+                                         "millisecond",
+                                         "msecs", "msec",
+                                         "ms"};
                     size_t k = cmp;
                     int last_order = -1;
                     int components = 0;
@@ -854,12 +879,12 @@ VrRunOptions parse_vr_run_args(
                             word += c;
                         }
                         int order = -1;
-                        const char* const* words[3] = {
+                        const char* const* words[4] = {
                             kHourWords, kMinuteWords,
-                            kSecondWords};
-                        const size_t word_counts[3] = {
-                            5, 5, 5};
-                        for (int o = 0; o < 3; ++o)
+                            kSecondWords, kMilliWords};
+                        const size_t word_counts[4] = {
+                            5, 5, 5, 5};
+                        for (int o = 0; o < 4; ++o)
                             for (size_t w = 0;
                                  w < word_counts[o];
                                  ++w)
@@ -880,12 +905,25 @@ VrRunOptions parse_vr_run_args(
                             frac_milli = frac_milli * 10 +
                                 static_cast<uint64_t>(
                                     c - '0');
-                        const uint64_t per_unit =
-                            order == 0 ? 3600
-                            : order == 1 ? 60 : 1;
-                        total_milli_seconds +=
-                            (whole * 1000 + frac_milli) *
-                            per_unit;
+                        if (order == 3) {
+                            // Milliseconds are already
+                            // thousandths of a second; a
+                            // fraction of one is below
+                            // that exactness.
+                            if (frac_milli != 0) {
+                                compound = false;
+                                break;
+                            }
+                            total_milli_seconds += whole;
+                        } else {
+                            const uint64_t per_unit =
+                                order == 0 ? 3600
+                                : order == 1 ? 60 : 1;
+                            total_milli_seconds +=
+                                (whole * 1000 +
+                                 frac_milli) *
+                                per_unit;
+                        }
                     }
                     if (compound && k == end &&
                         components > 0) {
@@ -905,7 +943,8 @@ VrRunOptions parse_vr_run_args(
                         const bool lone_own =
                             components == 1 &&
                             ((minutes_flag &&
-                              last_order != 0) ||
+                              (last_order == 1 ||
+                               last_order == 2)) ||
                              (seconds_flag &&
                               last_order == 2));
                         if (!lone_own) {
@@ -2230,7 +2269,17 @@ std::string vr_run_usage_text() {
            "a compound duration on \"--vr-frames\" "
            "and a repeated or\n"
            "out-of-order component are named "
-           "not-a-count.\n";
+           "not-a-count.\n"
+           "A compound duration may end in "
+           "milliseconds: "
+           "\"--vr-seconds=500ms\"\n"
+           "is half a second and "
+           "\"--vr-minutes=30000ms\" is half a "
+           "minute;\n"
+           "a fraction of a millisecond and "
+           "milliseconds on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n";
 }
 
 std::string vr_run_version_text() {
