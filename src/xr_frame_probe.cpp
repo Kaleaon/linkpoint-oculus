@@ -687,6 +687,27 @@ VrRunOptions parse_vr_run_args(
     // the named over-cap error, never an overflow,
     // however large the component; "0us" keeps its
     // named zero error naming the value as typed.
+    // M19.93: a compound duration may end in
+    // nanoseconds ("--vr-seconds=500000000ns" is
+    // half a second, "--vr-seconds=1s500000000ns"
+    // is 1.5 seconds, "--vr-minutes=30000000000ns"
+    // is half a minute) — the finest tail generated
+    // timing tooling emits, beside microseconds.
+    // Nanoseconds come after microseconds, at most
+    // once, case-insensitive, long unit words too
+    // (ns/nsec/nsecs/nanosecond/nanoseconds); only
+    // the duration flags convert — nanoseconds on
+    // "--vr-frames" stay not-a-count. Only a
+    // duration exact to a thousandth of the unit
+    // converts: a fraction of a nanosecond
+    // ("1.5ns"), a nanosecond count not a whole
+    // millisecond ("1500000ns"), "500000000ns" of a
+    // minute, and a count landing off a whole frame
+    // ("10000000ns") stay not-a-count, never
+    // rounded. Past the cap is the named over-cap
+    // error, never an overflow, however large the
+    // component; "0ns" keeps its named zero error
+    // naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -852,6 +873,11 @@ VrRunOptions parse_vr_run_args(
                                          "microsecond",
                                          "usecs", "usec",
                                          "us"};
+                    static const char* const
+                        kNanoWords[] = {"nanoseconds",
+                                        "nanosecond",
+                                        "nsecs", "nsec",
+                                        "ns"};
                     size_t k = cmp;
                     int last_order = -1;
                     int components = 0;
@@ -870,10 +896,10 @@ VrRunOptions parse_vr_run_args(
                             if (c < '0' || c > '9') break;
                             any_digit = true;
                             // Saturation bound past the
-                            // microsecond cap
-                            // (600000000us), so a huge
+                            // nanosecond cap
+                            // (600000000000ns), so a huge
                             // component stays over-cap.
-                            if (whole <= 1000000000ULL)
+                            if (whole <= 1000000000000ULL)
                                 whole = whole * 10 +
                                     static_cast<uint64_t>(
                                         c - '0');
@@ -909,13 +935,13 @@ VrRunOptions parse_vr_run_args(
                             word += c;
                         }
                         int order = -1;
-                        const char* const* words[5] = {
+                        const char* const* words[6] = {
                             kHourWords, kMinuteWords,
                             kSecondWords, kMilliWords,
-                            kMicroWords};
-                        const size_t word_counts[5] = {
-                            5, 5, 5, 5, 5};
-                        for (int o = 0; o < 5; ++o)
+                            kMicroWords, kNanoWords};
+                        const size_t word_counts[6] = {
+                            5, 5, 5, 5, 5, 5};
+                        for (int o = 0; o < 6; ++o)
                             for (size_t w = 0;
                                  w < word_counts[o];
                                  ++w)
@@ -958,14 +984,36 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000;
+                        } else if (order == 5) {
+                            // Nanoseconds convert only
+                            // as a whole millisecond
+                            // count; anything finer is
+                            // below thousandth exactness.
+                            if (frac_milli != 0 ||
+                                whole % 1000000 != 0) {
+                                compound = false;
+                                break;
+                            }
+                            total_milli_seconds +=
+                                whole / 1000000;
                         } else {
                             const uint64_t per_unit =
                                 order == 0 ? 3600
                                 : order == 1 ? 60 : 1;
-                            total_milli_seconds +=
-                                (whole * 1000 +
-                                 frac_milli) *
-                                per_unit;
+                            // The raised saturation
+                            // bound could overflow the
+                            // hour scaling; a component
+                            // this large is over-cap in
+                            // any unit, so saturate the
+                            // total instead.
+                            if (whole > 10000000ULL)
+                                total_milli_seconds +=
+                                    10000000000ULL;
+                            else
+                                total_milli_seconds +=
+                                    (whole * 1000 +
+                                     frac_milli) *
+                                    per_unit;
                         }
                     }
                     if (compound && k == end &&
@@ -2332,6 +2380,17 @@ std::string vr_run_usage_text() {
            "a microsecond count not a whole "
            "millisecond and "
            "microseconds on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A compound duration may end in "
+           "nanoseconds: "
+           "\"--vr-seconds=500000000ns\"\n"
+           "is half a second and "
+           "\"--vr-minutes=30000000000ns\" is half a "
+           "minute;\n"
+           "a nanosecond count not a whole "
+           "millisecond and "
+           "nanoseconds on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
