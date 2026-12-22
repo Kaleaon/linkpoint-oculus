@@ -784,6 +784,36 @@ VrRunOptions parse_vr_run_args(
     // never an overflow, however large the
     // component; "0as" keeps its named zero error
     // naming the value as typed.
+    // M19.97: a compound duration may end in
+    // zeptoseconds ("--vr-seconds=500000000000000000000zs"
+    // is half a second,
+    // "--vr-seconds=1s500000000000000000000zs" is 1.5
+    // seconds, "--vr-minutes=30000000000000000000000zs"
+    // is half a minute) — the finest tail generated
+    // timing tooling emits, beside attoseconds.
+    // Zeptoseconds come after attoseconds, at most
+    // once, case-insensitive, long unit words too
+    // (zs/zsec/zsecs/zeptosecond/zeptoseconds); only
+    // the duration flags convert — zeptoseconds on
+    // "--vr-frames" stay not-a-count. Only a
+    // duration exact to a thousandth of the unit
+    // converts: a fraction of a zeptosecond
+    // ("1.5zs"), a zeptosecond count not a whole
+    // millisecond ("1500000000000000000zs"),
+    // "500000000000000000000zs" of a minute, and a
+    // count landing off a whole frame
+    // ("10000000000000000000zs") stay not-a-count,
+    // never rounded. The cap count itself
+    // (600000000000000000000000zs) overflows
+    // uint64_t, so this component converts from
+    // its digit string: exactness is the last
+    // eighteen digits all zero, the millisecond
+    // quotient is the digits before them,
+    // saturated past the cap. Past the cap is the
+    // named over-cap error, never an overflow,
+    // however large the component; "0zs" keeps
+    // its named zero error naming the value as
+    // typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -969,6 +999,11 @@ VrRunOptions parse_vr_run_args(
                                         "attosecond",
                                         "asecs", "asec",
                                         "as"};
+                    static const char* const
+                        kZeptoWords[] = {"zeptoseconds",
+                                         "zeptosecond",
+                                         "zsecs", "zsec",
+                                         "zs"};
                     size_t k = cmp;
                     int last_order = -1;
                     int components = 0;
@@ -1037,15 +1072,16 @@ VrRunOptions parse_vr_run_args(
                             word += c;
                         }
                         int order = -1;
-                        const char* const* words[9] = {
+                        const char* const* words[10] = {
                             kHourWords, kMinuteWords,
                             kSecondWords, kMilliWords,
                             kMicroWords, kNanoWords,
                             kPicoWords, kFemtoWords,
-                            kAttoWords};
-                        const size_t word_counts[9] = {
-                            5, 5, 5, 5, 5, 5, 5, 5, 5};
-                        for (int o = 0; o < 9; ++o)
+                            kAttoWords, kZeptoWords};
+                        const size_t word_counts[10] = {
+                            5, 5, 5, 5, 5, 5, 5, 5, 5,
+                            5};
+                        for (int o = 0; o < 10; ++o)
                             for (size_t w = 0;
                                  w < word_counts[o];
                                  ++w)
@@ -1139,17 +1175,20 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000000000000ULL;
-                        } else if (order == 8) {
-                            // Attoseconds convert only
+                        } else if (order >= 8) {
+                            // Attoseconds and
+                            // zeptoseconds convert only
                             // as a whole millisecond
                             // count; anything finer is
                             // below thousandth exactness.
-                            // The cap count overflows
+                            // The cap counts overflow
                             // uint64_t, so convert from
                             // the digit string: exact
                             // means the last fifteen
-                            // digits are all zero (one
-                            // millisecond is 1e15 as),
+                            // (attoseconds, 1 ms = 1e15
+                            // as) or eighteen
+                            // (zeptoseconds, 1 ms = 1e18
+                            // zs) digits are all zero,
                             // and the digits before them
                             // are the millisecond count,
                             // saturated past the cap.
@@ -1157,6 +1196,8 @@ VrRunOptions parse_vr_run_args(
                                 compound = false;
                                 break;
                             }
+                            const size_t zeros =
+                                order == 8 ? 15 : 18;
                             const size_t first =
                                 whole_digits.find_first_not_of(
                                     '0');
@@ -1165,17 +1206,19 @@ VrRunOptions parse_vr_run_args(
                                 const std::string digits =
                                     whole_digits.substr(
                                         first);
-                                if (digits.size() <= 15 ||
+                                if (digits.size() <=
+                                        zeros ||
                                     digits.substr(
                                         digits.size() -
-                                        15) !=
-                                        "000000000000000") {
+                                        zeros) !=
+                                        std::string(zeros,
+                                                    '0')) {
                                     compound = false;
                                     break;
                                 }
                                 uint64_t milli = 0;
                                 const size_t milli_end =
-                                    digits.size() - 15;
+                                    digits.size() - zeros;
                                 for (size_t d = 0;
                                      d < milli_end; ++d)
                                     if (milli <= 10000000ULL)
@@ -2616,6 +2659,17 @@ std::string vr_run_usage_text() {
            "an attosecond count not a whole "
            "millisecond and "
            "attoseconds on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A compound duration may end in "
+           "zeptoseconds: "
+           "\"--vr-seconds=500000000000000000000zs\"\n"
+           "is half a second and "
+           "\"--vr-minutes=30000000000000000000000zs\" "
+           "is half a minute;\n"
+           "a zeptosecond count not a whole "
+           "millisecond and "
+           "zeptoseconds on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }

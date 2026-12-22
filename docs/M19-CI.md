@@ -2577,6 +2577,49 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.97 zeptosecond compound durations
+
+A compound duration may end in
+zeptoseconds: `--vr-seconds=500000000000000000000zs`
+is half a second,
+`--vr-seconds=1s500000000000000000000zs` is
+1.5 seconds,
+`--vr-minutes=30000000000000000000000zs` is
+half a minute, and
+`600000000000000000000000zs` is either cap,
+likewise the other flag forms and with
+plus/padding. Zeptoseconds come after
+attoseconds, at most once,
+case-insensitive, long unit words too
+(zs/zsec/zsecs/zeptosecond/zeptoseconds);
+only the duration flags convert —
+zeptoseconds on `--vr-frames` stay
+not-a-count. Only a duration exact to a
+thousandth of the unit converts; a
+fraction of a zeptosecond (`1.5zs`), a
+zeptosecond count not a whole millisecond
+(`1500000000000000000zs`),
+`500000000000000000000zs` of a minute, a
+count landing off a whole frame
+(`10000000000000000000zs`), and malformed
+compound durations stay not-a-count, never
+rounded. The cap count overflows
+uint64_t, so the component converts from
+its digit string (last eighteen digits all
+zero for exactness, millisecond quotient
+saturated past the cap); past the cap is
+the named over-cap error, never an
+overflow; `0zs` keeps its named zero error
+naming the value as typed. Usage text
+names it. Console
+`--vr-seconds=1s500000000000000000000zs`
+exercised locally.
+
+8 new harness checks (stub 10517 / 0, SDK
+10514 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
