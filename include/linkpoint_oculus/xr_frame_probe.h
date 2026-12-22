@@ -130,10 +130,13 @@ uint32_t frame_ready_max_event_polls(uint32_t max_frames);
 // sustained flag. `vr_seconds` (M19.59) is the explicit
 // --vr-seconds count when that flag chose the frame count,
 // else 0, so the summary can name the conversion.
-// `vr_minutes` (M19.60) is the same for --vr-minutes. On any
+// `vr_minutes` (M19.60) is the same for --vr-minutes.
+// `vr` / `vr_frames` (M19.62) record which of those flags
+// chose a sustained run, so the summary names its source
+// like the duration forms do. On any
 // parse error `error` names it and the options fall back to
 // the probe run (not sustained, not help, not version, not
-// explicit probe, vr_seconds/vr_minutes 0,
+// explicit probe, vr/vr_frames/vr_seconds/vr_minutes 0,
 // kVrRunProbeFrames) — a typo
 // never silently long-runs.
 struct VrRunOptions {
@@ -141,6 +144,8 @@ struct VrRunOptions {
     bool help = false;
     bool version = false;
     bool probe = false;
+    bool vr = false;
+    uint32_t vr_frames = 0;
     uint32_t vr_seconds = 0;
     uint32_t vr_minutes = 0;
     uint32_t frames = kVrRunProbeFrames;
@@ -182,7 +187,8 @@ VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 
 // One human line naming the chosen mode, e.g. "VR run:
-// sustained, 5400 frames (--vr)", "VR run: probe, 30 frames
+// sustained, 5400 frames (--vr)", "VR run: sustained, 60
+// frames (--vr-frames 60)", "VR run: probe, 30 frames
 // (no --vr)", "VR run: probe, 30 frames (--probe)",
 // "VR run: help requested (no probe or VR
 // run)", "VR run: version requested (no probe or VR

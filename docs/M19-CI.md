@@ -1772,6 +1772,26 @@ frames), and `--help` exercised locally
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.62 sustained-run summary names its source flag
+
+`--vr` and `--vr-frames N` summaries now end
+"(--vr)" / "(--vr-frames N)", like the
+duration forms, so a hardware-run startup
+log names which invocation chose the count
+(5400 by frames reads differently from 5400
+by `--vr`; a combined `--vr` names the
+winning explicit count). Errors and
+help/version clear the recorded source;
+probe summaries unchanged. Console
+`--vr-frames=60` exercised locally
+(sustained, 60 frames (--vr-frames 60);
+no runtime here).
+
+8 new harness checks (stub 10237 / 0, SDK
+10234 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

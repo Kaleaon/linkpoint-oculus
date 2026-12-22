@@ -133,6 +133,8 @@ VrRunOptions parse_vr_run_args(
         options.help = false;
         options.version = false;
         options.probe = false;
+        options.vr = false;
+        options.vr_frames = 0;
         options.vr_seconds = 0;
         options.vr_minutes = 0;
         options.frames = kVrRunProbeFrames;
@@ -393,10 +395,16 @@ VrRunOptions parse_vr_run_args(
         options.frames = explicit_seconds *
                          kSustainedVrFramesPerSecond;
     } else if (saw_frames) {
+        // M19.62: name the source flag in the summary,
+        // like the duration forms — a hardware-run log
+        // should say which invocation chose the count,
+        // including when --vr combined and this won.
         options.sustained = true;
+        options.vr_frames = explicit_frames;
         options.frames = explicit_frames;
     } else if (saw_vr) {
         options.sustained = true;
+        options.vr = true;
         options.frames = kSustainedVrDefaultFrames;
     } else if (saw_probe) {
         options.probe = true;
@@ -431,6 +439,11 @@ std::string vr_run_options_summary(
                std::to_string(options.vr_seconds) + " at " +
                std::to_string(kSustainedVrFramesPerSecond) +
                " Hz)";
+    else if (options.vr_frames > 0)
+        out += " (--vr-frames " +
+               std::to_string(options.vr_frames) + ")";
+    else if (options.vr)
+        out += " (--vr)";
     return out;
 }
 

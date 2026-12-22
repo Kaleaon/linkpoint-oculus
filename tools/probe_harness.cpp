@@ -3727,7 +3727,8 @@ int main(int argc, char** argv) {
                   vr.frames == kSustainedVrDefaultFrames &&
                   vr.frames == 5400 &&
                   vr_run_options_summary(vr) ==
-                      "VR run: sustained, 5400 frames",
+                      "VR run: sustained, 5400 frames "
+                      "(--vr)",
               "vrrun: --vr sustains the default minute");
         const VrRunOptions explicit_frames =
             parse_vr_run_args({"--vr-frames", "9000"});
@@ -4325,6 +4326,72 @@ int main(int argc, char** argv) {
                           .error.find("-- to end options") !=
                       std::string::npos,
               "vrrun: help/version before -- win, usage names --");
+        // M19.62: the summary names which flag chose a
+        // sustained run, like the duration forms do.
+        check(parse_vr_run_args({"--vr"}).vr &&
+                  parse_vr_run_args({"--vr"}).vr_frames == 0 &&
+                  vr_run_options_summary(
+                      parse_vr_run_args({"--vr"})) ==
+                      "VR run: sustained, 5400 frames "
+                      "(--vr)",
+              "vrrun: --vr summary names --vr");
+        check(parse_vr_run_args({"--vr-frames", "60"})
+                      .vr_frames == 60 &&
+                  !parse_vr_run_args({"--vr-frames", "60"})
+                       .vr &&
+                  vr_run_options_summary(parse_vr_run_args(
+                      {"--vr-frames", "60"})) ==
+                      "VR run: sustained, 60 frames "
+                      "(--vr-frames 60)",
+              "vrrun: --vr-frames summary names the count");
+        check(vr_run_options_summary(parse_vr_run_args(
+                  {"--vr-frames=5400"})) ==
+                      "VR run: sustained, 5400 frames "
+                      "(--vr-frames 5400)" &&
+                  vr_run_options_summary(
+                      parse_vr_run_args({"--vr"})) !=
+                      vr_run_options_summary(
+                          parse_vr_run_args(
+                              {"--vr-frames=5400"})),
+              "vrrun: 5400 by frames is not 5400 by --vr");
+        check(vr_run_options_summary(parse_vr_run_args(
+                  {"--vr", "--vr-frames", "60"})) ==
+                      "VR run: sustained, 60 frames "
+                      "(--vr-frames 60)" &&
+                  vr_run_options_summary(parse_vr_run_args(
+                      {"--vr-frames", "60", "--vr"})) ==
+                      "VR run: sustained, 60 frames "
+                      "(--vr-frames 60)",
+              "vrrun: combined --vr names the winning count");
+        check(vr_run_options_summary(parse_vr_run_args(
+                  {"--vr", "--vr-seconds", "60"})) ==
+                      "VR run: sustained, 5400 frames "
+                      "(--vr-seconds 60 at 90 Hz)" &&
+                  vr_run_options_summary(parse_vr_run_args(
+                      {"--vr", "--vr-minutes", "1"})) ==
+                      "VR run: sustained, 5400 frames "
+                      "(--vr-minutes 1 at 90 Hz)",
+              "vrrun: duration summary still wins over --vr");
+        check(!parse_vr_run_args({"--vr", "--bogus"}).vr &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "60", "--bogus"})
+                          .vr_frames == 0 &&
+                  falls_back(
+                      parse_vr_run_args({"--vr", "--bogus"})),
+              "vrrun: error clears vr/vr_frames source");
+        check(!parse_vr_run_args({"--vr", "--help"}).vr &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "60", "--version"})
+                          .vr_frames == 0 &&
+                  parse_vr_run_args({"--vr", "--help"}).help,
+              "vrrun: help/version clear vr source");
+        check(!parse_vr_run_args({}).vr &&
+                  parse_vr_run_args({"--probe"}).vr_frames ==
+                      0 &&
+                  vr_run_options_summary(
+                      parse_vr_run_args({"--probe"})) ==
+                      "VR run: probe, 30 frames (--probe)",
+              "vrrun: probe summaries unchanged by M19.62");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
