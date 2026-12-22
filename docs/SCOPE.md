@@ -2000,6 +2000,26 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.57 `--vr-frames=N` equals form
+  (Dec 22, 2026): the common equals invocation
+  is now the same flag as `--vr-frames N`
+  instead of an unknown argument silently
+  falling back to the 30-frame probe run —
+  sustained at N (1..54000, both bounds
+  accepted), explicit count wins over `--vr`,
+  help/version win over it, duplicates counted
+  across both forms, and empty/zero/
+  non-numeric/over-cap equals values keep the
+  named probe fallback. Usage text and the
+  unknown-argument error name both forms.
+  8 new harness checks; stub and SDK counts
+  in docs/M19-CI.md. Console
+  `--vr-frames=60` exercised locally
+  (sustained, 60 frames; no runtime here).
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

@@ -3917,6 +3917,71 @@ int main(int argc, char** argv) {
                       "never silently long-runs") !=
                       std::string::npos,
               "vrrun: usage names bounds and fallback");
+        // M19.57: --vr-frames=N is the same flag as the
+        // spaced form; duplicates count across both.
+        check(parse_vr_run_args({"--vr-frames=60"})
+                      .sustained &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                      .error.empty(),
+              "vrrun: --vr-frames=N is sustained at N");
+        check(parse_vr_run_args(
+                  {"--vr", "--vr-frames=60"})
+                          .frames == 60 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=60", "--vr"})
+                          .frames == 60,
+              "vrrun: equals count wins over --vr");
+        check(parse_vr_run_args({"--vr-frames=1"})
+                          .frames == 1 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=" +
+                       std::to_string(
+                           kSustainedVrMaxFrames)})
+                          .frames == kSustainedVrMaxFrames,
+              "vrrun: equals form accepts both bounds");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames", "60",
+                   "--vr-frames=90"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=60",
+                       "--vr-frames=90"})) &&
+                  parse_vr_run_args(
+                      {"--vr-frames=60",
+                       "--vr-frames=90"})
+                          .error.find("duplicate") !=
+                      std::string::npos,
+              "vrrun: duplicate across forms named");
+        check(falls_back(
+                  parse_vr_run_args({"--vr-frames="})) &&
+                  parse_vr_run_args({"--vr-frames="})
+                          .error.find("not a frame count") !=
+                      std::string::npos,
+              "vrrun: empty equals value named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=0"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=abc"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=" +
+                       std::to_string(
+                           kSustainedVrMaxFrames + 1)})),
+              "vrrun: zero/non-numeric/over-cap equals "
+              "fallback");
+        check(parse_vr_run_args(
+                  {"--help", "--vr-frames=60"})
+                      .help &&
+                  parse_vr_run_args(
+                      {"--version", "--vr-frames=60"})
+                      .version &&
+                  !parse_vr_run_args(
+                       {"--version", "--vr-frames=60"})
+                       .sustained,
+              "vrrun: help/version win over equals form");
+        check(vr_run_usage_text().find("--vr-frames=N") !=
+                  std::string::npos,
+              "vrrun: usage names the equals form");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

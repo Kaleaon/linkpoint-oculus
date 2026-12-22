@@ -1659,6 +1659,25 @@ no runtime shows it here.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.57 `--vr-frames=N` equals form
+
+The parser now accepts `--vr-frames=N` as the
+same flag as `--vr-frames N`: sustained at N,
+explicit count wins over `--vr`, help/version
+win over it, and duplicates are counted across
+both forms. Empty, zero, non-numeric, and
+over-cap equals values keep the named probe
+fallback; the unknown-argument error and the
+usage text name both forms. Before this, the
+common equals invocation was an unknown
+argument and silently fell back to the
+30-frame probe run.
+
+8 new harness checks (stub 10197 / 0, SDK
+10194 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

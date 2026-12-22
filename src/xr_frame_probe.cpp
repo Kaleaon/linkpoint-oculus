@@ -146,18 +146,29 @@ VrRunOptions parse_vr_run_args(
             if (saw_vr)
                 return fail("duplicate argument '--vr'");
             saw_vr = true;
-        } else if (arg == "--vr-frames") {
+        } else if (arg == "--vr-frames" ||
+                   arg.rfind("--vr-frames=", 0) == 0) {
+            // M19.57: the equals form is the same flag —
+            // a hardware-run invocation typed the common
+            // way must not fall back to the probe run.
             if (saw_frames)
                 return fail(
                     "duplicate argument '--vr-frames'");
             saw_frames = true;
-            if (i + 1 >= args.size())
-                return fail(
-                    "argument '--vr-frames' needs a frame "
-                    "count (1.." +
-                    std::to_string(kSustainedVrMaxFrames) +
-                    ")");
-            const std::string& value = args[++i];
+            std::string value;
+            if (arg == "--vr-frames") {
+                if (i + 1 >= args.size())
+                    return fail(
+                        "argument '--vr-frames' needs a "
+                        "frame count (1.." +
+                        std::to_string(
+                            kSustainedVrMaxFrames) +
+                        ")");
+                value = args[++i];
+            } else {
+                value = arg.substr(
+                    std::string("--vr-frames=").size());
+            }
             // Digits only, accumulated with an early cap
             // stop so a huge literal cannot overflow.
             uint64_t parsed = 0;
@@ -191,7 +202,8 @@ VrRunOptions parse_vr_run_args(
         } else {
             return fail("unknown argument '" + arg +
                         "' (expected --help, --version, "
-                        "--vr, or --vr-frames N)");
+                        "--vr, or --vr-frames N / "
+                        "--vr-frames=N)");
         }
     }
     if (saw_help) {
@@ -248,7 +260,9 @@ std::string vr_run_usage_text() {
            "frames (1.." +
            std::to_string(kSustainedVrMaxFrames) +
            "). May combine with --vr;\n"
-           "                  the explicit count wins.\n"
+           "                  the explicit count wins. "
+           "The --vr-frames=N\n"
+           "                  form is the same flag.\n"
            "  --help, -h      Print this usage and exit; "
            "no diagnostics, probe,\n"
            "                  DLL load, or VR session "

@@ -127,7 +127,9 @@ struct VrRunOptions {
 
 // Pure parser over argv-style arguments (program name
 // excluded): no args = probe run; --vr = sustained at
-// kSustainedVrDefaultFrames; --vr-frames N = sustained at N
+// kSustainedVrDefaultFrames; --vr-frames N (or the equals
+// form --vr-frames=N, M19.57 — the same flag, duplicates
+// counted across both forms) = sustained at N
 // (1..kSustainedVrMaxFrames, even at or below the probe
 // bound — explicit means sustained); --help / -h = usage
 // only; --version / -V = version only. --vr and --vr-frames
