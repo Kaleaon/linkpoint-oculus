@@ -1390,6 +1390,33 @@ unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.47 boundary corner posts
+
+Four short vertical box posts stand at the grid
+corners (+/-8, +/-8) in XZ (NE / SE / SW / NW),
+0.14 x 0.14 m footprint, 1.1 m tall from y = 0,
+all faces outward-wound, one uniform pale slate
+colour — shorter than the 1.6 m cardinal pillars
+so the hierarchy reads, and not a heading colour,
+because a corner is not a heading. They join the
+scene at creation, static, so the boundary extent
+and the teleport/locomotion limit read diagonally
+on the first hardware run, not only at the
+cardinal points. Created after the compass
+letters, before the controller grips (teleport
+marker stays last-created / first-torn-down),
+torn down after the grips, before the compass
+letters; shared cube material, summary names
+them in every shape. CI's filament-windows job
+is the compile/link proof; no runtime draws the
+posts, so legibility at headset distance is
+unexercised.
+
+8 new harness checks (stub 10117 / 0, SDK
+10114 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

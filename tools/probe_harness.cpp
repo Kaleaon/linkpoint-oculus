@@ -247,6 +247,7 @@
 #include "linkpoint_oculus/filament_ground_grid_plan.h"
 #include "linkpoint_oculus/filament_cardinal_pillars_plan.h"
 #include "linkpoint_oculus/filament_compass_letters_plan.h"
+#include "linkpoint_oculus/filament_corner_posts_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -4975,6 +4976,7 @@ int main(int argc, char** argv) {
                   "created, distance rings not "
                   "created, cardinal pillars not "
                   "created, compass letters not "
+                  "created, corner posts not "
                   "created; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
@@ -5024,6 +5026,7 @@ int main(int argc, char** argv) {
                   "created, distance rings not "
                   "created, cardinal pillars not "
                   "created, compass letters not "
+                  "created, corner posts not "
                   "created",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
@@ -8439,6 +8442,296 @@ int main(int argc, char** argv) {
                           std::string::npos,
                   "compass letters: summary segment");
         }
+        // --- M19.47: corner posts ------------------
+        // Four short pale slate boxes at the grid
+        // corners so the boundary extent reads
+        // diagonally; named refusals
+        // (filament_corner_posts_plan.h).
+        {
+            auto nearf = [](double a, double b) {
+                return std::fabs(a - b) < 1e-6;
+            };
+            const FilamentCornerPostsPlan
+                posts_plan =
+                    build_filament_corner_posts_plan(
+                        4096);
+            check(posts_plan.ready() &&
+                      posts_plan.vertices.size() ==
+                          kFilamentCornerPostVertexCount &&
+                      posts_plan.indices.size() ==
+                          kFilamentCornerPostIndexCount &&
+                      nearf(posts_plan.u_color[0], 1.0) &&
+                      nearf(posts_plan.u_color[1], 1.0) &&
+                      nearf(posts_plan.u_color[2], 1.0) &&
+                      nearf(posts_plan.u_color[3], 1.0),
+                  "corner posts: counts, white "
+                  "uColor");
+            // Centres NE/SE/SW/NW at (+/-8, +/-8),
+            // footprint 0.14 m, y 0..1.1 (shorter
+            // than the 1.6 m cardinal pillars), one
+            // uniform pale slate colour; summary
+            // names the half-extent.
+            const double centers[4][2] = {
+                {8.0, -8.0}, {8.0, 8.0},
+                {-8.0, 8.0}, {-8.0, -8.0}};
+            bool geometry_ok =
+                kFilamentCornerPostHeightM <
+                kFilamentCardinalPillarHeightM;
+            for (size_t post = 0; post < 4;
+                 ++post) {
+                double lo[3] = {1e30, 1e30, 1e30};
+                double hi[3] = {-1e30, -1e30, -1e30};
+                for (size_t corner = 0; corner < 8;
+                     ++corner) {
+                    const auto& vertex =
+                        posts_plan
+                            .vertices[post * 8 + corner];
+                    for (int axis = 0; axis < 3; ++axis) {
+                        lo[axis] = std::min(
+                            lo[axis],
+                            static_cast<double>(
+                                vertex.position[axis]));
+                        hi[axis] = std::max(
+                            hi[axis],
+                            static_cast<double>(
+                                vertex.position[axis]));
+                    }
+                    for (int axis = 0; axis < 4; ++axis)
+                        geometry_ok = geometry_ok &&
+                            nearf(vertex.color[axis],
+                                  kFilamentCornerPostColor[axis]);
+                }
+                geometry_ok = geometry_ok &&
+                    nearf((lo[0] + hi[0]) / 2,
+                          centers[post][0]) &&
+                    nearf((lo[2] + hi[2]) / 2,
+                          centers[post][1]) &&
+                    nearf(hi[0] - lo[0],
+                          kFilamentCornerPostFootprintM) &&
+                    nearf(hi[2] - lo[2],
+                          kFilamentCornerPostFootprintM) &&
+                    nearf(lo[1], 0.0) &&
+                    nearf(hi[1],
+                          kFilamentCornerPostHeightM);
+            }
+            check(geometry_ok &&
+                      filament_corner_posts_plan_summary(
+                          posts_plan)
+                              .find("4 posts at +/-8.00") !=
+                          std::string::npos,
+                  "corner posts: positions/colours/"
+                  "geometry");
+            // Every triangle winds outwards: its
+            // normal points away from its post's
+            // centre; indices stay in range.
+            bool winding_ok = true;
+            for (size_t tri = 0;
+                 tri < posts_plan.indices.size();
+                 tri += 3) {
+                const size_t post = tri / 36;
+                double centroid[3] = {0.0, 0.0, 0.0};
+                const FilamentCubeVertex* corners[3];
+                for (int corner = 0; corner < 3;
+                     ++corner) {
+                    const uint32_t index =
+                        posts_plan.indices[tri + corner];
+                    winding_ok = winding_ok &&
+                        index <
+                            kFilamentCornerPostVertexCount;
+                    corners[corner] =
+                        &posts_plan.vertices[index];
+                    for (int axis = 0; axis < 3; ++axis)
+                        centroid[axis] +=
+                            corners[corner]
+                                ->position[axis] /
+                            3.0;
+                }
+                const double edge_a[3] = {
+                    corners[1]->position[0] -
+                        corners[0]->position[0],
+                    corners[1]->position[1] -
+                        corners[0]->position[1],
+                    corners[1]->position[2] -
+                        corners[0]->position[2]};
+                const double edge_b[3] = {
+                    corners[2]->position[0] -
+                        corners[0]->position[0],
+                    corners[2]->position[1] -
+                        corners[0]->position[1],
+                    corners[2]->position[2] -
+                        corners[0]->position[2]};
+                const double normal[3] = {
+                    edge_a[1] * edge_b[2] -
+                        edge_a[2] * edge_b[1],
+                    edge_a[2] * edge_b[0] -
+                        edge_a[0] * edge_b[2],
+                    edge_a[0] * edge_b[1] -
+                        edge_a[1] * edge_b[0]};
+                const double outward[3] = {
+                    centroid[0] - centers[post][0],
+                    centroid[1] -
+                        kFilamentCornerPostHeightM / 2,
+                    centroid[2] - centers[post][1]};
+                winding_ok = winding_ok &&
+                    normal[0] * outward[0] +
+                            normal[1] * outward[1] +
+                            normal[2] * outward[2] >
+                        0.0;
+            }
+            check(winding_ok,
+                  "corner posts: outward winding");
+            // Bounds contain the geometry, centred on
+            // the origin out to the post faces.
+            bool bounds_ok =
+                nearf(posts_plan.bounding_center[0],
+                      0.0) &&
+                nearf(posts_plan.bounding_center[1],
+                      0.55) &&
+                nearf(posts_plan.bounding_center[2],
+                      0.0) &&
+                nearf(posts_plan.bounding_half_extent[0],
+                      8.07) &&
+                nearf(posts_plan.bounding_half_extent[1],
+                      0.55) &&
+                nearf(posts_plan.bounding_half_extent[2],
+                      8.07);
+            for (const auto& vertex :
+                 posts_plan.vertices) {
+                for (int axis = 0; axis < 3; ++axis)
+                    bounds_ok = bounds_ok &&
+                        std::fabs(vertex.position[axis] -
+                                  posts_plan
+                                      .bounding_center[axis]) <=
+                            posts_plan
+                                    .bounding_half_extent[axis] +
+                                1e-6;
+            }
+            check(bounds_ok,
+                  "corner posts: bounds contain "
+                  "geometry");
+            // Creation ends in scene; teardown starts
+            // by leaving it (grips/marker still created
+            // after / torn down before them in the
+            // scene).
+            check(posts_plan.creation_order.size() ==
+                          6 &&
+                      posts_plan.creation_order.back() ==
+                          FilamentCornerPostsCreateStep::
+                              kAddToScene &&
+                      posts_plan.teardown_order.size() ==
+                          6 &&
+                      posts_plan.teardown_order.front() ==
+                          FilamentCornerPostsTeardownStep::
+                              kRemoveFromScene,
+                  "corner posts: creation/teardown "
+                  "order");
+            // Refusals by name: empty material,
+            // non-finite / non-positive half-extent,
+            // footprint, and height, footprint at
+            // least twice the half-extent, sunk base.
+            FilamentCornerPostsParams bad;
+            bad.half_extent_m = std::nan("");
+            const bool extent_refused =
+                !build_filament_corner_posts_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentCornerPostsParams();
+            bad.half_extent_m = 0.0;
+            const bool zero_extent_refused =
+                !build_filament_corner_posts_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentCornerPostsParams();
+            bad.footprint_m = -0.14;
+            const bool footprint_refused =
+                !build_filament_corner_posts_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentCornerPostsParams();
+            bad.footprint_m = 2.0 * bad.half_extent_m;
+            const bool wide_refused =
+                !build_filament_corner_posts_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentCornerPostsParams();
+            bad.height_m = 0.0;
+            const bool height_refused =
+                !build_filament_corner_posts_plan(
+                     4096, bad)
+                     .ready();
+            bad = FilamentCornerPostsParams();
+            bad.base_y_m = -0.1;
+            const bool base_refused =
+                !build_filament_corner_posts_plan(
+                     4096, bad)
+                     .ready();
+            check(!build_filament_corner_posts_plan(0)
+                       .ready() &&
+                      extent_refused &&
+                      zero_extent_refused &&
+                      footprint_refused && wide_refused &&
+                      height_refused && base_refused &&
+                      filament_corner_posts_plan_summary(
+                          build_filament_corner_posts_plan(
+                              0))
+                              .find("blocked") !=
+                          std::string::npos,
+                  "corner posts: bad params refused "
+                  "by name");
+            // Non-default shape: custom half-extent,
+            // footprint, height, and base move the
+            // geometry, bounds, and summary.
+            FilamentCornerPostsParams custom;
+            custom.half_extent_m = 5.0;
+            custom.footprint_m = 0.3;
+            custom.height_m = 2.0;
+            custom.base_y_m = 0.1;
+            const FilamentCornerPostsPlan
+                custom_plan =
+                    build_filament_corner_posts_plan(
+                        4096, custom);
+            check(custom_plan.ready() &&
+                      custom_plan.vertices.size() ==
+                          kFilamentCornerPostVertexCount &&
+                      nearf(custom_plan.vertices[0]
+                                .position[0],
+                            4.85) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[2],
+                            -5.15) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[1],
+                            0.1) &&
+                      nearf(custom_plan.vertices[4]
+                                .position[1],
+                            2.1) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[0],
+                            5.15) &&
+                      nearf(custom_plan.bounding_center[1],
+                            1.1) &&
+                      filament_corner_posts_plan_summary(
+                          custom_plan)
+                              .find("4 posts at +/-5.00") !=
+                          std::string::npos,
+                  "corner posts: custom params");
+            // Summary segment in every shape: created
+            // says in scene, default says not created.
+            FilamentFrameProbe posts_probe =
+                joined_probe;
+            posts_probe.corner_posts_created =
+                true;
+            check(filament_frame_summary(posts_probe)
+                          .find("corner posts in "
+                                "scene") !=
+                      std::string::npos &&
+                      filament_frame_summary(joined_probe)
+                              .find("corner posts not "
+                                    "created") !=
+                          std::string::npos,
+                  "corner posts: summary segment");
+        }
+
         const ProbeResult absent;
         const VulkanLoaderProbe loader;
         const FilamentFrameProbe live =

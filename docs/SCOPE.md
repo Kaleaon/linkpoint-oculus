@@ -1656,6 +1656,39 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.47 Boundary corner posts (Dec 21,
+  2026): four short vertical box posts at the
+  grid corners (+/-8, +/-8) in XZ (NE / SE /
+  SW / NW), so the boundary extent reads
+  diagonally where the cardinal pillars and
+  compass letters do not mark it, and the
+  teleport/locomotion limit has an upright
+  marker at the corners too. Each post is
+  0.14 x 0.14 m footprint, 1.1 m tall from
+  y = 0 — shorter and slimmer than the 1.6 m
+  cardinal pillars so the hierarchy reads —
+  all faces outward-wound, one uniform pale
+  slate colour (vertex colours, white uColor,
+  shared cube material, own buffers/entity),
+  in the scene from creation with no toggle
+  and no per-frame update; created after the
+  compass letters and before the controller
+  grips so the teleport marker stays
+  last-created / first-torn-down, torn down
+  after the grips, before the compass letters.
+  Pure plan refuses bad parameters by name
+  (non-finite / non-positive half-extent,
+  footprint, or height, footprint at least
+  twice the half-extent, sunk base, empty
+  material); custom parameters supported.
+  Summary names the corner posts in every
+  shape. 8 new harness checks; stub 10117/0,
+  SDK 10114/0. No runtime here, so post
+  legibility not exercised. Next is first
+  hardware run. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

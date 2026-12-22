@@ -134,7 +134,9 @@
 // for the static cardinal pillars
 // (filament_cardinal_pillars_plan.h). M19.46: same
 // for the static compass letters
-// (filament_compass_letters_plan.h).
+// (filament_compass_letters_plan.h). M19.47: same
+// for the static corner posts
+// (filament_corner_posts_plan.h).
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -281,6 +283,12 @@ struct FilamentFrameProbe {
     // False = no scene ever created them; the
     // summary says not created.
     bool compass_letters_created = false;
+    // M19.47: corner posts created with the scene
+    // and in it from creation (static, world-fixed;
+    // no per-frame decision to count). False = no
+    // scene ever created them; the summary says not
+    // created.
+    bool corner_posts_created = false;
     // M19.41: controller grips created with the
     // scene; per-hand shown vs hidden on frames
     // Filament rendered (presents verified), with

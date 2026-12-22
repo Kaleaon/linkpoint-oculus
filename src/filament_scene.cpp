@@ -90,8 +90,8 @@ void XrFilamentScene::rollback_create(
         }
         // Controller grips next (created after the
         // grid, origin marker, distance rings,
-        // cardinal pillars, and compass letters,
-        // before the teleport
+        // cardinal pillars, compass letters, and
+        // corner posts, before the teleport
         // marker; out of scene
         // until
         // shown — removal only when in scene; their
@@ -123,6 +123,34 @@ void XrFilamentScene::rollback_create(
         if (grip_vertices_ != nullptr) {
             engine->destroy(grip_vertices_);
             grip_vertices_ = nullptr;
+        }
+        // Corner posts next (created after the
+        // compass letters, before the grips and
+        // teleport marker, in scene from creation;
+        // their instance borrows the cube material).
+        if (scene_ != nullptr && posts_entity_) {
+            scene_->remove(posts_entity_);
+        }
+        if (posts_entity_) {
+            engine->getRenderableManager().destroy(
+                posts_entity_);
+            engine->getTransformManager().destroy(
+                posts_entity_);
+            utils::EntityManager::get().destroy(
+                posts_entity_);
+            posts_entity_ = utils::Entity{};
+        }
+        if (posts_instance_ != nullptr) {
+            engine->destroy(posts_instance_);
+            posts_instance_ = nullptr;
+        }
+        if (posts_indices_ != nullptr) {
+            engine->destroy(posts_indices_);
+            posts_indices_ = nullptr;
+        }
+        if (posts_vertices_ != nullptr) {
+            engine->destroy(posts_vertices_);
+            posts_vertices_ = nullptr;
         }
         // Compass letters next (created after the
         // cardinal pillars, before the grips and
@@ -182,7 +210,8 @@ void XrFilamentScene::rollback_create(
         }
         // Distance rings next (created after the
         // origin marker, before the cardinal pillars,
-        // compass letters, grips, and teleport
+        // compass letters, corner posts, grips, and
+        // teleport
         // marker, in scene from
         // creation; their instance borrows the cube
         // material).
@@ -212,7 +241,8 @@ void XrFilamentScene::rollback_create(
         }
         // Origin marker next (created after the
         // grid, before the distance rings, cardinal
-        // pillars, compass letters, grips, and
+        // pillars, compass letters, corner posts,
+        // grips, and
         // teleport marker, in
         // scene from creation;
         // its instance borrows the cube material).
@@ -242,7 +272,8 @@ void XrFilamentScene::rollback_create(
         }
         // Ground grid next (created before the
         // origin marker, distance rings, cardinal
-        // pillars, compass letters, grips, and
+        // pillars, compass letters, corner posts,
+        // grips, and
         // teleport marker,
         // in scene from creation; its instance
         // borrows the cube material).
@@ -498,6 +529,13 @@ FilamentSceneDecision XrFilamentScene::create(
     if (!letters_plan.ready()) {
         return failed(lifecycle_,
                       letters_plan.blockers[0].c_str());
+    }
+    const FilamentCornerPostsPlan posts_plan =
+        build_filament_corner_posts_plan(
+            kCubeMaterialPackage_size);
+    if (!posts_plan.ready()) {
+        return failed(lifecycle_,
+                      posts_plan.blockers[0].c_str());
     }
     const FilamentControllerPlan grip_plan =
         build_filament_controller_plan(
@@ -1318,6 +1356,85 @@ FilamentSceneDecision XrFilamentScene::create(
         .build(*filament_engine, letters_entity_);
     scene_->addEntity(letters_entity_);
 
+    // M19.47 corner posts, in plan order: pale
+    // slate boxes at the grid corners, an instance
+    // of the cube's material (white; vertex colours
+    // carry the slate), entity + identity transform
+    // (posts already sit at world positions),
+    // renderable, in scene. Static — no per-frame
+    // update touches them. Created after the
+    // compass letters and before the grips so the
+    // teleport marker stays last-created /
+    // first-torn-down.
+    posts_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(static_cast<uint32_t>(
+                posts_plan.vertices.size()))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    posts_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            posts_plan.vertices.data(),
+            posts_plan.vertices.size() *
+                sizeof(FilamentCubeVertex)));
+    posts_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(static_cast<uint32_t>(
+                posts_plan.indices.size()))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    posts_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            posts_plan.indices.data(),
+            posts_plan.indices.size() * sizeof(uint32_t)));
+    posts_instance_ =
+        cube_material_->createInstance();
+    posts_instance_->setParameter(
+        "uColor",
+        filament::math::float4(
+            static_cast<float>(posts_plan.u_color[0]),
+            static_cast<float>(posts_plan.u_color[1]),
+            static_cast<float>(posts_plan.u_color[2]),
+            static_cast<float>(posts_plan.u_color[3])));
+    posts_entity_ = utils::EntityManager::get().create();
+    filament_engine->getTransformManager().create(
+        posts_entity_,
+        filament::TransformManager::Instance{},
+        filament::math::mat4());
+    filament::RenderableManager::Builder(1)
+        .boundingBox(
+            {{static_cast<float>(
+                  posts_plan.bounding_center[0]),
+              static_cast<float>(
+                  posts_plan.bounding_center[1]),
+              static_cast<float>(
+                  posts_plan.bounding_center[2])},
+             {static_cast<float>(
+                  posts_plan.bounding_half_extent[0]),
+              static_cast<float>(
+                  posts_plan.bounding_half_extent[1]),
+              static_cast<float>(
+                  posts_plan.bounding_half_extent[2])}})
+        .material(0, posts_instance_)
+        .geometry(0,
+                  filament::RenderableManager::
+                      PrimitiveType::TRIANGLES,
+                  posts_vertices_, posts_indices_)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*filament_engine, posts_entity_);
+    scene_->addEntity(posts_entity_);
+
     // M19.41 controller grips, in plan order: shared
     // unit-box buffers, an instance of the cube's
     // material per hand (darker shade of the ray
@@ -1326,7 +1443,8 @@ FilamentSceneDecision XrFilamentScene::create(
     // until update_controller_grips first shows that
     // hand — no aim, no grip. Created after the grid,
     // origin marker, distance rings, cardinal
-    // pillars, and compass letters, before the
+    // pillars, compass letters, and corner posts,
+    // before the
     // teleport marker so the
     // marker stays last-created / first-torn-down.
     grip_vertices_ =
@@ -1773,7 +1891,8 @@ FilamentSceneDecision XrFilamentScene::destroy(
     if (filament_engine != nullptr) {
         // Teleport marker first (created last; removal
         // only when in scene), then controller grips,
-        // then compass letters, then cardinal
+        // then corner posts, then compass letters,
+        // then cardinal
         // pillars, then distance rings,
         // then origin marker,
         // then ground grid, then panel text, then
@@ -1825,6 +1944,24 @@ FilamentSceneDecision XrFilamentScene::destroy(
         grip_indices_ = nullptr;
         filament_engine->destroy(grip_vertices_);
         grip_vertices_ = nullptr;
+        if (scene_ != nullptr && posts_entity_) {
+            scene_->remove(posts_entity_);
+        }
+        if (posts_entity_) {
+            filament_engine->getRenderableManager()
+                .destroy(posts_entity_);
+            filament_engine->getTransformManager()
+                .destroy(posts_entity_);
+            utils::EntityManager::get().destroy(
+                posts_entity_);
+            posts_entity_ = utils::Entity{};
+        }
+        filament_engine->destroy(posts_instance_);
+        posts_instance_ = nullptr;
+        filament_engine->destroy(posts_indices_);
+        posts_indices_ = nullptr;
+        filament_engine->destroy(posts_vertices_);
+        posts_vertices_ = nullptr;
         if (scene_ != nullptr && letters_entity_) {
             scene_->remove(letters_entity_);
         }

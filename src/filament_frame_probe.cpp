@@ -36,6 +36,7 @@
 // creation. M19.44: same for the distance rings.
 // M19.45: same for the cardinal pillars.
 // M19.46: same for the compass letters.
+// M19.47: same for the corner posts.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
 #include "linkpoint_oculus/filament_controller_plan.h"
@@ -414,6 +415,19 @@ static std::string compass_letters_segment(
                : ", compass letters not created";
 }
 
+// M19.47: the corner-posts segment, appended
+// after the compass-letters segment in every
+// summary shape. The posts are static and in the
+// scene from creation, so there is no per-frame
+// count: created says in scene, otherwise not
+// created plainly.
+static std::string corner_posts_segment(
+    const FilamentFrameProbe& probe) {
+    return probe.corner_posts_created
+               ? ", corner posts in scene"
+               : ", corner posts not created";
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -448,6 +462,7 @@ static std::string touch_segment(
         out += distance_rings_segment(probe);
         out += cardinal_pillars_segment(probe);
         out += compass_letters_segment(probe);
+        out += corner_posts_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -469,6 +484,7 @@ static std::string touch_segment(
         out += distance_rings_segment(probe);
         out += cardinal_pillars_segment(probe);
         out += compass_letters_segment(probe);
+        out += corner_posts_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -490,6 +506,7 @@ static std::string touch_segment(
     out += distance_rings_segment(probe);
     out += cardinal_pillars_segment(probe);
     out += compass_letters_segment(probe);
+    out += corner_posts_segment(probe);
     return out;
 }
 
@@ -943,6 +960,8 @@ FilamentFrameProbe probe_filament_frame(
                     scene->cardinal_pillars_created();
                 out.compass_letters_created =
                     scene->compass_letters_created();
+                out.corner_posts_created =
+                    scene->corner_posts_created();
                 out.controller_grips_created =
                     scene->controller_grips_created();
             } else {
