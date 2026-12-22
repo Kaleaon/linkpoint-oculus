@@ -1892,6 +1892,26 @@ exercised locally (no runtime here).
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+
+### M19.68 missing value before an option
+
+A value flag followed by another option
+(`--vr-frames --help`, `--vr-seconds --vr`,
+`--vr-minutes --`, abbreviated `--vr-f --hel`,
+`-h`/`-V`, unknown `--bogus`) is a named
+missing value with probe fallback, naming the
+option found instead; that option is not
+honoured either. A negative number (`-5`)
+keeps its not-a-count error. Usage text names
+it. Console `--vr-frames --help` exercised
+locally (named probe fallback; no runtime
+here).
+
+8 new harness checks (stub 10285 / 0, SDK
+10282 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

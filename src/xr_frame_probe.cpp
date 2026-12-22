@@ -238,6 +238,19 @@ VrRunOptions parse_vr_run_args(
                     "--vr-minutes=N, or -- to end "
                     "options)");
     };
+    // M19.68: a value flag followed by another option
+    // ("--vr-frames --help") is a missing value, not a
+    // non-numeric one: naming "--help" as a bad frame
+    // count sends the reader hunting a typo in a flag
+    // spelled right, and the option after it must not
+    // be honoured either. A negative number ("-5") is
+    // not option-like and keeps its not-a-count error.
+    const auto option_like = [](const std::string& value) {
+        return value.size() >= 2 && value[0] == '-' &&
+               ((value[1] >= 'a' && value[1] <= 'z') ||
+                (value[1] >= 'A' && value[1] <= 'Z') ||
+                value[1] == '-');
+    };
     for (size_t i = 0; i < args.size(); ++i) {
         std::string arg = args[i];
         if (arg != "--" && arg.rfind("--", 0) == 0 &&
@@ -330,6 +343,13 @@ VrRunOptions parse_vr_run_args(
                         std::to_string(
                             kSustainedVrMaxFrames) +
                         ")");
+                if (option_like(args[i + 1]))
+                    return fail(
+                        "argument '--vr-frames' needs a "
+                        "frame count (1.." +
+                        std::to_string(kSustainedVrMaxFrames) +
+                        "), got '" + args[i + 1] +
+                        "' instead");
                 value = args[++i];
             } else {
                 value = arg.substr(
@@ -384,6 +404,13 @@ VrRunOptions parse_vr_run_args(
                         std::to_string(
                             kSustainedVrMaxSeconds) +
                         ")");
+                if (option_like(args[i + 1]))
+                    return fail(
+                        "argument '--vr-seconds' needs a "
+                        "second count (1.." +
+                        std::to_string(kSustainedVrMaxSeconds) +
+                        "), got '" + args[i + 1] +
+                        "' instead");
                 value = args[++i];
             } else {
                 value = arg.substr(
@@ -440,6 +467,13 @@ VrRunOptions parse_vr_run_args(
                         std::to_string(
                             kSustainedVrMaxMinutes) +
                         ")");
+                if (option_like(args[i + 1]))
+                    return fail(
+                        "argument '--vr-minutes' needs a "
+                        "minute count (1.." +
+                        std::to_string(kSustainedVrMaxMinutes) +
+                        "), got '" + args[i + 1] +
+                        "' instead");
                 value = args[++i];
             } else {
                 value = arg.substr(
@@ -715,7 +749,12 @@ std::string vr_run_usage_text() {
            "\"--hel\" is \"--help\";\n"
            "an ambiguous prefix (\"--vr-\") is a named "
            "error naming the\n"
-           "candidates, never a guess.\n";
+           "candidates, never a guess.\n"
+           "A value flag followed by another option "
+           "(\"--vr-frames --help\")\n"
+           "is a missing value, named as such; the "
+           "option after it is\n"
+           "not honoured either.\n";
 }
 
 std::string vr_run_version_text() {

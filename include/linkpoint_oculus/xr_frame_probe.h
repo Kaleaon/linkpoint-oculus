@@ -204,6 +204,11 @@ struct VrRunOptions {
 // named error listing the candidates, with probe
 // fallback, never a guess. Expansion precedes dispatch,
 // so duplicates/conflicts/precedence see the full flag.
+// A value flag followed by another option
+// ("--vr-frames --help", M19.68) is a named missing
+// value with probe fallback — the option after it is
+// not honoured, and it is not reported as a bad count;
+// a negative number keeps its not-a-count error.
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 

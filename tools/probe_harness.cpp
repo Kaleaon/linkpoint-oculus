@@ -4715,6 +4715,97 @@ int main(int argc, char** argv) {
                   vr_run_usage_text().find("ambiguous") !=
                       std::string::npos,
               "vrrun: case-mangled abbrev unknown, usage names");
+        // M19.68: a value flag followed by another
+        // option is a named missing value; the option
+        // after it is not honoured either.
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames", "--help"})) &&
+                  !parse_vr_run_args(
+                       {"--vr-frames", "--help"})
+                       .help &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "--help"})
+                          .error.find(
+                              "'--vr-frames' needs a "
+                              "frame count") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "--help"})
+                          .error.find(
+                              "got '--help' instead") !=
+                      std::string::npos,
+              "vrrun: --vr-frames --help missing value");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds", "--vr"})) &&
+                  !parse_vr_run_args(
+                       {"--vr-seconds", "--vr"})
+                       .sustained &&
+                  parse_vr_run_args(
+                      {"--vr-seconds", "--vr"})
+                          .error.find(
+                              "got '--vr' instead") !=
+                      std::string::npos,
+              "vrrun: --vr-seconds --vr missing value");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes", "--"})) &&
+                  parse_vr_run_args(
+                      {"--vr-minutes", "--"})
+                          .error.find("got '--' instead") !=
+                      std::string::npos,
+              "vrrun: --vr-minutes -- missing value");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-f", "--hel"})) &&
+                  parse_vr_run_args({"--vr-f", "--hel"})
+                          .error.find(
+                              "'--vr-frames' needs") !=
+                      std::string::npos &&
+                  !parse_vr_run_args(
+                       {"--vr-f", "--hel"})
+                       .help,
+              "vrrun: abbreviated flag missing value");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames", "-h"})) &&
+                  !parse_vr_run_args(
+                       {"--vr-frames", "-h"})
+                       .help &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames", "-V"})) &&
+                  !parse_vr_run_args(
+                       {"--vr-frames", "-V"})
+                       .version,
+              "vrrun: short flag after value flag missing");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames", "--bogus"})) &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "--bogus"})
+                          .error.find("missing") ==
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "--bogus"})
+                          .error.find(
+                              "got '--bogus' instead") !=
+                      std::string::npos,
+              "vrrun: unknown option after value flag");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames", "-5"})) &&
+                  parse_vr_run_args({"--vr-frames", "-5"})
+                          .error.find(
+                              "value '-5' is not a "
+                              "frame count") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "60", "--help"})
+                      .help,
+              "vrrun: negative stays bad count, help ok");
+        check(parse_vr_run_args({"--vr-frames", "60"})
+                      .frames == 60 &&
+                  vr_run_usage_text().find(
+                      "missing value") !=
+                      std::string::npos &&
+                  vr_run_usage_text().find(
+                      "--vr-frames --help") !=
+                      std::string::npos,
+              "vrrun: normal value ok, usage names missing");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

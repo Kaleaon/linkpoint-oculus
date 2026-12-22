@@ -2248,6 +2248,28 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+
+- [x] M19.68 missing value before an option
+  (Dec 22, 2026): a value flag followed by
+  another option (`--vr-frames --help`, also
+  `--vr-seconds --vr`, `--vr-minutes --`,
+  abbreviated `--vr-f --hel`, `-h`/`-V`, even an
+  unknown `--bogus`) is a named missing value
+  with probe fallback — "needs a frame count
+  (1..54000), got '--help' instead" — instead
+  of reporting the next flag as a bad count.
+  The option after it is not honoured either;
+  a negative number (`-5`) is not option-like
+  and keeps its not-a-count error, and a real
+  value followed by `--help` still shows help.
+  Usage text names it. 8 new harness checks;
+  stub and SDK counts in docs/M19-CI.md.
+  Console `--vr-frames --help` exercised
+  locally (named probe fallback; no runtime
+  here). UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
