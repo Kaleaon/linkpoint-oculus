@@ -1614,6 +1614,28 @@ unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.55 --help / -h usage
+
+`--help` / `-h` now prints usage and exits
+before diagnostics, OpenXR probing, or DLL
+loading, so the first Windows run can check
+invocation without starting a session. Help
+wins over `--vr` / `--vr-frames`; duplicate
+help or any other parse error clears help and
+keeps the named probe fallback. The console
+entry prints the pure `vr_run_usage_text()`
+(every argument, 5400-frame default,
+1..54000 bounds, error fallback); the Windows
+GUI entry shows the same text in a message
+box. CI's windows job is the compile/link
+proof for the message-box path; no runtime
+shows it here.
+
+8 new harness checks (stub 10181 / 0, SDK
+10178 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

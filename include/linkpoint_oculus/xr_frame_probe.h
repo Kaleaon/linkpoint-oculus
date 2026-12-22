@@ -108,11 +108,16 @@ uint32_t frame_ready_max_event_polls(uint32_t max_frames);
 // Parsed startup run options (M19.28). `sustained` means an
 // explicit --vr / --vr-frames was given: startup skips the
 // intermediate probe legs and runs only the Filament frame
-// leg for `frames`. On any parse error `error` names it and
-// the options fall back to the probe run (not sustained,
-// kVrRunProbeFrames) — a typo never silently long-runs.
+// leg for `frames`. `help` (M19.55) means --help / -h was
+// given with no parse error: startup prints usage and exits
+// before diagnostics, probing, or DLL loading, even when a
+// sustained flag is also present. On any parse error `error`
+// names it and the options fall back to the probe run (not
+// sustained, not help, kVrRunProbeFrames) — a typo never
+// silently long-runs.
 struct VrRunOptions {
     bool sustained = false;
+    bool help = false;
     uint32_t frames = kVrRunProbeFrames;
     std::string error;
 };
@@ -121,18 +126,27 @@ struct VrRunOptions {
 // excluded): no args = probe run; --vr = sustained at
 // kSustainedVrDefaultFrames; --vr-frames N = sustained at N
 // (1..kSustainedVrMaxFrames, even at or below the probe
-// bound — explicit means sustained). --vr and --vr-frames
-// may combine (the explicit count wins); a repeated flag,
-// an unknown argument, a missing/non-numeric/zero/over-cap
-// value is a named error with probe fallback.
+// bound — explicit means sustained); --help / -h = usage
+// only. --vr and --vr-frames may combine (the explicit
+// count wins); help may combine with either (help wins, no
+// run starts). A repeated flag, an unknown argument, a
+// missing/non-numeric/zero/over-cap value is a named error
+// with probe fallback.
 VrRunOptions parse_vr_run_args(
     const std::vector<std::string>& args);
 
 // One human line naming the chosen mode, e.g. "VR run:
 // sustained, 5400 frames (--vr)", "VR run: probe, 30 frames
-// (no --vr)", or "VR run: probe, 30 frames (argument error:
+// (no --vr)", "VR run: help requested (no probe or VR
+// run)", or "VR run: probe, 30 frames (argument error:
 // <error>)".
 std::string vr_run_options_summary(const VrRunOptions& options);
+
+// Pure usage text for --help / -h (M19.55): every accepted
+// argument, the frame bounds, and the error fallback, so
+// the first Windows run can check invocation without
+// starting diagnostics, probes, or a VR session.
+std::string vr_run_usage_text();
 
 // Mirrors, spelled locally; size asserts pin the 64-bit ABI
 // (all sizes verified against the pinned 1.1.65 headers).

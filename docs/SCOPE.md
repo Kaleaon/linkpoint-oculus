@@ -1945,6 +1945,31 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.55 `--help` / `-h` usage (Dec 22,
+  2026): the first Windows run can now check
+  invocation without starting anything. The
+  pure argument parser recognises `--help` /
+  `-h`; help wins over `--vr` / `--vr-frames`
+  (asking how to run never starts the run it
+  describes), a duplicate help flag or any
+  other parse error clears help and keeps the
+  named probe fallback, and the summary names
+  "help requested (no probe or VR run)".
+  `vr_run_usage_text()` names every accepted
+  argument, the 5400-frame default, the
+  1..54000 frame bounds, and the error
+  fallback. The console entry prints it and
+  exits 0 before diagnostics, probing, or DLL
+  loading; the Windows GUI entry shows the
+  same text in a message box and exits 0 at
+  the same point. 8 new harness checks; stub
+  and SDK counts in docs/M19-CI.md. Console
+  `--help` exercised locally; the Windows
+  message box is compile/link proof only.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

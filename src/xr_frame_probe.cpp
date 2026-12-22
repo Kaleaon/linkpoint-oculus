@@ -119,17 +119,23 @@ VrRunOptions parse_vr_run_args(
     VrRunOptions options;
     bool saw_vr = false;
     bool saw_frames = false;
+    bool saw_help = false;
     uint32_t explicit_frames = 0;
     const auto fail = [&options](const std::string& error) {
         // Probe fallback: a typo never silently long-runs.
         options.sustained = false;
+        options.help = false;
         options.frames = kVrRunProbeFrames;
         options.error = error;
         return options;
     };
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& arg = args[i];
-        if (arg == "--vr") {
+        if (arg == "--help" || arg == "-h") {
+            if (saw_help)
+                return fail("duplicate argument '--help'");
+            saw_help = true;
+        } else if (arg == "--vr") {
             if (saw_vr)
                 return fail("duplicate argument '--vr'");
             saw_vr = true;
@@ -177,11 +183,17 @@ VrRunOptions parse_vr_run_args(
             explicit_frames = static_cast<uint32_t>(parsed);
         } else {
             return fail("unknown argument '" + arg +
-                        "' (expected --vr or "
+                        "' (expected --help, --vr, or "
                         "--vr-frames N)");
         }
     }
-    if (saw_frames) {
+    if (saw_help) {
+        // Help wins over a sustained flag: asking how to
+        // run must never start the run it describes.
+        options.help = true;
+        options.sustained = false;
+        options.frames = kVrRunProbeFrames;
+    } else if (saw_frames) {
         options.sustained = true;
         options.frames = explicit_frames;
     } else if (saw_vr) {
@@ -193,6 +205,9 @@ VrRunOptions parse_vr_run_args(
 
 std::string vr_run_options_summary(
     const VrRunOptions& options) {
+    if (options.help && options.error.empty())
+        return "VR run: help requested "
+               "(no probe or VR run)";
     std::string out =
         std::string("VR run: ") +
         (options.sustained ? "sustained, " : "probe, ") +
@@ -202,6 +217,31 @@ std::string vr_run_options_summary(
     else if (!options.sustained)
         out += " (no --vr)";
     return out;
+}
+
+std::string vr_run_usage_text() {
+    return "Usage: linkpoint-oculus [--vr] "
+           "[--vr-frames N] [--help]\n"
+           "\n"
+           "  (no arguments)  Probe run: startup checks, "
+           "then the mirror window.\n"
+           "  --vr            Sustained VR run, " +
+           std::to_string(kSustainedVrDefaultFrames) +
+           " frames.\n"
+           "  --vr-frames N   Sustained VR run for N "
+           "frames (1.." +
+           std::to_string(kSustainedVrMaxFrames) +
+           "). May combine with --vr;\n"
+           "                  the explicit count wins.\n"
+           "  --help, -h      Print this usage and exit; "
+           "no diagnostics, probe,\n"
+           "                  DLL load, or VR session "
+           "starts. Help wins over --vr.\n"
+           "\n"
+           "An unknown, duplicate, or invalid argument "
+           "is named in the startup\n"
+           "log and falls back to the probe run; it "
+           "never silently long-runs.\n";
 }
 
 std::vector<std::string> validate_frame_end_layers(

@@ -3805,6 +3805,61 @@ int main(int argc, char** argv) {
                             "(argument error: unknown "
                             "argument '--vrr'") == 0,
               "vrrun: error summary names the fallback");
+        // M19.55: --help / -h is usage only; it wins over a
+        // sustained flag and any error clears it.
+        check(parse_vr_run_args({"--help"}).help &&
+                  !parse_vr_run_args({"--help"}).sustained &&
+                  parse_vr_run_args({"--help"}).error.empty() &&
+                  parse_vr_run_args({"--help"}).frames ==
+                      kVrRunProbeFrames,
+              "vrrun: --help is usage only");
+        check(parse_vr_run_args({"-h"}).help &&
+                  parse_vr_run_args({"-h"}).error.empty(),
+              "vrrun: -h is usage only");
+        check(parse_vr_run_args({"--vr", "--help"}).help &&
+                  !parse_vr_run_args({"--vr", "--help"})
+                       .sustained &&
+                  parse_vr_run_args(
+                      {"--help", "--vr-frames", "60"})
+                      .help &&
+                  !parse_vr_run_args(
+                       {"--help", "--vr-frames", "60"})
+                       .sustained,
+              "vrrun: help wins over sustained flags");
+        check(falls_back(parse_vr_run_args(
+                  {"--help", "-h"})) &&
+                  !parse_vr_run_args({"--help", "-h"}).help &&
+                  parse_vr_run_args({"--help", "-h"})
+                          .error.find("duplicate") !=
+                      std::string::npos,
+              "vrrun: duplicate help named, probe fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--help", "--vrr"})) &&
+                  !parse_vr_run_args({"--help", "--vrr"})
+                       .help,
+              "vrrun: error after help clears help");
+        check(vr_run_options_summary(
+                  parse_vr_run_args({"--help"})) ==
+                  "VR run: help requested "
+                  "(no probe or VR run)",
+              "vrrun: help summary names no run");
+        check(vr_run_usage_text().find(
+                  "Usage: linkpoint-oculus") == 0 &&
+                  vr_run_usage_text().find("--vr-frames N") !=
+                      std::string::npos &&
+                  vr_run_usage_text().find("--help, -h") !=
+                      std::string::npos,
+              "vrrun: usage names every argument");
+        check(vr_run_usage_text().find(
+                  std::to_string(kSustainedVrDefaultFrames)) !=
+                      std::string::npos &&
+                  vr_run_usage_text().find(
+                      std::to_string(kSustainedVrMaxFrames)) !=
+                      std::string::npos &&
+                  vr_run_usage_text().find(
+                      "never silently long-runs") !=
+                      std::string::npos,
+              "vrrun: usage names bounds and fallback");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

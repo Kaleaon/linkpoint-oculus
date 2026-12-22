@@ -342,6 +342,29 @@ std::vector<std::string> command_line_args(PWSTR command_line) {
 }
 #endif
 
+#if defined(_WIN32)
+// M19.55: the Windows entry is a GUI-subsystem app with no
+// console, so --help shows the same pure usage text in a
+// message box and exits before diagnostics/probing/DLL load.
+void show_usage_message_box() {
+    const std::string usage = lpoculus::vr_run_usage_text();
+    std::wstring wide;
+    wide.reserve(usage.size());
+    for (const char c : usage)
+        wide.push_back(c == '\n' ? L'\r' : static_cast<wchar_t>(c));
+    // MessageBoxW wants CRLF pairs for line breaks.
+    std::wstring text;
+    text.reserve(wide.size() + 16);
+    for (const wchar_t c : wide) {
+        text.push_back(c);
+        if (c == L'\r') text.push_back(L'\n');
+    }
+    MessageBoxW(nullptr, text.c_str(),
+                L"Linkpoint Oculus \u2014 usage",
+                MB_OK | MB_ICONINFORMATION);
+}
+#endif
+
 // Flushes the report queue and deletes the files of the reports
 // that were accepted (2xx). Runs on a background thread at launch
 // and after login, never on the UI thread or the crash path.
@@ -398,6 +421,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command_line,
     const lpoculus::VrRunOptions options =
         lpoculus::parse_vr_run_args(
             command_line_args(command_line));
+    if (options.help) {
+        show_usage_message_box();
+        return 0;
+    }
     std::string report_dir;
     lpoculus::DiagnosticsPrefs prefs(
         lpoculus::DiagnosticsPrefs::default_diagnostics_prefs_path());
@@ -437,6 +464,10 @@ int main(int argc, char** argv) {
             argc > 1 ? std::vector<std::string>(argv + 1,
                                                 argv + argc)
                      : std::vector<std::string>{});
+    if (options.help) {
+        std::printf("%s", lpoculus::vr_run_usage_text().c_str());
+        return 0;
+    }
     std::string report_dir;
     lpoculus::DiagnosticsPrefs prefs(
         lpoculus::DiagnosticsPrefs::default_diagnostics_prefs_path());
