@@ -2782,6 +2782,37 @@ value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+
+### M19.102 centisecond compound durations
+
+A compound duration may carry centiseconds:
+`--vr-seconds=50cs` is half a second,
+`--vr-seconds=1s50cs` is 1.5 seconds,
+`--vr-minutes=3000cs` is half a minute, and
+`60000cs` is either cap, likewise the other
+flag forms and with plus/padding. Centiseconds
+come after deciseconds and before
+milliseconds, at most once, case-insensitive,
+long unit words too (cs/csec/csecs/centisecond/
+centiseconds); only the duration flags convert
+— centiseconds on `--vr-frames` stay
+not-a-count. Only a duration exact to a
+thousandth of the unit converts; a centisecond
+fraction below a whole millisecond
+(`1.001cs`), `50cs` of a minute, a count
+landing off a whole frame (`0.1cs`), and
+malformed compound durations stay
+not-a-count, never rounded. Past the cap is
+the named over-cap error, never an overflow;
+`0cs` keeps its named zero error naming the
+value as typed. Usage text names it. Console
+`--vr-seconds=1s50cs` exercised locally.
+
+8 new harness checks (stub 10557 / 0, SDK
+10554 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
