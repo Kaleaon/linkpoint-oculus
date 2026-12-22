@@ -1417,6 +1417,35 @@ unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.48 boundary edge rails
+
+Four horizontal box rails connect the corner
+posts along the grid perimeter edges (north
+z = -8, east x = +8, south z = +8, west
+x = -8), each spanning corner to corner
+(16.14 m, ends meeting / overlapping the
+posts), 0.10 x 0.10 m cross-section, top at
+the corner-post top 1.1 m (y in [1.0, 1.1]),
+all faces outward-wound, one uniform pale
+slate colour matching the posts. They join the
+scene at creation, static, so the boundary /
+teleport limit reads as a continuous perimeter
+on the first hardware run, not only at corner
+and cardinal points. Created after the corner
+posts, before the controller grips (teleport
+marker stays last-created / first-torn-down),
+torn down after the grips, before the corner
+posts; shared cube material, summary names
+them in every shape. CI's filament-windows job
+is the compile/link proof; no runtime draws the
+rails, so legibility at headset distance is
+unexercised.
+
+8 new harness checks (stub 10125 / 0, SDK
+10122 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -90,8 +90,8 @@ void XrFilamentScene::rollback_create(
         }
         // Controller grips next (created after the
         // grid, origin marker, distance rings,
-        // cardinal pillars, compass letters, and
-        // corner posts, before the teleport
+        // cardinal pillars, compass letters, corner
+        // posts, and edge rails, before the teleport
         // marker; out of scene
         // until
         // shown — removal only when in scene; their
@@ -123,6 +123,34 @@ void XrFilamentScene::rollback_create(
         if (grip_vertices_ != nullptr) {
             engine->destroy(grip_vertices_);
             grip_vertices_ = nullptr;
+        }
+        // Edge rails next (created after the
+        // corner posts, before the grips and
+        // teleport marker, in scene from creation;
+        // their instance borrows the cube material).
+        if (scene_ != nullptr && rails_entity_) {
+            scene_->remove(rails_entity_);
+        }
+        if (rails_entity_) {
+            engine->getRenderableManager().destroy(
+                rails_entity_);
+            engine->getTransformManager().destroy(
+                rails_entity_);
+            utils::EntityManager::get().destroy(
+                rails_entity_);
+            rails_entity_ = utils::Entity{};
+        }
+        if (rails_instance_ != nullptr) {
+            engine->destroy(rails_instance_);
+            rails_instance_ = nullptr;
+        }
+        if (rails_indices_ != nullptr) {
+            engine->destroy(rails_indices_);
+            rails_indices_ = nullptr;
+        }
+        if (rails_vertices_ != nullptr) {
+            engine->destroy(rails_vertices_);
+            rails_vertices_ = nullptr;
         }
         // Corner posts next (created after the
         // compass letters, before the grips and
@@ -210,8 +238,8 @@ void XrFilamentScene::rollback_create(
         }
         // Distance rings next (created after the
         // origin marker, before the cardinal pillars,
-        // compass letters, corner posts, grips, and
-        // teleport
+        // compass letters, corner posts, edge rails,
+        // grips, and teleport
         // marker, in scene from
         // creation; their instance borrows the cube
         // material).
@@ -242,7 +270,7 @@ void XrFilamentScene::rollback_create(
         // Origin marker next (created after the
         // grid, before the distance rings, cardinal
         // pillars, compass letters, corner posts,
-        // grips, and
+        // edge rails, grips, and
         // teleport marker, in
         // scene from creation;
         // its instance borrows the cube material).
@@ -273,7 +301,7 @@ void XrFilamentScene::rollback_create(
         // Ground grid next (created before the
         // origin marker, distance rings, cardinal
         // pillars, compass letters, corner posts,
-        // grips, and
+        // edge rails, grips, and
         // teleport marker,
         // in scene from creation; its instance
         // borrows the cube material).
@@ -536,6 +564,13 @@ FilamentSceneDecision XrFilamentScene::create(
     if (!posts_plan.ready()) {
         return failed(lifecycle_,
                       posts_plan.blockers[0].c_str());
+    }
+    const FilamentEdgeRailsPlan rails_plan =
+        build_filament_edge_rails_plan(
+            kCubeMaterialPackage_size);
+    if (!rails_plan.ready()) {
+        return failed(lifecycle_,
+                      rails_plan.blockers[0].c_str());
     }
     const FilamentControllerPlan grip_plan =
         build_filament_controller_plan(
@@ -1435,6 +1470,85 @@ FilamentSceneDecision XrFilamentScene::create(
         .build(*filament_engine, posts_entity_);
     scene_->addEntity(posts_entity_);
 
+    // M19.48 edge rails, in plan order: pale slate
+    // boxes along the grid perimeter edges, an
+    // instance of the cube's material (white; vertex
+    // colours carry the slate), entity + identity
+    // transform (rails already sit at world
+    // positions), renderable, in scene. Static — no
+    // per-frame update touches them. Created after
+    // the corner posts and before the grips so the
+    // teleport marker stays last-created /
+    // first-torn-down.
+    rails_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(static_cast<uint32_t>(
+                rails_plan.vertices.size()))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    rails_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            rails_plan.vertices.data(),
+            rails_plan.vertices.size() *
+                sizeof(FilamentCubeVertex)));
+    rails_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(static_cast<uint32_t>(
+                rails_plan.indices.size()))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    rails_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            rails_plan.indices.data(),
+            rails_plan.indices.size() * sizeof(uint32_t)));
+    rails_instance_ =
+        cube_material_->createInstance();
+    rails_instance_->setParameter(
+        "uColor",
+        filament::math::float4(
+            static_cast<float>(rails_plan.u_color[0]),
+            static_cast<float>(rails_plan.u_color[1]),
+            static_cast<float>(rails_plan.u_color[2]),
+            static_cast<float>(rails_plan.u_color[3])));
+    rails_entity_ = utils::EntityManager::get().create();
+    filament_engine->getTransformManager().create(
+        rails_entity_,
+        filament::TransformManager::Instance{},
+        filament::math::mat4());
+    filament::RenderableManager::Builder(1)
+        .boundingBox(
+            {{static_cast<float>(
+                  rails_plan.bounding_center[0]),
+              static_cast<float>(
+                  rails_plan.bounding_center[1]),
+              static_cast<float>(
+                  rails_plan.bounding_center[2])},
+             {static_cast<float>(
+                  rails_plan.bounding_half_extent[0]),
+              static_cast<float>(
+                  rails_plan.bounding_half_extent[1]),
+              static_cast<float>(
+                  rails_plan.bounding_half_extent[2])}})
+        .material(0, rails_instance_)
+        .geometry(0,
+                  filament::RenderableManager::
+                      PrimitiveType::TRIANGLES,
+                  rails_vertices_, rails_indices_)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*filament_engine, rails_entity_);
+    scene_->addEntity(rails_entity_);
+
     // M19.41 controller grips, in plan order: shared
     // unit-box buffers, an instance of the cube's
     // material per hand (darker shade of the ray
@@ -1443,8 +1557,8 @@ FilamentSceneDecision XrFilamentScene::create(
     // until update_controller_grips first shows that
     // hand — no aim, no grip. Created after the grid,
     // origin marker, distance rings, cardinal
-    // pillars, compass letters, and corner posts,
-    // before the
+    // pillars, compass letters, corner posts, and
+    // edge rails, before the
     // teleport marker so the
     // marker stays last-created / first-torn-down.
     grip_vertices_ =
@@ -1891,7 +2005,8 @@ FilamentSceneDecision XrFilamentScene::destroy(
     if (filament_engine != nullptr) {
         // Teleport marker first (created last; removal
         // only when in scene), then controller grips,
-        // then corner posts, then compass letters,
+        // then edge rails, then corner posts, then
+        // compass letters,
         // then cardinal
         // pillars, then distance rings,
         // then origin marker,
@@ -1944,6 +2059,24 @@ FilamentSceneDecision XrFilamentScene::destroy(
         grip_indices_ = nullptr;
         filament_engine->destroy(grip_vertices_);
         grip_vertices_ = nullptr;
+        if (scene_ != nullptr && rails_entity_) {
+            scene_->remove(rails_entity_);
+        }
+        if (rails_entity_) {
+            filament_engine->getRenderableManager()
+                .destroy(rails_entity_);
+            filament_engine->getTransformManager()
+                .destroy(rails_entity_);
+            utils::EntityManager::get().destroy(
+                rails_entity_);
+            rails_entity_ = utils::Entity{};
+        }
+        filament_engine->destroy(rails_instance_);
+        rails_instance_ = nullptr;
+        filament_engine->destroy(rails_indices_);
+        rails_indices_ = nullptr;
+        filament_engine->destroy(rails_vertices_);
+        rails_vertices_ = nullptr;
         if (scene_ != nullptr && posts_entity_) {
             scene_->remove(posts_entity_);
         }

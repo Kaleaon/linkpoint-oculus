@@ -1689,6 +1689,41 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.48 Boundary edge rails (Dec 21,
+  2026): four horizontal box rails connecting
+  the M19.47 corner posts along the grid
+  perimeter edges (north z = -8, east x = +8,
+  south z = +8, west x = -8), so the
+  boundary / teleport limit reads as a
+  continuous perimeter, not just corner and
+  cardinal points. Each rail spans corner to
+  corner (2 * half-extent + post footprint =
+  16.14 m, centred on its edge, ends meeting /
+  overlapping the posts), 0.10 m wide x 0.10 m
+  tall cross-section with its top at the
+  corner-post top 1.1 m (y in [1.0, 1.1]),
+  all faces outward-wound, one uniform pale
+  slate colour matching the posts (vertex
+  colours, white uColor, shared cube material,
+  own buffers/entity), in the scene from
+  creation with no toggle and no per-frame
+  update; created after the corner posts and
+  before the controller grips so the teleport
+  marker stays last-created / first-torn-down,
+  torn down after the grips, before the corner
+  posts. Pure plan refuses bad parameters by
+  name (non-finite / non-positive half-extent,
+  width, height, or top, width at least twice
+  the half-extent, height above the top so the
+  rail sinks below y = 0, empty material);
+  custom parameters supported. Summary names
+  the edge rails in every shape. 8 new harness
+  checks; stub 10125/0, SDK 10122/0. No runtime
+  here, so rail legibility not exercised. Next
+  is first hardware run. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

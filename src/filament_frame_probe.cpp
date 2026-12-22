@@ -37,6 +37,7 @@
 // M19.45: same for the cardinal pillars.
 // M19.46: same for the compass letters.
 // M19.47: same for the corner posts.
+// M19.48: same for the edge rails.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
 #include "linkpoint_oculus/filament_controller_plan.h"
@@ -428,6 +429,19 @@ static std::string corner_posts_segment(
                : ", corner posts not created";
 }
 
+// M19.48: the edge-rails segment, appended
+// after the corner-posts segment in every
+// summary shape. The rails are static and in the
+// scene from creation, so there is no per-frame
+// count: created says in scene, otherwise not
+// created plainly.
+static std::string edge_rails_segment(
+    const FilamentFrameProbe& probe) {
+    return probe.edge_rails_created
+               ? ", edge rails in scene"
+               : ", edge rails not created";
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -463,6 +477,7 @@ static std::string touch_segment(
         out += cardinal_pillars_segment(probe);
         out += compass_letters_segment(probe);
         out += corner_posts_segment(probe);
+        out += edge_rails_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -485,6 +500,7 @@ static std::string touch_segment(
         out += cardinal_pillars_segment(probe);
         out += compass_letters_segment(probe);
         out += corner_posts_segment(probe);
+        out += edge_rails_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -507,6 +523,7 @@ static std::string touch_segment(
     out += cardinal_pillars_segment(probe);
     out += compass_letters_segment(probe);
     out += corner_posts_segment(probe);
+    out += edge_rails_segment(probe);
     return out;
 }
 
@@ -962,6 +979,8 @@ FilamentFrameProbe probe_filament_frame(
                     scene->compass_letters_created();
                 out.corner_posts_created =
                     scene->corner_posts_created();
+                out.edge_rails_created =
+                    scene->edge_rails_created();
                 out.controller_grips_created =
                     scene->controller_grips_created();
             } else {

@@ -144,6 +144,7 @@ add_library(lpoculus_core STATIC
     src/filament_cardinal_pillars_plan.cpp
     src/filament_compass_letters_plan.cpp
     src/filament_corner_posts_plan.cpp
+    src/filament_edge_rails_plan.cpp
     src/filament_controller_plan.cpp
     src/filament_scene.cpp
     src/filament_frame_plan.cpp

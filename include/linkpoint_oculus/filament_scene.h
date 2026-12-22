@@ -109,6 +109,15 @@
 // before the grips so the teleport marker stays
 // last-created / first-torn-down, torn down after
 // the grips, before the compass letters.
+// M19.48: create also creates the edge rails
+// (filament_edge_rails_plan.h — shared cube
+// material, white instance, pale slate boxes
+// along the grid perimeter edges, in the scene
+// from creation, static); created after the
+// corner posts and before the grips so the
+// teleport marker stays last-created /
+// first-torn-down, torn down after the grips,
+// before the corner posts.
 // Scene
 // creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
@@ -142,6 +151,7 @@
 #include "linkpoint_oculus/filament_cardinal_pillars_plan.h"
 #include "linkpoint_oculus/filament_compass_letters_plan.h"
 #include "linkpoint_oculus/filament_corner_posts_plan.h"
+#include "linkpoint_oculus/filament_edge_rails_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -176,11 +186,12 @@ public:
     // M19.45 cardinal pillars (in scene, static),
     // the M19.46 compass letters (in scene, static),
     // the M19.47 corner posts (in scene, static),
+    // the M19.48 edge rails (in scene, static),
     // the M19.41 controller grips (out of scene
     // until shown), and the M19.39 teleport marker
     // (out of scene until an armed preview
     // resolves); a
-    // cube/ray/panel/grid/origin/rings/pillars/letters/posts/grip/
+    // cube/ray/panel/grid/origin/rings/pillars/letters/posts/rails/grip/
     // marker-plan
     // refusal
     // fails creation by name (no half scene).
@@ -303,6 +314,9 @@ public:
     bool corner_posts_created() const {
         return posts_entity_.getId() != 0;
     }
+    bool edge_rails_created() const {
+        return rails_entity_.getId() != 0;
+    }
     bool controller_grips_created() const {
         return grip_entities_[0].getId() != 0 &&
                grip_entities_[1].getId() != 0;
@@ -419,6 +433,16 @@ private:
     filament::VertexBuffer* posts_vertices_ = nullptr;
     filament::IndexBuffer* posts_indices_ = nullptr;
     utils::Entity posts_entity_{};
+    // M19.48 edge rails: shared cube material,
+    // own instance/entity/buffers, in scene from
+    // creation (created after the corner posts,
+    // before the grips; dies after the grips, before
+    // the corner posts).
+    filament::MaterialInstance* rails_instance_ =
+        nullptr;
+    filament::VertexBuffer* rails_vertices_ = nullptr;
+    filament::IndexBuffer* rails_indices_ = nullptr;
+    utils::Entity rails_entity_{};
     // M19.41 controller grips: shared cube material,
     // own instance/entity per hand, own unit-box
     // buffers, out of scene until shown (created
