@@ -755,6 +755,35 @@ VrRunOptions parse_vr_run_args(
     // error, never an overflow, however large the
     // component; "0fs" keeps its named zero error
     // naming the value as typed.
+    // M19.96: a compound duration may end in
+    // attoseconds ("--vr-seconds=500000000000000000as"
+    // is half a second,
+    // "--vr-seconds=1s500000000000000000as" is 1.5
+    // seconds, "--vr-minutes=30000000000000000000as"
+    // is half a minute) — the finest tail generated
+    // timing tooling emits, beside femtoseconds.
+    // Attoseconds come after femtoseconds, at most
+    // once, case-insensitive, long unit words too
+    // (as/asec/asecs/attosecond/attoseconds); only
+    // the duration flags convert — attoseconds on
+    // "--vr-frames" stay not-a-count. Only a
+    // duration exact to a thousandth of the unit
+    // converts: a fraction of an attosecond
+    // ("1.5as"), an attosecond count not a whole
+    // millisecond ("1500000000000as"),
+    // "500000000000000000as" of a minute, and a count
+    // landing off a whole frame
+    // ("10000000000000000as") stay not-a-count, never
+    // rounded. The cap count itself
+    // (600000000000000000000as) overflows uint64_t,
+    // so this component converts from its digit
+    // string: exactness is the last fifteen digits
+    // all zero, the millisecond quotient is the
+    // digits before them, saturated past the cap.
+    // Past the cap is the named over-cap error,
+    // never an overflow, however large the
+    // component; "0as" keeps its named zero error
+    // naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -935,6 +964,11 @@ VrRunOptions parse_vr_run_args(
                                          "femtosecond",
                                          "fsecs", "fsec",
                                          "fs"};
+                    static const char* const
+                        kAttoWords[] = {"attoseconds",
+                                        "attosecond",
+                                        "asecs", "asec",
+                                        "as"};
                     size_t k = cmp;
                     int last_order = -1;
                     int components = 0;
@@ -948,10 +982,12 @@ VrRunOptions parse_vr_run_args(
                         }
                         uint64_t whole = 0;
                         bool any_digit = false;
+                        std::string whole_digits;
                         for (; k < end; ++k) {
                             const char c = value[k];
                             if (c < '0' || c > '9') break;
                             any_digit = true;
+                            whole_digits += c;
                             // Saturation bound past the
                             // femtosecond cap
                             // (600000000000000000fs), so
@@ -1001,14 +1037,15 @@ VrRunOptions parse_vr_run_args(
                             word += c;
                         }
                         int order = -1;
-                        const char* const* words[8] = {
+                        const char* const* words[9] = {
                             kHourWords, kMinuteWords,
                             kSecondWords, kMilliWords,
                             kMicroWords, kNanoWords,
-                            kPicoWords, kFemtoWords};
-                        const size_t word_counts[8] = {
-                            5, 5, 5, 5, 5, 5, 5, 5};
-                        for (int o = 0; o < 8; ++o)
+                            kPicoWords, kFemtoWords,
+                            kAttoWords};
+                        const size_t word_counts[9] = {
+                            5, 5, 5, 5, 5, 5, 5, 5, 5};
+                        for (int o = 0; o < 9; ++o)
                             for (size_t w = 0;
                                  w < word_counts[o];
                                  ++w)
@@ -1102,6 +1139,55 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000000000000ULL;
+                        } else if (order == 8) {
+                            // Attoseconds convert only
+                            // as a whole millisecond
+                            // count; anything finer is
+                            // below thousandth exactness.
+                            // The cap count overflows
+                            // uint64_t, so convert from
+                            // the digit string: exact
+                            // means the last fifteen
+                            // digits are all zero (one
+                            // millisecond is 1e15 as),
+                            // and the digits before them
+                            // are the millisecond count,
+                            // saturated past the cap.
+                            if (frac_milli != 0) {
+                                compound = false;
+                                break;
+                            }
+                            const size_t first =
+                                whole_digits.find_first_not_of(
+                                    '0');
+                            if (first !=
+                                std::string::npos) {
+                                const std::string digits =
+                                    whole_digits.substr(
+                                        first);
+                                if (digits.size() <= 15 ||
+                                    digits.substr(
+                                        digits.size() -
+                                        15) !=
+                                        "000000000000000") {
+                                    compound = false;
+                                    break;
+                                }
+                                uint64_t milli = 0;
+                                const size_t milli_end =
+                                    digits.size() - 15;
+                                for (size_t d = 0;
+                                     d < milli_end; ++d)
+                                    if (milli <= 10000000ULL)
+                                        milli =
+                                            milli * 10 +
+                                            static_cast<
+                                                uint64_t>(
+                                                digits[d] -
+                                                '0');
+                                total_milli_seconds +=
+                                    milli;
+                            }
                         } else {
                             const uint64_t per_unit =
                                 order == 0 ? 3600
@@ -2519,6 +2605,17 @@ std::string vr_run_usage_text() {
            "a femtosecond count not a whole "
            "millisecond and "
            "femtoseconds on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A compound duration may end in "
+           "attoseconds: "
+           "\"--vr-seconds=500000000000000000as\"\n"
+           "is half a second and "
+           "\"--vr-minutes=30000000000000000000as\" "
+           "is half a minute;\n"
+           "an attosecond count not a whole "
+           "millisecond and "
+           "attoseconds on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }

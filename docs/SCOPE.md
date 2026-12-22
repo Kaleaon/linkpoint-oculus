@@ -2984,6 +2984,51 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.96 attosecond compound durations
+  (Dec 22, 2026): a compound duration may end
+  in attoseconds —
+  `--vr-seconds=500000000000000000as` is half a
+  second, `--vr-seconds=1s500000000000000000as`
+  is 1.5 seconds,
+  `--vr-minutes=30000000000000000000as` is half
+  a minute, and `600000000000000000000as` is
+  either cap (likewise the space/colon/slash/
+  single-dash/underscore/abbreviation forms,
+  with plus/padding) — instead of a not-a-count
+  fallback to the probe run. Attoseconds come
+  after femtoseconds, at most once,
+  case-insensitive, long unit words too
+  (as/asec/asecs/attosecond/attoseconds);
+  only the duration flags convert —
+  attoseconds on `--vr-frames` stay
+  not-a-count, never guessed as time. Only a
+  duration exact to a thousandth of the unit
+  converts; a fraction of an attosecond
+  (`1.5as`), an attosecond count not a whole
+  millisecond (`1500000000000as`),
+  `500000000000000000as` of a minute, a count
+  landing off a whole frame
+  (`10000000000000000as`), a repeated or
+  out-of-order component, a missing unit, and
+  interior whitespace stay not-a-count, never
+  rounded. The cap count itself overflows
+  uint64_t, so this component converts from
+  its digit string (exactness is the last
+  fifteen digits all zero; the millisecond
+  quotient saturates past the cap): past the
+  cap is the named over-cap error, never an
+  overflow, however large the component
+  (`999999000000000000000000as`); `0as` keeps
+  its named zero error naming the value as
+  typed. Plain digits unchanged; after `--`
+  ignored. Usage text names it. 8 new harness
+  checks; stub and SDK counts in
+  docs/M19-CI.md. Console
+  `--vr-seconds=1s500000000000000000as`
+  exercised locally. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
