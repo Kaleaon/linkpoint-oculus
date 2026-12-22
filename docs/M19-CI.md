@@ -2664,6 +2664,49 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.99 rontosecond compound durations
+
+A compound duration may end in
+rontoseconds: `--vr-seconds=500000000000000000000000000rs`
+is half a second,
+`--vr-seconds=1s500000000000000000000000000rs` is
+1.5 seconds,
+`--vr-minutes=30000000000000000000000000000rs` is
+half a minute, and
+`600000000000000000000000000000rs` is either cap,
+likewise the other flag forms and with
+plus/padding. Rontoseconds come after
+yoctoseconds, at most once,
+case-insensitive, long unit words too
+(rs/rsec/rsecs/rontosecond/rontoseconds);
+only the duration flags convert —
+rontoseconds on `--vr-frames` stay
+not-a-count. Only a duration exact to a
+thousandth of the unit converts; a
+fraction of a rontosecond (`1.5rs`), a
+rontosecond count not a whole millisecond
+(`1500000000000000000000000rs`),
+`500000000000000000000000000rs` of a minute, a
+count landing off a whole frame
+(`10000000000000000000000000rs`), and malformed
+compound durations stay not-a-count, never
+rounded. The cap count overflows
+uint64_t, so the component converts from
+its digit string (last twenty-four digits all
+zero for exactness, millisecond quotient
+saturated past the cap); past the cap is
+the named over-cap error, never an
+overflow; `0rs` keeps its named zero error
+naming the value as typed. Usage text
+names it. Console
+`--vr-seconds=1s500000000000000000000000000rs`
+exercised locally.
+
+8 new harness checks (stub 10533 / 0, SDK
+10530 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

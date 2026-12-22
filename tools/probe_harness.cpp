@@ -7401,6 +7401,134 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: yoctosecond after --, usage names");
+        // M19.99: a compound duration may end in
+        // rontoseconds.
+        check(parse_vr_run_args(
+                  {"--vr-seconds=500000000000000000000000000rs"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "1s500000000000000000000000000rs"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "600000000000000000000000000000rs"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: rontosecond seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=60000000000000000000000000000rs"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:500000000000000000000000000rs"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes",
+                       "30000000000000000000000000000rs"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-s=1m30s500000000000000000000000000rs"})
+                          .frames == 8145,
+              "vrrun: rontosecond minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +500000000000000000000000000RS "})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes="
+                       "1minute30seconds"
+                       "600000000000000000000000000rontoseconds"})
+                          .frames == 8154 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000000000000000000rsec"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000000000000000000.000rs"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "90s250ms0us0ns0ps0fs0as0zs0ys"
+                       "250000000000000000000000000rs"})
+                          .frames == 8145,
+              "vrrun: rontosecond plus/padded/case/long");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=600000000000000000000000000000rs"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=500000000000000000000000ys"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=1m"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: rontosecond cap, single/plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=601000000000000000000000000000rs"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "601000000000000000000000000000rs"})
+                          .error.find(
+                              "'601000000000000000000000000000rs'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes="
+                       "660000000000000000000000000000rs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "999999000000000000000000000000000rs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "9999999999999h"})),
+              "vrrun: rontosecond over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0rs"})) &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=0rs"})
+                          .error.find("'0rs' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0s0rs"})),
+              "vrrun: rontosecond zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=500000000000000000000000000rs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "500000000000000000000000000rs1s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "1000000000000000000000000000rs"
+                       "1000000000000000000000000000rs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1s500000000000000000000000000"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1.5rs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1500000000000000000000000rs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=500000000000000000000000000rs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=10000000000000000000000000rs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "1s 500000000000000000000000000rs"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=rs"})),
+              "vrrun: malformed rontosecond refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=500000000000000000000000000rs"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "500000000000000000000000000rs") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: rontosecond after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
