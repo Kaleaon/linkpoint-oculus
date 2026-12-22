@@ -2150,6 +2150,28 @@ typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.82 Hexadecimal counts
+
+A count may be hexadecimal:
+`--vr-frames=0xD2F0` is the cap,
+`--vr-seconds=0x3c`, and `--vr-minutes=0x1`,
+likewise the other flag forms and with
+plus/padding/unit suffix. Hex digits consume a
+trailing `f` (a digit, not the frames unit;
+`0x3c f` or the long unit still works),
+underscores may separate hex digits, and no
+fraction/exponent follows a hex count. Malformed
+hex stays not-a-count. A huge hex count is the
+named over-cap error, never an overflow; hex
+over-cap and zero keep their named errors naming
+the value as typed. Usage text names it. Console
+`--vr-frames=0x3c` exercised locally.
+
+8 new harness checks (stub 10397 / 0, SDK
+10394 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

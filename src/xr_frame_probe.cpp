@@ -487,6 +487,20 @@ VrRunOptions parse_vr_run_args(
     // the named over-cap / not-a-count error, never
     // an overflow; zero / over-cap keep their named
     // errors naming the value as typed.
+    // M19.82: a count may be hexadecimal
+    // ("--vr-frames=0xD2F0" is the cap,
+    // "--vr-seconds=0x3c", "--vr-minutes=0x1") — the
+    // form generated invocations and config snippets
+    // emit. Hex digits consume a trailing "f" (it is
+    // a digit, not the frames unit; "0x3c f" with a
+    // space, or the long unit, still works), and no
+    // fraction/exponent follows a hex count.
+    // Underscores may separate hex digits, never lead,
+    // trail, or double; "0x" alone, a non-hex letter,
+    // and a second "x" stay not-a-count. A huge hex
+    // count saturates to the named over-cap error,
+    // never an overflow; zero keeps its named error
+    // naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -509,8 +523,22 @@ VrRunOptions parse_vr_run_args(
                     value[end - 1] == '\t'))
                 --end;
             if (start >= end) return false;
+            size_t probe = start;
+            if (value[probe] == '+') ++probe;
+            const bool hex_count =
+                probe + 2 <= end && value[probe] == '0' &&
+                (value[probe + 1] == 'x' ||
+                 value[probe + 1] == 'X');
             for (size_t u = 0; u < unit_count; ++u) {
                 const std::string unit = units[u];
+                // In a hex count a trailing "f" is a
+                // hex digit, not the frames unit,
+                // unless a space separates it.
+                if (hex_count && unit == "f" &&
+                    !(end - start > 2 &&
+                      (value[end - 2] == ' ' ||
+                       value[end - 2] == '\t')))
+                    continue;
                 if (end - start <= unit.size()) continue;
                 bool match = true;
                 for (size_t k = 0; k < unit.size(); ++k) {
@@ -537,6 +565,40 @@ VrRunOptions parse_vr_run_args(
                     value[start + 1] > '9')
                     return false;
                 ++start;
+            }
+            if (hex_count) {
+                size_t k = start + 2;
+                uint64_t hex_value = 0;
+                bool any_hex = false;
+                bool last_underscore = false;
+                for (; k < end; ++k) {
+                    const char c = value[k];
+                    if (c == '_') {
+                        if (!any_hex || last_underscore)
+                            return false;
+                        last_underscore = true;
+                        continue;
+                    }
+                    int digit = -1;
+                    if (c >= '0' && c <= '9')
+                        digit = c - '0';
+                    else if (c >= 'a' && c <= 'f')
+                        digit = c - 'a' + 10;
+                    else if (c >= 'A' && c <= 'F')
+                        digit = c - 'A' + 10;
+                    if (digit < 0) return false;
+                    any_hex = true;
+                    last_underscore = false;
+                    if (hex_value <= cap)
+                        hex_value = hex_value * 16 +
+                            static_cast<uint64_t>(digit);
+                }
+                if (!any_hex || last_underscore)
+                    return false;
+                parsed = hex_value > cap
+                    ? (static_cast<uint64_t>(cap) + 1) * 1000
+                    : hex_value * 1000;
+                return true;
             }
             char separator = '\0';
             size_t group = 0;
@@ -1402,7 +1464,13 @@ std::string vr_run_usage_text() {
            "is the cap and \"--vr-minutes=15e-1\" is "
            "1.5 minutes;\n"
            "\"1e\" and a sub-thousandth exponent are "
-           "named not-a-count.\n";
+           "named not-a-count.\n"
+           "A count may be hexadecimal: "
+           "\"--vr-frames=0xD2F0\"\n"
+           "is the cap and \"--vr-seconds=0x3c\" is 60 "
+           "seconds;\n"
+           "\"0x\" alone and a non-hex letter are named "
+           "not-a-count.\n";
 }
 
 std::string vr_run_version_text() {

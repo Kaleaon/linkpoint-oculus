@@ -5769,6 +5769,71 @@ int main(int argc, char** argv) {
                   parse_vr_run_args({"--vr-frames=60"})
                           .frames == 60,
               "vrrun: exponent after --, usage names");
+        // M19.82: a count may be hexadecimal.
+        check(parse_vr_run_args({"--vr-frames=0xD2F0"})
+                          .frames == kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"--vr-frames", "0x3c"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames=0X3C"})
+                          .frames == 60,
+              "vrrun: hex frames");
+        check(parse_vr_run_args({"--vr-seconds=0x3c"})
+                          .frames == 5400 &&
+                  parse_vr_run_args({"/vr_seconds:0x2"})
+                          .frames == 180 &&
+                  parse_vr_run_args({"-vr-minutes", "0x1"})
+                          .frames == kSustainedVrDefaultFrames,
+              "vrrun: hex seconds/minutes");
+        check(parse_vr_run_args({"--vr-frames= +0x3c f "})
+                          .frames == 60 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=+0x3cs"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=0xD2_F0"})
+                          .frames == kSustainedVrMaxFrames,
+              "vrrun: hex plus/unit/padded/grouped");
+        check(parse_vr_run_args({"--vr-frames=0x3cf"})
+                          .frames == 975 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=0x3c frames"})
+                          .frames == 60,
+              "vrrun: hex trailing f is a digit");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0xb"})) &&
+                  parse_vr_run_args({"--vr-minutes=0xb"})
+                          .error.find("'0xb'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0xffffffffffff"})),
+              "vrrun: hex over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0x0"})) &&
+                  parse_vr_run_args({"--vr-minutes=0x0"})
+                          .error.find("'0x0' is zero") !=
+                      std::string::npos,
+              "vrrun: hex zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=0x"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0xg"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0x_3c"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0x3c_"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0x3.5"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0xx3c"})),
+              "vrrun: malformed hex refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-frames=0xD2F0"})
+                   .sustained &&
+                  vr_run_usage_text().find("0xD2F0") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: hex after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
