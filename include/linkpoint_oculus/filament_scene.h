@@ -155,6 +155,15 @@
 // the teleport marker stays last-created /
 // first-torn-down, torn down after the grips,
 // before the range ring.
+// M19.53: create also creates the eye-height ruler
+// pole (filament_height_ruler_plan.h — shared cube
+// material, white instance, banded box pole east
+// of the cube mirroring the panel, in the scene
+// from creation, static); created after the
+// distance labels and before the grips so the
+// teleport marker stays last-created /
+// first-torn-down, torn down after the grips,
+// before the distance labels.
 // Scene
 // creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
@@ -193,6 +202,7 @@
 #include "linkpoint_oculus/filament_corner_caps_plan.h"
 #include "linkpoint_oculus/filament_teleport_range_ring_plan.h"
 #include "linkpoint_oculus/filament_distance_labels_plan.h"
+#include "linkpoint_oculus/filament_height_ruler_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -232,12 +242,13 @@ public:
     // the M19.50 corner caps (in scene, static),
     // the M19.51 teleport range ring (in scene,
     // static), the M19.52 distance labels (in
+    // scene, static), the M19.53 height ruler (in
     // scene, static),
     // the M19.41 controller grips (out of scene
     // until shown), and the M19.39 teleport marker
     // (out of scene until an armed preview
     // resolves); a
-    // cube/ray/panel/grid/origin/rings/pillars/letters/posts/rails/strips/caps/range-ring/labels/grip/
+    // cube/ray/panel/grid/origin/rings/pillars/letters/posts/rails/strips/caps/range-ring/labels/ruler/grip/
     // marker-plan
     // refusal
     // fails creation by name (no half scene).
@@ -374,6 +385,9 @@ public:
     }
     bool distance_labels_created() const {
         return distance_labels_entity_.getId() != 0;
+    }
+    bool height_ruler_created() const {
+        return height_ruler_entity_.getId() != 0;
     }
     bool controller_grips_created() const {
         return grip_entities_[0].getId() != 0 &&
@@ -545,6 +559,18 @@ private:
     filament::IndexBuffer* distance_labels_indices_ =
         nullptr;
     utils::Entity distance_labels_entity_{};
+    // M19.53 height ruler: shared cube material,
+    // own instance/entity/buffers, in scene from
+    // creation (created after the distance labels,
+    // before the grips; dies after the grips,
+    // before the distance labels).
+    filament::MaterialInstance*
+        height_ruler_instance_ = nullptr;
+    filament::VertexBuffer* height_ruler_vertices_ =
+        nullptr;
+    filament::IndexBuffer* height_ruler_indices_ =
+        nullptr;
+    utils::Entity height_ruler_entity_{};
     // M19.41 controller grips: shared cube material,
     // own instance/entity per hand, own unit-box
     // buffers, out of scene until shown (created

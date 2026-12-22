@@ -146,7 +146,9 @@
 // for the static teleport range ring
 // (filament_teleport_range_ring_plan.h). M19.52:
 // same for the static distance labels
-// (filament_distance_labels_plan.h).
+// (filament_distance_labels_plan.h). M19.53: same
+// for the static height ruler
+// (filament_height_ruler_plan.h).
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -329,6 +331,12 @@ struct FilamentFrameProbe {
     // count). False = no scene ever created them;
     // the summary says not created.
     bool distance_labels_created = false;
+    // M19.53: height ruler created with the scene
+    // and in it from creation (static, world-fixed;
+    // no per-frame decision to count). False = no
+    // scene ever created it; the summary says not
+    // created.
+    bool height_ruler_created = false;
     // M19.41: controller grips created with the
     // scene; per-hand shown vs hidden on frames
     // Filament rendered (presents verified), with

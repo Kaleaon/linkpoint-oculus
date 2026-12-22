@@ -149,6 +149,7 @@ add_library(lpoculus_core STATIC
     src/filament_corner_caps_plan.cpp
     src/filament_teleport_range_ring_plan.cpp
     src/filament_distance_labels_plan.cpp
+    src/filament_height_ruler_plan.cpp
     src/filament_controller_plan.cpp
     src/filament_scene.cpp
     src/filament_frame_plan.cpp

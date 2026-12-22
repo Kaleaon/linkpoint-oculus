@@ -1865,6 +1865,46 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.53 Eye-height ruler pole (Dec 21,
+  2026): a vertical banded scale pole so the
+  first hardware run can judge eye height and
+  world scale at a glance — horizontal scale was
+  named (grid, rings, numerals) but nothing
+  vertical near spawn. Centre x = +1.2, z = -2.0
+  (east of the cube, mirroring the panel at
+  x = -1.2 on the same z plane), square
+  cross-section 0.08 x 0.08 m, total height
+  2.0 m in stacked box bands of 0.25 m (8 bands)
+  alternating pale warm white and muted
+  slate-blue, the band spanning 1.5–1.75 m in
+  the north pillar's orange so the 1.5 m
+  boundary is found at a glance. Outward-wound
+  boxes, vertex colours, white uColor, shared
+  cube material, own buffers/entity, in the
+  scene from creation with no toggle and no
+  per-frame update; created after the distance
+  labels and before the controller grips so the
+  teleport marker stays last-created /
+  first-torn-down, torn down after the grips,
+  before the distance labels. Pure plan refuses
+  bad parameters by name (non-finite centre;
+  non-finite / non-positive footprint, band
+  height, or total height; total not an integer
+  multiple of the band height; band count
+  outside 2..64; sunk base; accent height
+  non-finite, off a band boundary, or with no
+  band above it; footprint crossing the +/-8 m
+  grid edge; pole inside the panel footprint or
+  the spinning cube's swept footprint; empty
+  material); custom parameters supported.
+  Summary names the height ruler in every shape.
+  8 new harness checks; stub 10165/0, SDK
+  10162/0. No runtime here, so pole rendering /
+  legibility not exercised. Next is first
+  hardware run. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

@@ -253,6 +253,7 @@
 #include "linkpoint_oculus/filament_corner_caps_plan.h"
 #include "linkpoint_oculus/filament_teleport_range_ring_plan.h"
 #include "linkpoint_oculus/filament_distance_labels_plan.h"
+#include "linkpoint_oculus/filament_height_ruler_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -4987,6 +4988,7 @@ int main(int argc, char** argv) {
                   "created, corner caps not "
                   "created, teleport range ring not "
                   "created, distance labels not "
+                  "created, height ruler not "
                   "created; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
@@ -5042,6 +5044,7 @@ int main(int argc, char** argv) {
                   "created, corner caps not "
                   "created, teleport range ring not "
                   "created, distance labels not "
+                  "created, height ruler not "
                   "created",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
@@ -10411,6 +10414,388 @@ int main(int argc, char** argv) {
                           std::string::npos,
                   "distance labels: digit glyphs, "
                   "summary segment");
+        }
+
+        // --- M19.53: eye-height ruler pole ---------
+        // Banded vertical scale east of the cube,
+        // mirroring the panel; named refusals
+        // (filament_height_ruler_plan.h).
+        {
+            auto nearf = [](double a, double b) {
+                return std::fabs(a - b) < 1e-6;
+            };
+            const FilamentHeightRulerPlan ruler_plan =
+                build_filament_height_ruler_plan(4096);
+            check(ruler_plan.ready() &&
+                      ruler_plan.band_count == 8 &&
+                      kFilamentHeightRulerBandCount == 8 &&
+                      ruler_plan.vertices.size() ==
+                          kFilamentHeightRulerVertexCount &&
+                      ruler_plan.vertices.size() == 64 &&
+                      ruler_plan.indices.size() ==
+                          kFilamentHeightRulerIndexCount &&
+                      ruler_plan.indices.size() == 288 &&
+                      nearf(ruler_plan.u_color[0], 1.0) &&
+                      nearf(ruler_plan.u_color[1], 1.0) &&
+                      nearf(ruler_plan.u_color[2], 1.0) &&
+                      nearf(ruler_plan.u_color[3], 1.0) &&
+                      filament_height_ruler_plan_summary(
+                          ruler_plan)
+                              .find("8 bands of 0.25 m "
+                                    "to 2.00 m at "
+                                    "(1.20, -2.00)") !=
+                          std::string::npos,
+                  "height ruler: counts, white uColor");
+            // Centre mirrors the panel (+1.2 vs -1.2,
+            // same z), footprint 0.08 square, each
+            // band spans its own quarter metre from
+            // the ground to the 2.0 m top.
+            bool geometry_ok =
+                nearf(kFilamentHeightRulerCenterXM,
+                      -kFilamentPanelCenterXr[0]) &&
+                nearf(kFilamentHeightRulerCenterZM,
+                      kFilamentPanelCenterXr[2]) &&
+                nearf(kFilamentHeightRulerFootprintM,
+                      0.08) &&
+                nearf(kFilamentHeightRulerBandHeightM,
+                      0.25) &&
+                nearf(kFilamentHeightRulerTotalHeightM,
+                      2.0);
+            for (size_t band = 0; band < 8; ++band) {
+                double min_y = 1e9, max_y = -1e9;
+                for (size_t corner = 0; corner < 8;
+                     ++corner) {
+                    const auto& vertex =
+                        ruler_plan.vertices[band * 8 +
+                                            corner];
+                    min_y = std::min(
+                        min_y,
+                        static_cast<double>(
+                            vertex.position[1]));
+                    max_y = std::max(
+                        max_y,
+                        static_cast<double>(
+                            vertex.position[1]));
+                    geometry_ok = geometry_ok &&
+                        std::fabs(vertex.position[0] -
+                                  1.2) <= 0.04 + 1e-6 &&
+                        std::fabs(vertex.position[2] +
+                                  2.0) <= 0.04 + 1e-6;
+                }
+                geometry_ok = geometry_ok &&
+                    nearf(min_y, band * 0.25) &&
+                    nearf(max_y, (band + 1) * 0.25);
+            }
+            check(geometry_ok,
+                  "height ruler: mirrored centre, band "
+                  "y-extents to 2.00 m");
+            // Colours alternate pale warm white /
+            // muted slate-blue from the ground, and
+            // the 1.5-1.75 m band (index 6) is the
+            // north pillar's orange instead.
+            bool colours_ok =
+                ruler_plan.accent_band_index == 6 &&
+                nearf(kFilamentHeightRulerAccentBaseM,
+                      1.5);
+            for (size_t band = 0; band < 8; ++band) {
+                const double* expected =
+                    band == 6
+                        ? kFilamentHeightRulerAccentColor
+                        : (band % 2 == 0
+                               ? kFilamentHeightRulerEvenColor
+                               : kFilamentHeightRulerOddColor);
+                for (size_t corner = 0; corner < 8;
+                     ++corner) {
+                    const auto& vertex =
+                        ruler_plan.vertices[band * 8 +
+                                            corner];
+                    for (int axis = 0; axis < 4; ++axis)
+                        colours_ok = colours_ok &&
+                            nearf(vertex.color[axis],
+                                  expected[axis]);
+                }
+            }
+            for (int axis = 0; axis < 4; ++axis)
+                colours_ok = colours_ok &&
+                    nearf(kFilamentHeightRulerAccentColor
+                              [axis],
+                          kFilamentCardinalPillarNorthColor
+                              [axis]);
+            check(colours_ok,
+                  "height ruler: alternating bands, "
+                  "orange 1.5 m accent");
+            // Every triangle winds outwards: its
+            // normal points away from its band's
+            // centre; indices stay in range and
+            // inside their own band.
+            bool winding_ok = true;
+            for (size_t tri = 0;
+                 tri < ruler_plan.indices.size();
+                 tri += 3) {
+                const size_t band = tri / 36;
+                const FilamentCubeVertex* corners[3];
+                double centroid[3] = {0.0, 0.0, 0.0};
+                for (int corner = 0; corner < 3;
+                     ++corner) {
+                    const uint32_t index =
+                        ruler_plan.indices[tri + corner];
+                    winding_ok = winding_ok &&
+                        index <
+                            ruler_plan.vertices.size() &&
+                        index / 8 == band;
+                    corners[corner] =
+                        &ruler_plan.vertices[index];
+                    for (int axis = 0; axis < 3; ++axis)
+                        centroid[axis] +=
+                            corners[corner]
+                                ->position[axis] /
+                            3.0;
+                }
+                const double edge_a[3] = {
+                    corners[1]->position[0] -
+                        corners[0]->position[0],
+                    corners[1]->position[1] -
+                        corners[0]->position[1],
+                    corners[1]->position[2] -
+                        corners[0]->position[2]};
+                const double edge_b[3] = {
+                    corners[2]->position[0] -
+                        corners[0]->position[0],
+                    corners[2]->position[1] -
+                        corners[0]->position[1],
+                    corners[2]->position[2] -
+                        corners[0]->position[2]};
+                const double normal[3] = {
+                    edge_a[1] * edge_b[2] -
+                        edge_a[2] * edge_b[1],
+                    edge_a[2] * edge_b[0] -
+                        edge_a[0] * edge_b[2],
+                    edge_a[0] * edge_b[1] -
+                        edge_a[1] * edge_b[0]};
+                const double band_centre[3] = {
+                    1.2, band * 0.25 + 0.125, -2.0};
+                double outward = 0.0;
+                for (int axis = 0; axis < 3; ++axis)
+                    outward += normal[axis] *
+                               (centroid[axis] -
+                                band_centre[axis]);
+                winding_ok = winding_ok && outward > 0.0;
+            }
+            check(winding_ok,
+                  "height ruler: outward winding");
+            // Bounds are the pole itself; creation
+            // ends in scene, teardown starts by
+            // leaving it (grips/marker still created
+            // after / torn down before it in the
+            // scene).
+            bool bounds_ok =
+                nearf(ruler_plan.bounding_center[0],
+                      1.2) &&
+                nearf(ruler_plan.bounding_center[1],
+                      1.0) &&
+                nearf(ruler_plan.bounding_center[2],
+                      -2.0) &&
+                nearf(ruler_plan.bounding_half_extent[0],
+                      0.04) &&
+                nearf(ruler_plan.bounding_half_extent[1],
+                      1.0) &&
+                nearf(ruler_plan.bounding_half_extent[2],
+                      0.04);
+            for (const auto& vertex :
+                 ruler_plan.vertices) {
+                for (int axis = 0; axis < 3; ++axis)
+                    bounds_ok = bounds_ok &&
+                        std::fabs(vertex.position[axis] -
+                                  ruler_plan
+                                      .bounding_center[axis]) <=
+                            ruler_plan
+                                    .bounding_half_extent[axis] +
+                                1e-6;
+            }
+            check(bounds_ok &&
+                      ruler_plan.creation_order.size() ==
+                          6 &&
+                      ruler_plan.creation_order.back() ==
+                          FilamentHeightRulerCreateStep::
+                              kAddToScene &&
+                      ruler_plan.teardown_order.size() ==
+                          6 &&
+                      ruler_plan.teardown_order.front() ==
+                          FilamentHeightRulerTeardownStep::
+                              kRemoveFromScene,
+                  "height ruler: bounds contain "
+                  "geometry, creation/teardown order");
+            // Refusals by name: empty material,
+            // non-finite centre, non-finite /
+            // non-positive footprint, band height,
+            // and total height, total not a multiple
+            // of the band height, band count out of
+            // range, sunk base, accent off a band
+            // boundary or with no band above it,
+            // footprint crossing the grid edge, pole
+            // inside the panel or cube footprint.
+            auto refused =
+                [](const FilamentHeightRulerParams& p) {
+                    return !build_filament_height_ruler_plan(
+                                4096, p)
+                                .ready();
+                };
+            FilamentHeightRulerParams bad;
+            bad.center_x_m = std::nan("");
+            const bool centre_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.center_z_m =
+                std::numeric_limits<double>::infinity();
+            const bool centre_z_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.footprint_m = 0.0;
+            const bool footprint_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.footprint_m = std::nan("");
+            const bool nan_footprint_refused =
+                refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.band_height_m = 0.0;
+            const bool band_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.total_height_m = -2.0;
+            const bool total_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.total_height_m = std::nan("");
+            const bool nan_total_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.total_height_m = 2.1;
+            const bool multiple_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.total_height_m = 0.25;
+            bad.accent_base_m = 0.0;
+            const bool one_band_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.total_height_m = 16.25;
+            const bool many_bands_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.base_y_m = -0.1;
+            const bool base_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.accent_base_m = std::nan("");
+            const bool nan_accent_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.accent_base_m = 1.6;
+            const bool accent_boundary_refused =
+                refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.accent_base_m = 2.0;
+            const bool accent_top_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.accent_base_m = -0.25;
+            const bool accent_below_refused =
+                refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.center_x_m = 8.0;
+            const bool grid_x_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.center_z_m = -8.0;
+            const bool grid_z_refused = refused(bad);
+            bad = FilamentHeightRulerParams();
+            bad.center_x_m = kFilamentPanelCenterXr[0];
+            const bool panel_refused = refused(bad);
+            const std::string panel_blocker =
+                filament_height_ruler_plan_summary(
+                    build_filament_height_ruler_plan(
+                        4096, bad));
+            bad = FilamentHeightRulerParams();
+            bad.center_x_m = 0.0;
+            bad.center_z_m = -1.5;
+            const bool cube_refused = refused(bad);
+            check(!build_filament_height_ruler_plan(0)
+                       .ready() &&
+                      centre_refused &&
+                      centre_z_refused &&
+                      footprint_refused &&
+                      nan_footprint_refused &&
+                      band_refused && total_refused &&
+                      nan_total_refused &&
+                      multiple_refused &&
+                      one_band_refused &&
+                      many_bands_refused && base_refused &&
+                      nan_accent_refused &&
+                      accent_boundary_refused &&
+                      accent_top_refused &&
+                      accent_below_refused &&
+                      grid_x_refused && grid_z_refused &&
+                      panel_refused && cube_refused &&
+                      panel_blocker.find(
+                          "panel footprint") !=
+                          std::string::npos &&
+                      filament_height_ruler_plan_summary(
+                          build_filament_height_ruler_plan(
+                              0))
+                              .find("blocked") !=
+                          std::string::npos,
+                  "height ruler: bad params refused "
+                  "by name");
+            // Non-default shape: custom centre,
+            // footprint, band and total heights, and
+            // accent move the geometry and bounds.
+            FilamentHeightRulerParams custom;
+            custom.center_x_m = 1.6;
+            custom.center_z_m = -1.6;
+            custom.footprint_m = 0.1;
+            custom.band_height_m = 0.2;
+            custom.total_height_m = 1.6;
+            custom.accent_base_m = 1.0;
+            const FilamentHeightRulerPlan custom_plan =
+                build_filament_height_ruler_plan(4096,
+                                                 custom);
+            check(custom_plan.ready() &&
+                      custom_plan.band_count == 8 &&
+                      custom_plan.accent_band_index == 5 &&
+                      custom_plan.vertices.size() == 64 &&
+                      custom_plan.indices.size() == 288 &&
+                      nearf(custom_plan.vertices[0]
+                                .position[0],
+                            1.55) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[1],
+                            0.0) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[2],
+                            -1.65) &&
+                      nearf(custom_plan.vertices[63]
+                                .position[1],
+                            1.6) &&
+                      nearf(custom_plan.bounding_center[0],
+                            1.6) &&
+                      nearf(custom_plan.bounding_center[1],
+                            0.8) &&
+                      nearf(custom_plan.bounding_center[2],
+                            -1.6) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[0],
+                            0.05) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[1],
+                            0.8) &&
+                      filament_height_ruler_plan_summary(
+                          custom_plan)
+                              .find("8 bands of 0.20 m "
+                                    "to 1.60 m at "
+                                    "(1.60, -1.60)") !=
+                          std::string::npos,
+                  "height ruler: custom params");
+            // Summary segment in every shape: created
+            // says in scene, default says not created.
+            FilamentFrameProbe ruler_probe = joined_probe;
+            ruler_probe.height_ruler_created = true;
+            check(filament_frame_summary(ruler_probe)
+                              .find("height ruler in "
+                                    "scene") !=
+                          std::string::npos &&
+                      filament_frame_summary(joined_probe)
+                              .find("height ruler not "
+                                    "created") !=
+                          std::string::npos,
+                  "height ruler: summary segment");
         }
 
         const ProbeResult absent;

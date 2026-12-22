@@ -92,8 +92,8 @@ void XrFilamentScene::rollback_create(
         // grid, origin marker, distance rings,
         // cardinal pillars, compass letters, corner
         // posts, edge rails, floor strips, corner
-        // caps, teleport range ring, and distance
-        // labels, before the teleport
+        // caps, teleport range ring, distance
+        // labels, and height ruler, before the teleport
         // marker; out of scene
         // until
         // shown — removal only when in scene; their
@@ -126,10 +126,40 @@ void XrFilamentScene::rollback_create(
             engine->destroy(grip_vertices_);
             grip_vertices_ = nullptr;
         }
-        // Distance labels next (created after the
-        // teleport range ring, before the grips and
+        // Height ruler next (created after the
+        // distance labels, before the grips and
         // teleport marker, in scene from creation;
-        // their instance borrows the cube material).
+        // its instance borrows the cube material).
+        if (scene_ != nullptr &&
+            height_ruler_entity_) {
+            scene_->remove(height_ruler_entity_);
+        }
+        if (height_ruler_entity_) {
+            engine->getRenderableManager().destroy(
+                height_ruler_entity_);
+            engine->getTransformManager().destroy(
+                height_ruler_entity_);
+            utils::EntityManager::get().destroy(
+                height_ruler_entity_);
+            height_ruler_entity_ = utils::Entity{};
+        }
+        if (height_ruler_instance_ != nullptr) {
+            engine->destroy(height_ruler_instance_);
+            height_ruler_instance_ = nullptr;
+        }
+        if (height_ruler_indices_ != nullptr) {
+            engine->destroy(height_ruler_indices_);
+            height_ruler_indices_ = nullptr;
+        }
+        if (height_ruler_vertices_ != nullptr) {
+            engine->destroy(height_ruler_vertices_);
+            height_ruler_vertices_ = nullptr;
+        }
+        // Distance labels next (created after the
+        // teleport range ring, before the height
+        // ruler, grips and teleport marker, in scene
+        // from creation; their instance borrows the
+        // cube material).
         if (scene_ != nullptr &&
             distance_labels_entity_) {
             scene_->remove(distance_labels_entity_);
@@ -719,6 +749,13 @@ FilamentSceneDecision XrFilamentScene::create(
     if (!labels_plan.ready()) {
         return failed(lifecycle_,
                       labels_plan.blockers[0].c_str());
+    }
+    const FilamentHeightRulerPlan ruler_plan =
+        build_filament_height_ruler_plan(
+            kCubeMaterialPackage_size);
+    if (!ruler_plan.ready()) {
+        return failed(lifecycle_,
+                      ruler_plan.blockers[0].c_str());
     }
     const FilamentControllerPlan grip_plan =
         build_filament_controller_plan(
@@ -2018,6 +2055,88 @@ FilamentSceneDecision XrFilamentScene::create(
                distance_labels_entity_);
     scene_->addEntity(distance_labels_entity_);
 
+    // M19.53 height ruler, in plan order: banded
+    // box pole east of the cube mirroring the
+    // panel, an instance of the cube's material
+    // (white; vertex colours carry the bands),
+    // entity + identity transform (the pole already
+    // sits at its world position), renderable, in
+    // scene. Static — no per-frame update touches
+    // it. Created after the distance labels and
+    // before the grips so the teleport marker
+    // stays last-created / first-torn-down.
+    height_ruler_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(static_cast<uint32_t>(
+                ruler_plan.vertices.size()))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    height_ruler_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            ruler_plan.vertices.data(),
+            ruler_plan.vertices.size() *
+                sizeof(FilamentCubeVertex)));
+    height_ruler_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(static_cast<uint32_t>(
+                ruler_plan.indices.size()))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    height_ruler_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            ruler_plan.indices.data(),
+            ruler_plan.indices.size() * sizeof(uint32_t)));
+    height_ruler_instance_ =
+        cube_material_->createInstance();
+    height_ruler_instance_->setParameter(
+        "uColor",
+        filament::math::float4(
+            static_cast<float>(ruler_plan.u_color[0]),
+            static_cast<float>(ruler_plan.u_color[1]),
+            static_cast<float>(ruler_plan.u_color[2]),
+            static_cast<float>(ruler_plan.u_color[3])));
+    height_ruler_entity_ =
+        utils::EntityManager::get().create();
+    filament_engine->getTransformManager().create(
+        height_ruler_entity_,
+        filament::TransformManager::Instance{},
+        filament::math::mat4());
+    filament::RenderableManager::Builder(1)
+        .boundingBox(
+            {{static_cast<float>(
+                  ruler_plan.bounding_center[0]),
+              static_cast<float>(
+                  ruler_plan.bounding_center[1]),
+              static_cast<float>(
+                  ruler_plan.bounding_center[2])},
+             {static_cast<float>(
+                  ruler_plan.bounding_half_extent[0]),
+              static_cast<float>(
+                  ruler_plan.bounding_half_extent[1]),
+              static_cast<float>(
+                  ruler_plan.bounding_half_extent[2])}})
+        .material(0, height_ruler_instance_)
+        .geometry(0,
+                  filament::RenderableManager::
+                      PrimitiveType::TRIANGLES,
+                  height_ruler_vertices_,
+                  height_ruler_indices_)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*filament_engine,
+               height_ruler_entity_);
+    scene_->addEntity(height_ruler_entity_);
+
     // M19.41 controller grips, in plan order: shared
     // unit-box buffers, an instance of the cube's
     // material per hand (darker shade of the ray
@@ -2028,8 +2147,8 @@ FilamentSceneDecision XrFilamentScene::create(
     // origin marker, distance rings, cardinal
     // pillars, compass letters, corner posts,
     // edge rails, floor strips, corner caps,
-    // teleport range ring, and distance labels,
-    // before the teleport marker so the
+    // teleport range ring, distance labels, and
+    // height ruler, before the teleport marker so the
     // marker stays last-created / first-torn-down.
     grip_vertices_ =
         filament::VertexBuffer::Builder()
@@ -2475,7 +2594,8 @@ FilamentSceneDecision XrFilamentScene::destroy(
     if (filament_engine != nullptr) {
         // Teleport marker first (created last; removal
         // only when in scene), then controller grips,
-        // then distance labels, then teleport range
+        // then height ruler, then distance labels,
+        // then teleport range
         // ring, then corner
         // caps, then floor strips, then
         // edge rails, then
@@ -2533,6 +2653,28 @@ FilamentSceneDecision XrFilamentScene::destroy(
         grip_indices_ = nullptr;
         filament_engine->destroy(grip_vertices_);
         grip_vertices_ = nullptr;
+        if (scene_ != nullptr &&
+            height_ruler_entity_) {
+            scene_->remove(height_ruler_entity_);
+        }
+        if (height_ruler_entity_) {
+            filament_engine->getRenderableManager()
+                .destroy(height_ruler_entity_);
+            filament_engine->getTransformManager()
+                .destroy(height_ruler_entity_);
+            utils::EntityManager::get().destroy(
+                height_ruler_entity_);
+            height_ruler_entity_ = utils::Entity{};
+        }
+        filament_engine->destroy(
+            height_ruler_instance_);
+        height_ruler_instance_ = nullptr;
+        filament_engine->destroy(
+            height_ruler_indices_);
+        height_ruler_indices_ = nullptr;
+        filament_engine->destroy(
+            height_ruler_vertices_);
+        height_ruler_vertices_ = nullptr;
         if (scene_ != nullptr &&
             distance_labels_entity_) {
             scene_->remove(distance_labels_entity_);

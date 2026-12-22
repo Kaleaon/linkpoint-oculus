@@ -1561,6 +1561,31 @@ distance is unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.53 eye-height ruler pole
+
+A vertical banded pole stands east of the cube
+at x = +1.2, z = -2.0, mirroring the panel, so
+eye height and world scale read at a glance on
+the first hardware run: 0.08 x 0.08 m square
+cross-section, 2.0 m total in stacked 0.25 m
+box bands (8) alternating pale warm white and
+muted slate-blue, the 1.5–1.75 m band in the
+north pillar's orange. It joins the scene at
+creation, static. Created after the distance
+labels, before the controller grips (teleport
+marker stays last-created / first-torn-down),
+torn down after the grips, before the distance
+labels; shared cube material, summary names it
+in every shape. CI's filament-windows job is
+the compile/link proof; no runtime draws the
+pole, so rendering/legibility at headset
+distance is unexercised.
+
+8 new harness checks (stub 10165 / 0, SDK
+10162 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
