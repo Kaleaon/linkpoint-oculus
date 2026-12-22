@@ -513,6 +513,20 @@ VrRunOptions parse_vr_run_args(
     // to the named over-cap error, never an overflow;
     // zero keeps its named error naming the value as
     // typed.
+    // M19.84: a count may be octal
+    // ("--vr-frames=0o151360" is the cap,
+    // "--vr-seconds=0o74", "--vr-minutes=0o1") — the
+    // remaining prefixed form generated invocations
+    // emit, beside hexadecimal and binary. A leading
+    // zero alone stays decimal ("074" is 74), never
+    // silently octal. No fraction/exponent follows an
+    // octal count. Underscores may separate octal
+    // digits, never lead, trail, or double; "0o"
+    // alone, a digit past 7, and a second "o" stay
+    // not-a-count. A huge octal count saturates to
+    // the named over-cap error, never an overflow;
+    // zero keeps its named error naming the value as
+    // typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -545,8 +559,13 @@ VrRunOptions parse_vr_run_args(
                 probe + 2 <= end && value[probe] == '0' &&
                 (value[probe + 1] == 'b' ||
                  value[probe + 1] == 'B');
+            const bool octal_count =
+                probe + 2 <= end && value[probe] == '0' &&
+                (value[probe + 1] == 'o' ||
+                 value[probe + 1] == 'O');
             const int radix = hex_count ? 16
-                              : binary_count ? 2 : 0;
+                              : binary_count ? 2
+                              : octal_count ? 8 : 0;
             for (size_t u = 0; u < unit_count; ++u) {
                 const std::string unit = units[u];
                 // In a hex count a trailing "f" is a
@@ -1497,6 +1516,12 @@ std::string vr_run_usage_text() {
            "is the cap and \"--vr-seconds=0b111100\" is "
            "60 seconds;\n"
            "\"0b\" alone and a digit past 1 are named "
+           "not-a-count.\n"
+           "A count may be octal: "
+           "\"--vr-frames=0o151360\"\n"
+           "is the cap and \"--vr-seconds=0o74\" is 60 "
+           "seconds;\n"
+           "\"0o\" alone and a digit past 7 are named "
            "not-a-count.\n";
 }
 

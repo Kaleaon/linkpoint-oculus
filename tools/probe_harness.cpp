@@ -5903,6 +5903,77 @@ int main(int argc, char** argv) {
                   parse_vr_run_args({"--vr-frames=60"})
                           .frames == 60,
               "vrrun: binary after --, usage names");
+        // M19.84: a count may be octal.
+        check(parse_vr_run_args(
+                  {"--vr-frames=0o151360"})
+                          .frames == kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "0o74"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames=0O74"})
+                          .frames == 60,
+              "vrrun: octal frames");
+        check(parse_vr_run_args({"--vr-seconds=0o74"})
+                          .frames == 5400 &&
+                  parse_vr_run_args({"/vr_seconds:0o2"})
+                          .frames == 180 &&
+                  parse_vr_run_args({"-vr-minutes", "0o1"})
+                          .frames == kSustainedVrDefaultFrames,
+              "vrrun: octal seconds/minutes");
+        check(parse_vr_run_args(
+                  {"--vr-frames= +0o74 f "})
+                          .frames == 60 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=+0o74s"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=0o151_360"})
+                          .frames == kSustainedVrMaxFrames,
+              "vrrun: octal plus/unit/padded/grouped");
+        check(parse_vr_run_args(
+                  {"--vr-frames=0o74 frames"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-minutes=0o5"})
+                          .frames == 27000 &&
+                  parse_vr_run_args({"--vr-frames=074"})
+                          .frames == 74,
+              "vrrun: octal long unit/minutes, 074 decimal");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0o13"})) &&
+                  parse_vr_run_args({"--vr-minutes=0o13"})
+                          .error.find("'0o13'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0o777777777"})),
+              "vrrun: octal over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0o0"})) &&
+                  parse_vr_run_args({"--vr-minutes=0o0"})
+                          .error.find("'0o0' is zero") !=
+                      std::string::npos,
+              "vrrun: octal zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=0o"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0o8"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0o_74"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0o74_"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0o74.0"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0oo74"})),
+              "vrrun: malformed octal refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-frames=0o74"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "0o151360") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: octal after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

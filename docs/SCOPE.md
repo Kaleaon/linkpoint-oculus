@@ -2595,6 +2595,29 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.84 Octal counts
+  (Dec 22, 2026): a count may be octal —
+  `--vr-frames=0o151360` is the cap,
+  `--vr-seconds=0o74`, and `--vr-minutes=0o1`
+  (likewise the space/colon/slash/single-dash
+  forms, with plus/padding/unit suffix) — instead
+  of a not-a-count fallback to the probe run. A
+  leading zero alone stays decimal (`074` is 74),
+  never silently octal. Underscores may separate
+  octal digits, and no fraction/exponent follows
+  an octal count. `0o` alone, a digit past 7,
+  leading/trailing/doubled underscores, and a
+  second `o` stay not-a-count. A huge octal count
+  is the named over-cap error, never an overflow;
+  octal over-cap and zero keep their named errors
+  naming the value as typed. Plain digits
+  unchanged; after `--` ignored. Usage text names
+  it. 8 new harness checks; stub and SDK counts
+  in docs/M19-CI.md. Console `--vr-frames=0o74`
+  exercised locally. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

@@ -2192,6 +2192,27 @@ the value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.84 Octal counts
+
+A count may be octal:
+`--vr-frames=0o151360` is the cap,
+`--vr-seconds=0o74`, and `--vr-minutes=0o1`,
+likewise the other flag forms and with
+plus/padding/unit suffix. A leading zero alone
+stays decimal (`074` is 74). Underscores may
+separate octal digits, and no fraction/exponent
+follows an octal count. Malformed octal stays
+not-a-count. A huge octal count is the named
+over-cap error, never an overflow; octal
+over-cap and zero keep their named errors naming
+the value as typed. Usage text names it. Console
+`--vr-frames=0o74` exercised locally.
+
+8 new harness checks (stub 10413 / 0, SDK
+10410 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
