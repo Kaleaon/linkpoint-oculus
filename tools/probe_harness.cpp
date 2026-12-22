@@ -5350,6 +5350,82 @@ int main(int argc, char** argv) {
                       "\"--vr_frames=60\"") !=
                       std::string::npos,
               "vrrun: underscore after --, usage names");
+        // M19.76: thousands-grouped counts are counts.
+        check(parse_vr_run_args({"--vr-frames=54,000"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"--vr-frames", "5,400"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args({"--vr-frames=1,234"})
+                          .frames == 1234,
+              "vrrun: comma-grouped frame counts");
+        check(parse_vr_run_args({"--vr-frames=54_000"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"/vr_frames:5_400"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args({"-vr-frames", "1_234"})
+                          .frames == 1234,
+              "vrrun: underscore-grouped frame counts");
+        check(parse_vr_run_args({"--vr-seconds=600"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1,000"})) &&
+                  parse_vr_run_args({"--vr-seconds=1,000"})
+                          .error.find("cap") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=1_000"})),
+              "vrrun: grouped duration over cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=54,001"})) &&
+                  parse_vr_run_args({"--vr-frames=54,001"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=999,999,999"})),
+              "vrrun: grouped over-cap frames named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=0,000"})) &&
+                  parse_vr_run_args({"--vr-frames=0,000"})
+                          .error.find("'0,000' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0_000"})),
+              "vrrun: grouped zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=54,00"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=5,4000"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=,5400"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=5400,"})),
+              "vrrun: misgrouped counts not-a-count");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=54,,000"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=54__000"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=1,234_567"})) &&
+                  parse_vr_run_args({"--vr-frames=1,234_567"})
+                          .error.find("not a frame count") !=
+                      std::string::npos,
+              "vrrun: doubled/mixed separators rejected");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-frames=54,000"})
+                   .sustained &&
+                  vr_run_usage_text().find("54,000") !=
+                      std::string::npos &&
+                  vr_run_usage_text().find("54_000") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-frames=54000"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: grouped after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

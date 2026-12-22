@@ -2426,6 +2426,27 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.76 Thousands-grouped counts
+  (Dec 22, 2026): a count may group thousands with
+  commas or underscores — `--vr-frames=54,000` and
+  `--vr-frames=54_000` are the sustained cap,
+  likewise the space/colon/slash/single-dash forms —
+  instead of a not-a-count fallback to the probe run.
+  Grouping is strict (one separator kind, never
+  mixed; first group 1-3 digits, later groups exactly
+  3): a misgrouped count (`54,00`, `,5400`, `5400,`,
+  `54,,000`, `1,234_567`) stays not-a-count, never a
+  guess; grouped over-cap (`54,001`, seconds
+  `1,000`) keeps the named cap error and grouped
+  zero (`0,000`) the named zero error, naming the
+  value as typed. Plain digits unchanged; after `--`
+  ignored. Usage text names it. 8 new harness
+  checks; stub and SDK counts in docs/M19-CI.md.
+  Console `--vr-frames=5,400` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

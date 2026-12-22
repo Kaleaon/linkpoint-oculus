@@ -420,6 +420,48 @@ VrRunOptions parse_vr_run_args(
                      value[1] == '-')) ||
                    normalize_slash(value) != value;
         };
+    // M19.76: a count may carry thousands separators
+    // ("--vr-frames=54,000", "--vr-frames=54_000") —
+    // the cap itself is a five-digit number a hardware
+    // run types grouped, and it must not fall back to
+    // the probe run as not-a-count. Grouping is strict:
+    // one separator kind (comma or underscore, never
+    // mixed), first group 1-3 digits, every later group
+    // exactly 3 — a misgrouped value ("54,00", ",5400",
+    // "5400,", "54,,000") stays not-a-count, never a
+    // guess. Plain digits are unchanged. Accumulation
+    // stops past the cap so a huge literal cannot
+    // overflow; the caller names zero / over-cap.
+    const auto parse_count =
+        [](const std::string& value, uint32_t cap,
+           uint64_t& parsed) {
+            parsed = 0;
+            if (value.empty()) return false;
+            char separator = '\0';
+            size_t group = 0;
+            bool grouped = false;
+            for (size_t k = 0; k < value.size(); ++k) {
+                const char c = value[k];
+                if (c >= '0' && c <= '9') {
+                    ++group;
+                    if (parsed <= cap)
+                        parsed = parsed * 10 +
+                                 static_cast<uint64_t>(c - '0');
+                    continue;
+                }
+                if (c != ',' && c != '_') return false;
+                if (separator == '\0')
+                    separator = c;
+                else if (c != separator)
+                    return false;
+                if (!grouped ? (group < 1 || group > 3)
+                             : group != 3)
+                    return false;
+                grouped = true;
+                group = 0;
+            }
+            return !grouped || group == 3;
+        };
     for (size_t i = 0; i < args.size(); ++i) {
         std::string arg = normalize_underscore(
             normalize_single_dash(
@@ -568,19 +610,9 @@ VrRunOptions parse_vr_run_args(
                 value = arg.substr(
                     std::string("--vr-frames=").size());
             }
-            // Digits only, accumulated with an early cap
-            // stop so a huge literal cannot overflow.
             uint64_t parsed = 0;
-            bool numeric = !value.empty();
-            for (const char c : value) {
-                if (c < '0' || c > '9') {
-                    numeric = false;
-                    break;
-                }
-                if (parsed <= kSustainedVrMaxFrames)
-                    parsed = parsed * 10 +
-                             static_cast<uint64_t>(c - '0');
-            }
+            const bool numeric = parse_count(
+                value, kSustainedVrMaxFrames, parsed);
             if (!numeric)
                 return fail(
                     "argument '--vr-frames' value '" + value +
@@ -589,8 +621,8 @@ VrRunOptions parse_vr_run_args(
                     ")");
             if (parsed == 0)
                 return fail(
-                    "argument '--vr-frames' value '0' is "
-                    "zero frames — nothing to run");
+                    "argument '--vr-frames' value '" + value +
+                    "' is zero frames — nothing to run");
             if (parsed > kSustainedVrMaxFrames)
                 return fail(
                     "argument '--vr-frames' value '" + value +
@@ -630,16 +662,8 @@ VrRunOptions parse_vr_run_args(
                     std::string("--vr-seconds=").size());
             }
             uint64_t parsed = 0;
-            bool numeric = !value.empty();
-            for (const char ch : value) {
-                if (ch < '0' || ch > '9') {
-                    numeric = false;
-                    break;
-                }
-                if (parsed <= kSustainedVrMaxSeconds)
-                    parsed = parsed * 10 +
-                             static_cast<uint64_t>(ch - '0');
-            }
+            const bool numeric =
+                parse_count(value, kSustainedVrMaxSeconds, parsed);
             if (!numeric)
                 return fail(
                     "argument '--vr-seconds' value '" +
@@ -650,8 +674,9 @@ VrRunOptions parse_vr_run_args(
                     ")");
             if (parsed == 0)
                 return fail(
-                    "argument '--vr-seconds' value '0' "
-                    "is zero seconds — nothing to run");
+                    "argument '--vr-seconds' value '" +
+                    value +
+                    "' is zero seconds — nothing to run");
             if (parsed > kSustainedVrMaxSeconds)
                 return fail(
                     "argument '--vr-seconds' value '" +
@@ -693,16 +718,8 @@ VrRunOptions parse_vr_run_args(
                     std::string("--vr-minutes=").size());
             }
             uint64_t parsed = 0;
-            bool numeric = !value.empty();
-            for (const char ch : value) {
-                if (ch < '0' || ch > '9') {
-                    numeric = false;
-                    break;
-                }
-                if (parsed <= kSustainedVrMaxMinutes)
-                    parsed = parsed * 10 +
-                             static_cast<uint64_t>(ch - '0');
-            }
+            const bool numeric =
+                parse_count(value, kSustainedVrMaxMinutes, parsed);
             if (!numeric)
                 return fail(
                     "argument '--vr-minutes' value '" +
@@ -713,8 +730,9 @@ VrRunOptions parse_vr_run_args(
                     ")");
             if (parsed == 0)
                 return fail(
-                    "argument '--vr-minutes' value '0' "
-                    "is zero minutes — nothing to run");
+                    "argument '--vr-minutes' value '" +
+                    value +
+                    "' is zero minutes — nothing to run");
             if (parsed > kSustainedVrMaxMinutes)
                 return fail(
                     "argument '--vr-minutes' value '" +
@@ -1109,7 +1127,13 @@ std::string vr_run_usage_text() {
            "\"-vr_frames\" and \"/vr_frames\"); "
            "\"--VR_FRAMES\" stays\n"
            "unknown, and \"--bogus_name\" stays "
-           "unknown.\n";
+           "unknown.\n"
+           "A count may group thousands with commas or "
+           "underscores:\n"
+           "\"--vr-frames=54,000\" and "
+           "\"--vr-frames=54_000\" are the cap;\n"
+           "a misgrouped count (\"54,00\") is named "
+           "not-a-count.\n";
 }
 
 std::string vr_run_version_text() {

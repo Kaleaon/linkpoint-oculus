@@ -2036,6 +2036,24 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.76 Thousands-grouped counts
+
+A count may group thousands with commas or
+underscores: `--vr-frames=54,000` and
+`--vr-frames=54_000` are the cap. Grouping is
+strict (one separator kind, first group 1-3 digits,
+later groups exactly 3); misgrouped, mixed, and
+doubled separators stay not-a-count, grouped
+over-cap keeps the cap error, grouped zero keeps
+the zero error naming the value as typed. Usage
+text names it. Console `--vr-frames=5,400`
+exercised locally.
+
+8 new harness checks (stub 10349 / 0, SDK
+10346 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
