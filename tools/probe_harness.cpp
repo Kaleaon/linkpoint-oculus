@@ -5834,6 +5834,75 @@ int main(int argc, char** argv) {
                   parse_vr_run_args({"--vr-frames=60"})
                           .frames == 60,
               "vrrun: hex after --, usage names");
+        // M19.83: a count may be binary.
+        check(parse_vr_run_args(
+                  {"--vr-frames=0b1101001011110000"})
+                          .frames == kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "0b111100"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-frames=0B111100"})
+                          .frames == 60,
+              "vrrun: binary frames");
+        check(parse_vr_run_args({"--vr-seconds=0b111100"})
+                          .frames == 5400 &&
+                  parse_vr_run_args({"/vr_seconds:0b10"})
+                          .frames == 180 &&
+                  parse_vr_run_args({"-vr-minutes", "0b1"})
+                          .frames == kSustainedVrDefaultFrames,
+              "vrrun: binary seconds/minutes");
+        check(parse_vr_run_args(
+                  {"--vr-frames= +0b111100 f "})
+                          .frames == 60 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=+0b111100s"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=0b1101_0010_1111_0000"})
+                          .frames == kSustainedVrMaxFrames,
+              "vrrun: binary plus/unit/padded/grouped");
+        check(parse_vr_run_args(
+                  {"--vr-frames=0b111100 frames"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--vr-minutes=0b101"})
+                          .frames == 27000,
+              "vrrun: binary long unit/minutes");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0b1011"})) &&
+                  parse_vr_run_args({"--vr-minutes=0b1011"})
+                          .error.find("'0b1011'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0b111111111111111111111111"})),
+              "vrrun: binary over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0b0"})) &&
+                  parse_vr_run_args({"--vr-minutes=0b0"})
+                          .error.find("'0b0' is zero") !=
+                      std::string::npos,
+              "vrrun: binary zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=0b"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0b2"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0b_101"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0b101_"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0b101.0"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=0bb101"})),
+              "vrrun: malformed binary refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-frames=0b111100"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "0b1101001011110000") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: binary after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

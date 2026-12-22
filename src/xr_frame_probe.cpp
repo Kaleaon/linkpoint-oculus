@@ -501,6 +501,18 @@ VrRunOptions parse_vr_run_args(
     // count saturates to the named over-cap error,
     // never an overflow; zero keeps its named error
     // naming the value as typed.
+    // M19.83: a count may be binary
+    // ("--vr-frames=0b1101001011110000" is the cap,
+    // "--vr-seconds=0b111100", "--vr-minutes=0b1") —
+    // the other prefixed form generated invocations
+    // emit, beside hexadecimal. No fraction/exponent
+    // follows a binary count. Underscores may separate
+    // binary digits, never lead, trail, or double;
+    // "0b" alone, a digit past 1, and a second "b"
+    // stay not-a-count. A huge binary count saturates
+    // to the named over-cap error, never an overflow;
+    // zero keeps its named error naming the value as
+    // typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -529,6 +541,12 @@ VrRunOptions parse_vr_run_args(
                 probe + 2 <= end && value[probe] == '0' &&
                 (value[probe + 1] == 'x' ||
                  value[probe + 1] == 'X');
+            const bool binary_count =
+                probe + 2 <= end && value[probe] == '0' &&
+                (value[probe + 1] == 'b' ||
+                 value[probe + 1] == 'B');
+            const int radix = hex_count ? 16
+                              : binary_count ? 2 : 0;
             for (size_t u = 0; u < unit_count; ++u) {
                 const std::string unit = units[u];
                 // In a hex count a trailing "f" is a
@@ -566,15 +584,15 @@ VrRunOptions parse_vr_run_args(
                     return false;
                 ++start;
             }
-            if (hex_count) {
+            if (radix != 0) {
                 size_t k = start + 2;
-                uint64_t hex_value = 0;
-                bool any_hex = false;
+                uint64_t radix_value = 0;
+                bool any_radix_digit = false;
                 bool last_underscore = false;
                 for (; k < end; ++k) {
                     const char c = value[k];
                     if (c == '_') {
-                        if (!any_hex || last_underscore)
+                        if (!any_radix_digit || last_underscore)
                             return false;
                         last_underscore = true;
                         continue;
@@ -586,18 +604,21 @@ VrRunOptions parse_vr_run_args(
                         digit = c - 'a' + 10;
                     else if (c >= 'A' && c <= 'F')
                         digit = c - 'A' + 10;
-                    if (digit < 0) return false;
-                    any_hex = true;
+                    if (digit < 0 || digit >= radix)
+                        return false;
+                    any_radix_digit = true;
                     last_underscore = false;
-                    if (hex_value <= cap)
-                        hex_value = hex_value * 16 +
+                    if (radix_value <= cap)
+                        radix_value =
+                            radix_value *
+                                static_cast<uint64_t>(radix) +
                             static_cast<uint64_t>(digit);
                 }
-                if (!any_hex || last_underscore)
+                if (!any_radix_digit || last_underscore)
                     return false;
-                parsed = hex_value > cap
+                parsed = radix_value > cap
                     ? (static_cast<uint64_t>(cap) + 1) * 1000
-                    : hex_value * 1000;
+                    : radix_value * 1000;
                 return true;
             }
             char separator = '\0';
@@ -1470,6 +1491,12 @@ std::string vr_run_usage_text() {
            "is the cap and \"--vr-seconds=0x3c\" is 60 "
            "seconds;\n"
            "\"0x\" alone and a non-hex letter are named "
+           "not-a-count.\n"
+           "A count may be binary: "
+           "\"--vr-frames=0b1101001011110000\"\n"
+           "is the cap and \"--vr-seconds=0b111100\" is "
+           "60 seconds;\n"
+           "\"0b\" alone and a digit past 1 are named "
            "not-a-count.\n";
 }
 

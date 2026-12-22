@@ -2172,6 +2172,26 @@ the value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.83 Binary counts
+
+A count may be binary:
+`--vr-frames=0b1101001011110000` is the cap,
+`--vr-seconds=0b111100`, and `--vr-minutes=0b1`,
+likewise the other flag forms and with
+plus/padding/unit suffix. Underscores may
+separate binary digits, and no fraction/exponent
+follows a binary count. Malformed binary stays
+not-a-count. A huge binary count is the named
+over-cap error, never an overflow; binary
+over-cap and zero keep their named errors naming
+the value as typed. Usage text names it. Console
+`--vr-frames=0b111100` exercised locally.
+
+8 new harness checks (stub 10405 / 0, SDK
+10402 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
