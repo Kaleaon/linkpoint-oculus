@@ -1748,6 +1748,30 @@ no runtime here).
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.61 `--` end-of-options terminator
+
+A bare `--` ends option parsing: every
+argument after it is ignored, never parsed
+as an option and never an unknown-argument
+error, so `-- --vr` is a probe run,
+`-- --help` shows no help, a second `--`
+is just a trailing argument, and `--`
+alone is the same 30-frame probe as no
+arguments. Options before `--` keep their
+effect, an error before it keeps the named
+probe fallback, and help/version before it
+still win. Usage text and the
+unknown-argument error name it. Console
+`--`, `-- --vr` (probe summary in the
+startup log), `--vr --` (sustained, 5400
+frames), and `--help` exercised locally
+(no runtime here).
+
+8 new harness checks (stub 10229 / 0, SDK
+10226 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

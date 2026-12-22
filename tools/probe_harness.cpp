@@ -4246,6 +4246,85 @@ int main(int argc, char** argv) {
                           .error.find("--vr-minutes") !=
                       std::string::npos,
               "vrrun: help/version win, usage names minutes");
+        // M19.61: a bare -- ends option parsing; every
+        // argument after it is ignored, never an option.
+        check(!parse_vr_run_args({"--"}).sustained &&
+                  parse_vr_run_args({"--"}).frames ==
+                      kVrRunProbeFrames &&
+                  parse_vr_run_args({"--"}).error.empty() &&
+                  vr_run_options_summary(
+                      parse_vr_run_args({"--"})) ==
+                      vr_run_options_summary(
+                          parse_vr_run_args({})) &&
+                  vr_run_options_summary(
+                      parse_vr_run_args({"--"})) ==
+                      "VR run: probe, 30 frames (no --vr)",
+              "vrrun: -- alone is the no-arguments probe");
+        check(!parse_vr_run_args({"--", "--vr"}).sustained &&
+                  parse_vr_run_args({"--", "--vr"}).frames ==
+                      kVrRunProbeFrames &&
+                  parse_vr_run_args({"--", "--vr"})
+                      .error.empty(),
+              "vrrun: -- --vr is a probe, not sustained");
+        check(!parse_vr_run_args({"--", "--help"}).help &&
+                  !parse_vr_run_args(
+                       {"--", "--help", "--version"})
+                       .version &&
+                  parse_vr_run_args({"--", "--help"})
+                      .error.empty(),
+              "vrrun: -- --help shows no help");
+        check(parse_vr_run_args({"--vr", "--"}).sustained &&
+                  parse_vr_run_args({"--vr", "--"}).frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames", "60", "--", "anything"})
+                          .frames == 60 &&
+                  parse_vr_run_args({"--probe", "--", "--vr"})
+                      .probe,
+              "vrrun: options before -- still take effect");
+        check(parse_vr_run_args(
+                  {"--", "junk", "--bogus", "-x"})
+                      .error.empty() &&
+                  !parse_vr_run_args(
+                       {"--", "junk", "--bogus", "-x"})
+                       .sustained &&
+                  parse_vr_run_args({"--vr", "--", "--bogus"})
+                      .sustained &&
+                  parse_vr_run_args({"--vr", "--", "--bogus"})
+                      .error.empty(),
+              "vrrun: trailing args after -- are ignored");
+        check(!parse_vr_run_args({"--", "--", "--vr"})
+                       .sustained &&
+                  parse_vr_run_args({"--", "--", "--vr"})
+                      .error.empty() &&
+                  parse_vr_run_args({"--vr", "--", "--"})
+                      .sustained,
+              "vrrun: second -- is a trailing arg, ignored");
+        check(falls_back(
+                  parse_vr_run_args({"--bogus", "--", "--vr"})) &&
+                  parse_vr_run_args({"--bogus", "--", "--vr"})
+                          .error.find("unknown argument") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr", "--vr", "--"})),
+              "vrrun: error before -- keeps probe fallback");
+        check(parse_vr_run_args({"--help", "--", "--vr"})
+                      .help &&
+                  parse_vr_run_args(
+                      {"--version", "--", "--help"})
+                      .version &&
+                  !parse_vr_run_args(
+                       {"--version", "--", "--help"})
+                       .help &&
+                  vr_run_usage_text().find(
+                      "End of options") !=
+                      std::string::npos &&
+                  vr_run_usage_text().find("[--]") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vrr"})
+                          .error.find("-- to end options") !=
+                      std::string::npos,
+              "vrrun: help/version before -- win, usage names --");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

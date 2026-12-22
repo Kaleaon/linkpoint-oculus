@@ -165,6 +165,11 @@ struct VrRunOptions {
 // sustained at N x 60 x kSustainedVrFramesPerSecond frames
 // (1..10 min; combining it with --vr-frames or
 // --vr-seconds is a named conflict, --vr may combine);
+// a bare -- ends option parsing (M19.61): every argument
+// after it is ignored, never parsed as an option, so
+// "-- --vr" is a probe run and "--" alone is the same as
+// no arguments; options before it keep their effect and
+// errors/help/version before it keep their precedence;
 // --help / -h = usage
 // only; --version / -V = version only. --vr and --vr-frames
 // may combine (the explicit count wins); help and version

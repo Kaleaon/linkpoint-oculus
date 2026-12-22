@@ -2093,6 +2093,33 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.61 `--` end-of-options terminator
+  (Dec 22, 2026): a bare `--` ends option
+  parsing, the conventional form wrappers and
+  launchers pass. Every argument after it is
+  ignored, never parsed as an option and never
+  an unknown-argument error, so `-- --vr` is a
+  probe run (not sustained), `-- --help` shows
+  no help, a second `--` is just a trailing
+  argument, and `--` alone is the same
+  30-frame probe as no arguments, summary
+  "VR run: probe, 30 frames (no --vr)".
+  Options before `--` keep their effect
+  (`--vr --` sustained at the default,
+  `--vr-frames 60 -- anything` sustained at
+  60); an error before `--` keeps the named
+  probe fallback and help/version before it
+  still win. Usage text and the
+  unknown-argument error name it. 8 new
+  harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console `--`, `-- --vr`
+  (probe summary in the startup log),
+  `--vr --` (sustained, 5400 frames), and
+  `--help` exercised locally (no runtime
+  here). UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

@@ -141,7 +141,13 @@ VrRunOptions parse_vr_run_args(
     };
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& arg = args[i];
-        if (arg == "--help" || arg == "-h") {
+        if (arg == "--") {
+            // M19.61: end of options — wrappers and
+            // launchers commonly pass a bare "--"; every
+            // argument after it is ignored, never parsed
+            // as an option (so "-- --vr" is a probe run).
+            break;
+        } else if (arg == "--help" || arg == "-h") {
             if (saw_help)
                 return fail("duplicate argument '--help'");
             saw_help = true;
@@ -333,8 +339,9 @@ VrRunOptions parse_vr_run_args(
                         "' (expected --help, --version, "
                         "--probe, --vr, --vr-frames N / "
                         "--vr-frames=N, --vr-seconds N / "
-                        "--vr-seconds=N, or --vr-minutes N / "
-                        "--vr-minutes=N)");
+                        "--vr-seconds=N, --vr-minutes N / "
+                        "--vr-minutes=N, or -- to end "
+                        "options)");
         }
     }
     if (saw_frames && saw_seconds && !saw_help &&
@@ -431,7 +438,7 @@ std::string vr_run_usage_text() {
     return "Usage: linkpoint-oculus [--probe] [--vr] "
            "[--vr-frames N] [--vr-seconds N] "
            "[--vr-minutes N] [--help] "
-           "[--version]\n"
+           "[--version] [--]\n"
            "\n"
            "  (no arguments)  Probe run: startup checks, "
            "then the mirror window.\n"
@@ -476,6 +483,10 @@ std::string vr_run_usage_text() {
            "                  --vr-seconds. The "
            "--vr-minutes=N form is\n"
            "                  the same flag.\n"
+           "  --              End of options: arguments "
+           "after it are\n"
+           "                  ignored, never parsed as "
+           "options.\n"
            "  --help, -h      Print this usage and exit; "
            "no diagnostics, probe,\n"
            "                  DLL load, or VR session "
