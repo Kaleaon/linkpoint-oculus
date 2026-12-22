@@ -904,6 +904,29 @@ VrRunOptions parse_vr_run_args(
     // however large the component; "0qs" keeps
     // its named zero error naming the value as
     // typed.
+    // M19.101: a compound duration may carry
+    // deciseconds ("--vr-seconds=5ds" is half a
+    // second, "--vr-seconds=1s5ds" is 1.5
+    // seconds, "--vr-minutes=300ds" is half a
+    // minute) — the SI step between seconds and
+    // milliseconds the compound form skipped.
+    // Deciseconds come after seconds and before
+    // milliseconds, at most once,
+    // case-insensitive, long unit words too
+    // (ds/dsec/dsecs/decisecond/deciseconds);
+    // only the duration flags convert —
+    // deciseconds on "--vr-frames" stay
+    // not-a-count. Only a duration exact to a
+    // thousandth of the unit converts: a
+    // decisecond fraction below a whole
+    // millisecond ("1.001ds"), "5ds" of a
+    // minute, and a count landing off a whole
+    // frame ("0.1ds") stay not-a-count, never
+    // rounded. Past the cap is the named
+    // over-cap error, never an overflow,
+    // however large the component; "0ds" keeps
+    // its named zero error naming the value as
+    // typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1060,6 +1083,11 @@ VrRunOptions parse_vr_run_args(
                                           "secs", "sec",
                                           "s"};
                     static const char* const
+                        kDeciWords[] = {"deciseconds",
+                                        "decisecond",
+                                        "dsecs", "dsec",
+                                        "ds"};
+                    static const char* const
                         kMilliWords[] = {"milliseconds",
                                          "millisecond",
                                          "msecs", "msec",
@@ -1177,18 +1205,18 @@ VrRunOptions parse_vr_run_args(
                             word += c;
                         }
                         int order = -1;
-                        const char* const* words[13] = {
+                        const char* const* words[14] = {
                             kHourWords, kMinuteWords,
-                            kSecondWords, kMilliWords,
-                            kMicroWords, kNanoWords,
-                            kPicoWords, kFemtoWords,
-                            kAttoWords, kZeptoWords,
-                            kYoctoWords, kRontoWords,
-                            kQuectoWords};
-                        const size_t word_counts[13] = {
+                            kSecondWords, kDeciWords,
+                            kMilliWords, kMicroWords,
+                            kNanoWords, kPicoWords,
+                            kFemtoWords, kAttoWords,
+                            kZeptoWords, kYoctoWords,
+                            kRontoWords, kQuectoWords};
+                        const size_t word_counts[14] = {
                             5, 5, 5, 5, 5, 5, 5, 5, 5,
-                            5, 5, 5, 5};
-                        for (int o = 0; o < 13; ++o)
+                            5, 5, 5, 5, 5};
+                        for (int o = 0; o < 14; ++o)
                             for (size_t w = 0;
                                  w < word_counts[o];
                                  ++w)
@@ -1210,6 +1238,22 @@ VrRunOptions parse_vr_run_args(
                                 static_cast<uint64_t>(
                                     c - '0');
                         if (order == 3) {
+                            // Deciseconds are tenths of
+                            // a second: thousandths of
+                            // one convert only as a
+                            // whole millisecond count.
+                            if (frac_milli % 10 != 0) {
+                                compound = false;
+                                break;
+                            }
+                            if (whole > 10000000ULL)
+                                total_milli_seconds +=
+                                    10000000000ULL;
+                            else
+                                total_milli_seconds +=
+                                    whole * 100 +
+                                    frac_milli / 10;
+                        } else if (order == 4) {
                             // Milliseconds are already
                             // thousandths of a second; a
                             // fraction of one is below
@@ -1231,7 +1275,7 @@ VrRunOptions parse_vr_run_args(
                             else
                                 total_milli_seconds +=
                                     whole;
-                        } else if (order == 4) {
+                        } else if (order == 5) {
                             // Microseconds convert only
                             // as a whole millisecond
                             // count; anything finer is
@@ -1243,7 +1287,7 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000;
-                        } else if (order == 5) {
+                        } else if (order == 6) {
                             // Nanoseconds convert only
                             // as a whole millisecond
                             // count; anything finer is
@@ -1255,7 +1299,7 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000000;
-                        } else if (order == 6) {
+                        } else if (order == 7) {
                             // Picoseconds convert only
                             // as a whole millisecond
                             // count; anything finer is
@@ -1268,7 +1312,7 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000000000ULL;
-                        } else if (order == 7) {
+                        } else if (order == 8) {
                             // Femtoseconds convert only
                             // as a whole millisecond
                             // count; anything finer is
@@ -1282,7 +1326,7 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000000000000ULL;
-                        } else if (order >= 8) {
+                        } else if (order >= 9) {
                             // Attoseconds, zeptoseconds,
                             // yoctoseconds, rontoseconds,
                             // and quectoseconds convert only
@@ -1311,10 +1355,10 @@ VrRunOptions parse_vr_run_args(
                                 break;
                             }
                             const size_t zeros =
-                                order == 8 ? 15
-                                : order == 9 ? 18
-                                : order == 10 ? 21
-                                : order == 11 ? 24 : 27;
+                                order == 9 ? 15
+                                : order == 10 ? 18
+                                : order == 11 ? 21
+                                : order == 12 ? 24 : 27;
                             const size_t first =
                                 whole_digits.find_first_not_of(
                                     '0');
@@ -2820,6 +2864,17 @@ std::string vr_run_usage_text() {
            "a quectosecond count not a whole "
            "millisecond and "
            "quectoseconds on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A compound duration may carry "
+           "deciseconds: "
+           "\"--vr-seconds=5ds\"\n"
+           "is half a second and "
+           "\"--vr-minutes=300ds\" "
+           "is half a minute;\n"
+           "a decisecond fraction not a whole "
+           "millisecond and "
+           "deciseconds on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }

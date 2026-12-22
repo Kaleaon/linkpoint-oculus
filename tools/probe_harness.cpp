@@ -7657,6 +7657,116 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: quectosecond after --, usage names");
+        // M19.101: a compound duration may carry
+        // deciseconds.
+        check(parse_vr_run_args({"--vr-seconds=5ds"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds", "1s5ds"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=6000ds"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: decisecond seconds");
+        check(parse_vr_run_args({"--vr-minutes=600ds"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:5ds"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes", "300ds"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-s=1m30s5ds"})
+                          .frames == 8145,
+              "vrrun: decisecond minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +5DS "})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes="
+                       "1minute30seconds"
+                       "6deciseconds"})
+                          .frames == 8154 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=5dsec"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=5.000ds"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "90s5ds0ms0us0ns0ps0fs0as0zs0ys0rs"
+                       "0qs"})
+                          .frames == 8145,
+              "vrrun: decisecond plus/padded/case/long");
+        check(parse_vr_run_args({"--vr-minutes=6000ds"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=500ms"})
+                          .frames == 45 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=1m"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: decisecond cap, single/plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=6001ds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=6001ds"})
+                          .error.find("'6001ds'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=6600ds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=999999ds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds="
+                       "9999999999999h"})),
+              "vrrun: decisecond over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0ds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=0ds"})
+                          .error.find("'0ds' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0s0ds"})),
+              "vrrun: decisecond zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=5ds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=5ds1s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=5ds5ds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1s5"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1.001ds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=5ds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.1ds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1s 5ds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=ds"})),
+              "vrrun: malformed decisecond refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=5ds"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-seconds=5ds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: decisecond after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
