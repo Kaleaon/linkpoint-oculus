@@ -121,12 +121,14 @@ VrRunOptions parse_vr_run_args(
     bool saw_frames = false;
     bool saw_help = false;
     bool saw_version = false;
+    bool saw_probe = false;
     uint32_t explicit_frames = 0;
     const auto fail = [&options](const std::string& error) {
         // Probe fallback: a typo never silently long-runs.
         options.sustained = false;
         options.help = false;
         options.version = false;
+        options.probe = false;
         options.frames = kVrRunProbeFrames;
         options.error = error;
         return options;
@@ -142,6 +144,14 @@ VrRunOptions parse_vr_run_args(
                 return fail(
                     "duplicate argument '--version'");
             saw_version = true;
+        } else if (arg == "--probe") {
+            // M19.58: explicit probe — a hardware-run script
+            // can name the short run instead of relying on
+            // no arguments meaning it.
+            if (saw_probe)
+                return fail(
+                    "duplicate argument '--probe'");
+            saw_probe = true;
         } else if (arg == "--vr") {
             if (saw_vr)
                 return fail("duplicate argument '--vr'");
@@ -202,9 +212,18 @@ VrRunOptions parse_vr_run_args(
         } else {
             return fail("unknown argument '" + arg +
                         "' (expected --help, --version, "
-                        "--vr, or --vr-frames N / "
+                        "--probe, --vr, or --vr-frames N / "
                         "--vr-frames=N)");
         }
+    }
+    if (saw_probe && (saw_vr || saw_frames) &&
+        !saw_help && !saw_version) {
+        // Explicit probe plus a sustained flag is ambiguous
+        // about which run was meant — name it and fall back
+        // to the probe run rather than guessing long.
+        return fail(
+            "argument '--probe' cannot combine with "
+            "'--vr' / '--vr-frames'");
     }
     if (saw_help) {
         // Help wins over version and over a sustained flag:
@@ -224,6 +243,9 @@ VrRunOptions parse_vr_run_args(
     } else if (saw_vr) {
         options.sustained = true;
         options.frames = kSustainedVrDefaultFrames;
+    } else if (saw_probe) {
+        options.probe = true;
+        options.frames = kVrRunProbeFrames;
     }
     return options;
 }
@@ -243,16 +265,20 @@ std::string vr_run_options_summary(
     if (!options.error.empty())
         out += " (argument error: " + options.error + ")";
     else if (!options.sustained)
-        out += " (no --vr)";
+        out += options.probe ? " (--probe)" : " (no --vr)";
     return out;
 }
 
 std::string vr_run_usage_text() {
-    return "Usage: linkpoint-oculus [--vr] "
+    return "Usage: linkpoint-oculus [--probe] [--vr] "
            "[--vr-frames N] [--help] [--version]\n"
            "\n"
            "  (no arguments)  Probe run: startup checks, "
            "then the mirror window.\n"
+           "  --probe         The same probe run, "
+           "explicitly chosen. Cannot\n"
+           "                  combine with --vr / "
+           "--vr-frames.\n"
            "  --vr            Sustained VR run, " +
            std::to_string(kSustainedVrDefaultFrames) +
            " frames.\n"

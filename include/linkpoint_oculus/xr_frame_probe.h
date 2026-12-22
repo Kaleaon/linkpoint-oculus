@@ -113,20 +113,27 @@ uint32_t frame_ready_max_event_polls(uint32_t max_frames);
 // before diagnostics, probing, or DLL loading, even when a
 // sustained flag is also present. `version` (M19.56) is the
 // same shape for --version / -V; help wins when both are
-// given. On any parse error `error` names it and the options
-// fall back to the probe run (not sustained, not help, not
-// version, kVrRunProbeFrames) — a typo never silently
-// long-runs.
+// given. `probe` (M19.58) means --probe was given explicitly:
+// the same 30-frame probe run as no arguments, named as
+// chosen rather than defaulted; it cannot combine with a
+// sustained flag. On any parse error `error` names it and the
+// options fall back to the probe run (not sustained, not
+// help, not version, not explicit probe, kVrRunProbeFrames)
+// — a typo never silently long-runs.
 struct VrRunOptions {
     bool sustained = false;
     bool help = false;
     bool version = false;
+    bool probe = false;
     uint32_t frames = kVrRunProbeFrames;
     std::string error;
 };
 
 // Pure parser over argv-style arguments (program name
-// excluded): no args = probe run; --vr = sustained at
+// excluded): no args = probe run; --probe = the same probe
+// run, explicitly chosen (M19.58; combining it with --vr /
+// --vr-frames is a named conflict, help/version still win
+// over it); --vr = sustained at
 // kSustainedVrDefaultFrames; --vr-frames N (or the equals
 // form --vr-frames=N, M19.57 — the same flag, duplicates
 // counted across both forms) = sustained at N
@@ -144,7 +151,8 @@ VrRunOptions parse_vr_run_args(
 
 // One human line naming the chosen mode, e.g. "VR run:
 // sustained, 5400 frames (--vr)", "VR run: probe, 30 frames
-// (no --vr)", "VR run: help requested (no probe or VR
+// (no --vr)", "VR run: probe, 30 frames (--probe)",
+// "VR run: help requested (no probe or VR
 // run)", "VR run: version requested (no probe or VR
 // run)", or "VR run: probe, 30 frames (argument error:
 // <error>)".

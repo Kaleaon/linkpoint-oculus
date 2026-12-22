@@ -3982,6 +3982,78 @@ int main(int argc, char** argv) {
         check(vr_run_usage_text().find("--vr-frames=N") !=
                   std::string::npos,
               "vrrun: usage names the equals form");
+        // M19.58: --probe names the short run explicitly;
+        // it cannot combine with a sustained flag.
+        check(parse_vr_run_args({"--probe"}).probe &&
+                  !parse_vr_run_args({"--probe"})
+                       .sustained &&
+                  parse_vr_run_args({"--probe"}).frames ==
+                      kVrRunProbeFrames &&
+                  parse_vr_run_args({"--probe"})
+                      .error.empty(),
+              "vrrun: --probe is the explicit probe run");
+        check(vr_run_options_summary(
+                  parse_vr_run_args({"--probe"})) ==
+                  "VR run: probe, 30 frames (--probe)" &&
+                  vr_run_options_summary(
+                      parse_vr_run_args({})) ==
+                      "VR run: probe, 30 frames (no --vr)",
+              "vrrun: explicit probe summary differs");
+        check(falls_back(parse_vr_run_args(
+                  {"--probe", "--probe"})) &&
+                  !parse_vr_run_args(
+                       {"--probe", "--probe"})
+                       .probe &&
+                  parse_vr_run_args(
+                      {"--probe", "--probe"})
+                          .error.find("duplicate") !=
+                      std::string::npos,
+              "vrrun: duplicate --probe named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--probe", "--vr"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr", "--probe"})) &&
+                  parse_vr_run_args({"--probe", "--vr"})
+                          .error.find("cannot combine") !=
+                      std::string::npos,
+              "vrrun: --probe with --vr conflicts");
+        check(falls_back(parse_vr_run_args(
+                  {"--probe", "--vr-frames", "60"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames=60", "--probe"})) &&
+                  !parse_vr_run_args(
+                       {"--probe", "--vr-frames=60"})
+                       .probe,
+              "vrrun: --probe with frames conflicts");
+        check(parse_vr_run_args({"--probe", "--help"})
+                      .help &&
+                  !parse_vr_run_args(
+                       {"--probe", "--help"})
+                       .probe &&
+                  parse_vr_run_args(
+                      {"--probe", "--version"})
+                      .version &&
+                  !parse_vr_run_args(
+                       {"--probe", "--version"})
+                       .probe,
+              "vrrun: help/version win over --probe");
+        check(falls_back(parse_vr_run_args(
+                  {"--probe", "--vrr"})) &&
+                  !parse_vr_run_args(
+                       {"--probe", "--vrr"})
+                       .probe &&
+                  parse_vr_run_args({"--probe", "--vrr"})
+                          .error.find("unknown argument") !=
+                      std::string::npos,
+              "vrrun: error after --probe clears it");
+        check(vr_run_usage_text().find("--probe") !=
+                      std::string::npos &&
+                  vr_run_usage_text().find(
+                      "Cannot") != std::string::npos &&
+                  parse_vr_run_args({"--vrr"})
+                          .error.find("--probe") !=
+                      std::string::npos,
+              "vrrun: usage and error name --probe");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

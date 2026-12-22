@@ -2020,6 +2020,27 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.58 `--probe` explicit probe run
+  (Dec 22, 2026): a hardware-run script can now
+  name the short run instead of relying on no
+  arguments meaning it. `--probe` is the same
+  30-frame probe run, summary "VR run: probe,
+  30 frames (--probe)" distinct from the
+  no-argument "(no --vr)"; combining it with
+  `--vr` / `--vr-frames` (either form, either
+  order) is a named conflict with probe
+  fallback rather than a guess at which run was
+  meant, duplicate `--probe` or any other parse
+  error clears it, and help/version still win
+  over it. Usage text and the unknown-argument
+  error name it. 8 new harness checks; stub and
+  SDK counts in docs/M19-CI.md. Console
+  `--probe` exercised locally (summary in the
+  startup log; no runtime here).
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

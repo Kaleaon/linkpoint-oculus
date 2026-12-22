@@ -1678,6 +1678,28 @@ argument and silently fell back to the
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.58 `--probe` explicit probe run
+
+The parser recognises `--probe`: the same
+30-frame probe run as no arguments, named as
+chosen ("VR run: probe, 30 frames (--probe)")
+instead of defaulted ("(no --vr)"), so a
+hardware-run script states which run it wants.
+Combining `--probe` with `--vr` /
+`--vr-frames` (spaced or equals form, either
+order) is a named conflict with probe fallback
+— ambiguous invocation never guesses long.
+Duplicate `--probe` or any other parse error
+clears it; help/version win over it. Usage
+text and the unknown-argument error name it.
+Console `--probe` exercised locally (summary
+in the startup log; no runtime here).
+
+8 new harness checks (stub 10205 / 0, SDK
+10202 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
