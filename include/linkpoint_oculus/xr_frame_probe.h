@@ -101,6 +101,9 @@ constexpr uint32_t kSustainedVrMaxFrames = 54000;
 // 600 s x 90 = kSustainedVrMaxFrames.
 constexpr uint32_t kSustainedVrFramesPerSecond = 90;
 constexpr uint32_t kSustainedVrMaxSeconds = 600;
+// M19.60: --vr-minutes N is the same duration naming at
+// minute granularity (1..10 min; 10 x 60 x 90 = frame cap).
+constexpr uint32_t kSustainedVrMaxMinutes = 10;
 
 // Pure guard for a loop target: 1..kSustainedVrMaxFrames.
 // Returns every problem by name; empty = the loop may run.
@@ -126,10 +129,12 @@ uint32_t frame_ready_max_event_polls(uint32_t max_frames);
 // chosen rather than defaulted; it cannot combine with a
 // sustained flag. `vr_seconds` (M19.59) is the explicit
 // --vr-seconds count when that flag chose the frame count,
-// else 0, so the summary can name the conversion. On any
+// else 0, so the summary can name the conversion.
+// `vr_minutes` (M19.60) is the same for --vr-minutes. On any
 // parse error `error` names it and the options fall back to
 // the probe run (not sustained, not help, not version, not
-// explicit probe, vr_seconds 0, kVrRunProbeFrames) — a typo
+// explicit probe, vr_seconds/vr_minutes 0,
+// kVrRunProbeFrames) — a typo
 // never silently long-runs.
 struct VrRunOptions {
     bool sustained = false;
@@ -137,6 +142,7 @@ struct VrRunOptions {
     bool version = false;
     bool probe = false;
     uint32_t vr_seconds = 0;
+    uint32_t vr_minutes = 0;
     uint32_t frames = kVrRunProbeFrames;
     std::string error;
 };
@@ -155,7 +161,11 @@ struct VrRunOptions {
 // kSustainedVrFramesPerSecond frames (1..600 s; combining
 // it with --vr-frames is a named conflict — two explicit
 // counts — while --vr may combine and the explicit count
-// wins); --help / -h = usage
+// wins); --vr-minutes N (or --vr-minutes=N, M19.60) =
+// sustained at N x 60 x kSustainedVrFramesPerSecond frames
+// (1..10 min; combining it with --vr-frames or
+// --vr-seconds is a named conflict, --vr may combine);
+// --help / -h = usage
 // only; --version / -V = version only. --vr and --vr-frames
 // may combine (the explicit count wins); help and version
 // may combine with either and with each other (help wins
@@ -172,7 +182,9 @@ VrRunOptions parse_vr_run_args(
 // "VR run: help requested (no probe or VR
 // run)", "VR run: version requested (no probe or VR
 // run)", "VR run: sustained, 5400 frames (--vr-seconds 60
-// at 90 Hz)", or "VR run: probe, 30 frames (argument error:
+// at 90 Hz)", "VR run: sustained, 5400 frames
+// (--vr-minutes 1 at 90 Hz)", or "VR run: probe, 30 frames
+// (argument error:
 // <error>)".
 std::string vr_run_options_summary(const VrRunOptions& options);
 

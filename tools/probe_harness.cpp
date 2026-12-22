@@ -4152,6 +4152,100 @@ int main(int argc, char** argv) {
                           .error.find("--vr-seconds") !=
                       std::string::npos,
               "vrrun: help/version win, usage names seconds");
+        // M19.60: --vr-minutes names the sustained run by
+        // whole minutes, converted at 90 Hz.
+        check(parse_vr_run_args({"--vr-minutes", "1"})
+                      .sustained &&
+                  parse_vr_run_args({"--vr-minutes", "1"})
+                          .frames == 5400 &&
+                  parse_vr_run_args({"--vr-minutes", "1"})
+                          .vr_minutes == 1 &&
+                  parse_vr_run_args({"--vr-minutes", "1"})
+                      .error.empty(),
+              "vrrun: --vr-minutes 1 is 5400 frames");
+        check(parse_vr_run_args({"--vr-minutes=2"})
+                          .frames == 10800 &&
+                  vr_run_options_summary(parse_vr_run_args(
+                      {"--vr-minutes", "1"})) ==
+                      "VR run: sustained, 5400 frames "
+                      "(--vr-minutes 1 at 90 Hz)",
+              "vrrun: equals form + minutes summary");
+        check(parse_vr_run_args(
+                      {"--vr-minutes",
+                       std::to_string(
+                           kSustainedVrMaxMinutes)})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  kSustainedVrMaxMinutes * 60 *
+                          kSustainedVrFramesPerSecond ==
+                      kSustainedVrMaxFrames,
+              "vrrun: minutes bound 10 accepted");
+        check(parse_vr_run_args(
+                  {"--vr", "--vr-minutes", "2"})
+                          .frames == 10800 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=2", "--vr"})
+                          .frames == 10800,
+              "vrrun: --vr with --vr-minutes, count wins");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes", "1",
+                   "--vr-minutes=2"})) &&
+                  parse_vr_run_args(
+                      {"--vr-minutes", "1",
+                       "--vr-minutes=2"})
+                          .vr_minutes == 0 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes", "1",
+                       "--vr-minutes=2"})
+                          .error.find("duplicate") !=
+                      std::string::npos,
+              "vrrun: duplicate --vr-minutes named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes", "0"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=abc"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes="})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes",
+                       std::to_string(
+                           kSustainedVrMaxMinutes + 1)})) &&
+                  falls_back(
+                      parse_vr_run_args({"--vr-minutes"})),
+              "vrrun: bad --vr-minutes values fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--probe", "--vr-minutes", "1"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-frames", "60",
+                       "--vr-minutes", "1"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds", "60",
+                       "--vr-minutes=1"})) &&
+                  parse_vr_run_args(
+                      {"--vr-minutes", "1",
+                       "--vr-seconds", "60"})
+                          .error.find("cannot combine") !=
+                      std::string::npos,
+              "vrrun: --vr-minutes conflicts named");
+        check(parse_vr_run_args(
+                  {"--vr-minutes", "1", "--help"})
+                      .help &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=1", "--version"})
+                      .version &&
+                  !parse_vr_run_args(
+                       {"--vr-minutes=1", "--version"})
+                       .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-minutes N") !=
+                      std::string::npos &&
+                  vr_run_usage_text().find(
+                      "--vr-minutes=N") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vrr"})
+                          .error.find("--vr-minutes") !=
+                      std::string::npos,
+              "vrrun: help/version win, usage names minutes");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

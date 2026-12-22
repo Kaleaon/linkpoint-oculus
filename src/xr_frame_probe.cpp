@@ -123,8 +123,10 @@ VrRunOptions parse_vr_run_args(
     bool saw_version = false;
     bool saw_probe = false;
     bool saw_seconds = false;
+    bool saw_minutes = false;
     uint32_t explicit_frames = 0;
     uint32_t explicit_seconds = 0;
+    uint32_t explicit_minutes = 0;
     const auto fail = [&options](const std::string& error) {
         // Probe fallback: a typo never silently long-runs.
         options.sustained = false;
@@ -132,6 +134,7 @@ VrRunOptions parse_vr_run_args(
         options.version = false;
         options.probe = false;
         options.vr_seconds = 0;
+        options.vr_minutes = 0;
         options.frames = kVrRunProbeFrames;
         options.error = error;
         return options;
@@ -269,12 +272,69 @@ VrRunOptions parse_vr_run_args(
                     " seconds");
             explicit_seconds =
                 static_cast<uint32_t>(parsed);
+        } else if (arg == "--vr-minutes" ||
+                   arg.rfind("--vr-minutes=", 0) == 0) {
+            // M19.60: minute granularity of the duration
+            // form. Equals form is the same flag,
+            // duplicates counted across both forms.
+            if (saw_minutes)
+                return fail(
+                    "duplicate argument '--vr-minutes'");
+            saw_minutes = true;
+            std::string value;
+            if (arg == "--vr-minutes") {
+                if (i + 1 >= args.size())
+                    return fail(
+                        "argument '--vr-minutes' needs a "
+                        "minute count (1.." +
+                        std::to_string(
+                            kSustainedVrMaxMinutes) +
+                        ")");
+                value = args[++i];
+            } else {
+                value = arg.substr(
+                    std::string("--vr-minutes=").size());
+            }
+            uint64_t parsed = 0;
+            bool numeric = !value.empty();
+            for (const char ch : value) {
+                if (ch < '0' || ch > '9') {
+                    numeric = false;
+                    break;
+                }
+                if (parsed <= kSustainedVrMaxMinutes)
+                    parsed = parsed * 10 +
+                             static_cast<uint64_t>(ch - '0');
+            }
+            if (!numeric)
+                return fail(
+                    "argument '--vr-minutes' value '" +
+                    value +
+                    "' is not a minute count (1.." +
+                    std::to_string(
+                        kSustainedVrMaxMinutes) +
+                    ")");
+            if (parsed == 0)
+                return fail(
+                    "argument '--vr-minutes' value '0' "
+                    "is zero minutes — nothing to run");
+            if (parsed > kSustainedVrMaxMinutes)
+                return fail(
+                    "argument '--vr-minutes' value '" +
+                    value +
+                    "' exceeds the sustained-run cap of " +
+                    std::to_string(
+                        kSustainedVrMaxMinutes) +
+                    " minutes");
+            explicit_minutes =
+                static_cast<uint32_t>(parsed);
         } else {
             return fail("unknown argument '" + arg +
                         "' (expected --help, --version, "
                         "--probe, --vr, --vr-frames N / "
-                        "--vr-frames=N, or --vr-seconds N / "
-                        "--vr-seconds=N)");
+                        "--vr-frames=N, --vr-seconds N / "
+                        "--vr-seconds=N, or --vr-minutes N / "
+                        "--vr-minutes=N)");
         }
     }
     if (saw_frames && saw_seconds && !saw_help &&
@@ -285,14 +345,23 @@ VrRunOptions parse_vr_run_args(
             "argument '--vr-seconds' cannot combine with "
             "'--vr-frames'");
     }
-    if (saw_probe && (saw_vr || saw_frames || saw_seconds) &&
+    if (saw_minutes && (saw_frames || saw_seconds) &&
+        !saw_help && !saw_version) {
+        return fail(
+            "argument '--vr-minutes' cannot combine with "
+            "'--vr-frames' / '--vr-seconds'");
+    }
+    if (saw_probe &&
+        (saw_vr || saw_frames || saw_seconds ||
+         saw_minutes) &&
         !saw_help && !saw_version) {
         // Explicit probe plus a sustained flag is ambiguous
         // about which run was meant — name it and fall back
         // to the probe run rather than guessing long.
         return fail(
             "argument '--probe' cannot combine with "
-            "'--vr' / '--vr-frames' / '--vr-seconds'");
+            "'--vr' / '--vr-frames' / '--vr-seconds' / "
+            "'--vr-minutes'");
     }
     if (saw_help) {
         // Help wins over version and over a sustained flag:
@@ -306,6 +375,11 @@ VrRunOptions parse_vr_run_args(
         options.version = true;
         options.sustained = false;
         options.frames = kVrRunProbeFrames;
+    } else if (saw_minutes) {
+        options.sustained = true;
+        options.vr_minutes = explicit_minutes;
+        options.frames = explicit_minutes * 60 *
+                         kSustainedVrFramesPerSecond;
     } else if (saw_seconds) {
         options.sustained = true;
         options.vr_seconds = explicit_seconds;
@@ -340,6 +414,11 @@ std::string vr_run_options_summary(
         out += " (argument error: " + options.error + ")";
     else if (!options.sustained)
         out += options.probe ? " (--probe)" : " (no --vr)";
+    else if (options.vr_minutes > 0)
+        out += " (--vr-minutes " +
+               std::to_string(options.vr_minutes) + " at " +
+               std::to_string(kSustainedVrFramesPerSecond) +
+               " Hz)";
     else if (options.vr_seconds > 0)
         out += " (--vr-seconds " +
                std::to_string(options.vr_seconds) + " at " +
@@ -350,7 +429,8 @@ std::string vr_run_options_summary(
 
 std::string vr_run_usage_text() {
     return "Usage: linkpoint-oculus [--probe] [--vr] "
-           "[--vr-frames N] [--vr-seconds N] [--help] "
+           "[--vr-frames N] [--vr-seconds N] "
+           "[--vr-minutes N] [--help] "
            "[--version]\n"
            "\n"
            "  (no arguments)  Probe run: startup checks, "
@@ -359,7 +439,8 @@ std::string vr_run_usage_text() {
            "explicitly chosen. Cannot\n"
            "                  combine with --vr / "
            "--vr-frames /\n"
-           "                  --vr-seconds.\n"
+           "                  --vr-seconds / "
+           "--vr-minutes.\n"
            "  --vr            Sustained VR run, " +
            std::to_string(kSustainedVrDefaultFrames) +
            " frames.\n"
@@ -382,6 +463,19 @@ std::string vr_run_usage_text() {
            "--vr-frames. The\n"
            "                  --vr-seconds=N form is the "
            "same flag.\n"
+           "  --vr-minutes N  Sustained VR run for N "
+           "minutes at " +
+           std::to_string(kSustainedVrFramesPerSecond) +
+           " Hz (1.." +
+           std::to_string(kSustainedVrMaxMinutes) +
+           "),\n"
+           "                  converted to frames. May "
+           "combine with --vr;\n"
+           "                  cannot combine with "
+           "--vr-frames /\n"
+           "                  --vr-seconds. The "
+           "--vr-minutes=N form is\n"
+           "                  the same flag.\n"
            "  --help, -h      Print this usage and exit; "
            "no diagnostics, probe,\n"
            "                  DLL load, or VR session "
