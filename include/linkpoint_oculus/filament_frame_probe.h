@@ -144,7 +144,9 @@
 // for the static corner caps
 // (filament_corner_caps_plan.h). M19.51: same
 // for the static teleport range ring
-// (filament_teleport_range_ring_plan.h).
+// (filament_teleport_range_ring_plan.h). M19.52:
+// same for the static distance labels
+// (filament_distance_labels_plan.h).
 // UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL
 // stand.
 #pragma once
@@ -321,6 +323,12 @@ struct FilamentFrameProbe {
     // count). False = no scene ever created it;
     // the summary says not created.
     bool teleport_range_ring_created = false;
+    // M19.52: distance labels created with the
+    // scene and in it from creation (static,
+    // world-fixed; no per-frame decision to
+    // count). False = no scene ever created them;
+    // the summary says not created.
+    bool distance_labels_created = false;
     // M19.41: controller grips created with the
     // scene; per-hand shown vs hidden on frames
     // Filament rendered (presents verified), with

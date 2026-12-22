@@ -1532,6 +1532,35 @@ unexercised.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+## M19.52 distance numerals
+
+Flat ground labels "2" / "4" / "6" / "8" sit
+just inside the distance rings and "10" just
+inside the teleport range ring, all on the
+north side, so each ring's radius is named
+rather than counted from spawn. Digits join
+the built-in 5x7 glyph table (one quad per lit
+pixel, 89 quads, pixel 0.05 m), readable from
+the origin looking north (glyph top toward
+-z, left-to-right toward +x), centres offset
+east of the north axis, at height 0.009 m
+(above the range ring, below the origin
+marker). They join the scene at creation,
+static. Created after the teleport range
+ring, before the controller grips (teleport
+marker stays last-created / first-torn-down),
+torn down after the grips, before the range
+ring; shared cube material, summary names
+them in every shape. CI's filament-windows
+job is the compile/link proof; no runtime
+draws the labels, so legibility at headset
+distance is unexercised.
+
+8 new harness checks (stub 10157 / 0, SDK
+10154 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

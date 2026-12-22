@@ -41,6 +41,7 @@
 // M19.49: same for the floor strips.
 // M19.50: same for the corner caps.
 // M19.51: same for the teleport range ring.
+// M19.52: same for the distance labels.
 #include "linkpoint_oculus/filament_frame_probe.h"
 
 #include "linkpoint_oculus/filament_controller_plan.h"
@@ -484,6 +485,19 @@ static std::string teleport_range_ring_segment(
                : ", teleport range ring not created";
 }
 
+// M19.52: the distance-labels segment, appended
+// after the teleport-range-ring segment in every
+// summary shape. The labels are static and in
+// the scene from creation, so there is no
+// per-frame count: created says in scene,
+// otherwise not created plainly.
+static std::string distance_labels_segment(
+    const FilamentFrameProbe& probe) {
+    return probe.distance_labels_created
+               ? ", distance labels in scene"
+               : ", distance labels not created";
+}
+
 // M19.30: the joined Touch outcome as a summary
 // segment, appended to every filament_frame_summary
 // shape so the line always says whether Touch synced
@@ -523,6 +537,7 @@ static std::string touch_segment(
         out += floor_strips_segment(probe);
         out += corner_caps_segment(probe);
         out += teleport_range_ring_segment(probe);
+        out += distance_labels_segment(probe);
         return out;
     }
     if (touch.attempted) {
@@ -549,6 +564,7 @@ static std::string touch_segment(
         out += floor_strips_segment(probe);
         out += corner_caps_segment(probe);
         out += teleport_range_ring_segment(probe);
+        out += distance_labels_segment(probe);
         return out;
     }
     std::string out = ", Touch not attempted";
@@ -575,6 +591,7 @@ static std::string touch_segment(
     out += floor_strips_segment(probe);
     out += corner_caps_segment(probe);
     out += teleport_range_ring_segment(probe);
+    out += distance_labels_segment(probe);
     return out;
 }
 
@@ -1038,6 +1055,8 @@ FilamentFrameProbe probe_filament_frame(
                     scene->corner_caps_created();
                 out.teleport_range_ring_created =
                     scene->teleport_range_ring_created();
+                out.distance_labels_created =
+                    scene->distance_labels_created();
                 out.controller_grips_created =
                     scene->controller_grips_created();
             } else {

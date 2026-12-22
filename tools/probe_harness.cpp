@@ -252,6 +252,7 @@
 #include "linkpoint_oculus/filament_floor_strips_plan.h"
 #include "linkpoint_oculus/filament_corner_caps_plan.h"
 #include "linkpoint_oculus/filament_teleport_range_ring_plan.h"
+#include "linkpoint_oculus/filament_distance_labels_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -4985,6 +4986,7 @@ int main(int argc, char** argv) {
                   "created, floor strips not "
                   "created, corner caps not "
                   "created, teleport range ring not "
+                  "created, distance labels not "
                   "created; "
                   "Filament is not linked",
               "filamentframe: fallback summary is exact");
@@ -5039,6 +5041,7 @@ int main(int argc, char** argv) {
                   "created, floor strips not "
                   "created, corner caps not "
                   "created, teleport range ring not "
+                  "created, distance labels not "
                   "created",
               "filamentframe: blocked summary names Touch");
         // --- M19.31: locomotion intent moves the camera ----
@@ -9977,6 +9980,437 @@ int main(int argc, char** argv) {
                           std::string::npos,
                   "teleport range ring: summary "
                   "segment");
+        }
+
+        // --- M19.52: distance labels ---------------
+        // Flat numerals 2/4/6/8/10 just inside their
+        // rings on the north side, readable from the
+        // origin looking north; named refusals
+        // (filament_distance_labels_plan.h).
+        {
+            auto nearf = [](double a, double b) {
+                return std::fabs(a - b) < 1e-6;
+            };
+            const FilamentDistanceLabelsPlan
+                labels_plan =
+                    build_filament_distance_labels_plan(
+                        4096);
+            // Per-label lit-pixel counts from the
+            // digit glyphs: 2/4/6/8 single digits,
+            // "10" the sum of its two.
+            const size_t expected_quads[5] = {14, 14, 15,
+                                              17, 29};
+            bool counts_ok = labels_plan.ready() &&
+                kFilamentDistanceLabelCount == 5 &&
+                labels_plan.vertices.size() == 89 * 4 &&
+                labels_plan.indices.size() == 89 * 6;
+            for (size_t label = 0; label < 5; ++label)
+                counts_ok = counts_ok &&
+                    labels_plan.label_quad_counts[label] ==
+                        expected_quads[label];
+            check(counts_ok &&
+                      nearf(labels_plan.u_color[0], 1.0) &&
+                      nearf(labels_plan.u_color[1], 1.0) &&
+                      nearf(labels_plan.u_color[2], 1.0) &&
+                      nearf(labels_plan.u_color[3], 1.0) &&
+                      filament_distance_labels_plan_summary(
+                          labels_plan)
+                              .find("5 labels "
+                                    "(2/4/6/8/10)") !=
+                          std::string::npos,
+                  "distance labels: counts, white "
+                  "uColor");
+            // Height 0.009 between the range ring and
+            // the origin marker, one uniform pale
+            // blue-grey, every vertex north (z < 0)
+            // and east of the axis (x > 0), and each
+            // label's vertices inside its ring's
+            // circle, in the band just inside it:
+            // top edge 0.125 m inside the radius,
+            // bottom edge 0.475 m inside.
+            bool geometry_ok =
+                kFilamentDistanceLabelHeightM >
+                    kFilamentTeleportRangeRingHeightM &&
+                kFilamentDistanceLabelHeightM <
+                    kFilamentOriginMarkerHeightM &&
+                nearf(kFilamentDistanceLabelPixelM,
+                      0.05) &&
+                nearf(kFilamentDistanceLabelOffsetXM,
+                      0.45);
+            size_t vertex_at = 0;
+            for (size_t label = 0; label < 5; ++label) {
+                const double radius =
+                    kFilamentDistanceLabelRadiiM[label];
+                const size_t label_vertices =
+                    labels_plan.label_quad_counts[label] *
+                    4;
+                for (size_t k = 0; k < label_vertices;
+                     ++k) {
+                    const auto& vertex =
+                        labels_plan
+                            .vertices[vertex_at + k];
+                    const double radial = std::sqrt(
+                        static_cast<double>(
+                            vertex.position[0]) *
+                            vertex.position[0] +
+                        static_cast<double>(
+                            vertex.position[2]) *
+                            vertex.position[2]);
+                    geometry_ok = geometry_ok &&
+                        nearf(vertex.position[1],
+                              kFilamentDistanceLabelHeightM) &&
+                        vertex.position[0] > 0.0 &&
+                        vertex.position[2] < 0.0 &&
+                        radial < radius &&
+                        vertex.position[2] >=
+                            -(radius - 0.125) - 1e-6 &&
+                        vertex.position[2] <=
+                            -(radius - 0.475) + 1e-6;
+                    for (int axis = 0; axis < 4; ++axis)
+                        geometry_ok = geometry_ok &&
+                            nearf(vertex.color[axis],
+                                  kFilamentDistanceLabelColor
+                                      [axis]);
+                }
+                vertex_at += label_vertices;
+            }
+            check(geometry_ok,
+                  "distance labels: height/colour/"
+                  "inside their rings");
+            // Readability orientation: reconstruct
+            // each label's lit-pixel grid from the
+            // quad centres — column increases toward
+            // +x (left-to-right for a reader at the
+            // origin facing north), row increases
+            // toward +z (glyph top toward -z, away
+            // from the reader) — and every quad sits
+            // on a lit glyph pixel, with no lit pixel
+            // missing.
+            bool orientation_ok = true;
+            size_t quad_at = 0;
+            for (size_t label = 0; label < 5; ++label) {
+                const char* text =
+                    kFilamentDistanceLabelTexts[label];
+                const double radius =
+                    kFilamentDistanceLabelRadiiM[label];
+                const double center_z =
+                    -(radius -
+                      kFilamentDistanceLabelClearanceM);
+                const double width_units =
+                    static_cast<double>(
+                        std::strlen(text) * 6 - 1);
+                const double x0 =
+                    kFilamentDistanceLabelOffsetXM -
+                    width_units *
+                        kFilamentDistanceLabelPixelM / 2;
+                const double z_top =
+                    center_z -
+                    3.5 * kFilamentDistanceLabelPixelM;
+                size_t lit = 0;
+                for (size_t digit = 0;
+                     text[digit] != '\0'; ++digit)
+                    for (int row = 0; row < 7; ++row)
+                        for (int col = 0; col < 5; ++col)
+                            if (filament_panel_glyph_pixel(
+                                    text[digit], col, row))
+                                ++lit;
+                orientation_ok = orientation_ok &&
+                    lit ==
+                        labels_plan
+                            .label_quad_counts[label];
+                for (size_t k = 0;
+                     k < labels_plan
+                             .label_quad_counts[label];
+                     ++k) {
+                    const auto& corner =
+                        labels_plan
+                            .vertices[(quad_at + k) * 4];
+                    // NW corner of the pixel quad.
+                    const double col_units =
+                        (corner.position[0] - x0) /
+                        kFilamentDistanceLabelPixelM;
+                    const double row_units =
+                        (corner.position[2] - z_top) /
+                        kFilamentDistanceLabelPixelM;
+                    const int unit_col =
+                        static_cast<int>(
+                            std::lround(col_units));
+                    const int row = static_cast<int>(
+                        std::lround(row_units));
+                    orientation_ok = orientation_ok &&
+                        std::fabs(col_units - unit_col) <
+                            1e-4 &&
+                        std::fabs(row_units - row) < 1e-4 &&
+                        unit_col % 6 != 5 &&
+                        filament_panel_glyph_pixel(
+                            text[unit_col / 6],
+                            unit_col % 6, row);
+                }
+                quad_at +=
+                    labels_plan.label_quad_counts[label];
+            }
+            check(orientation_ok,
+                  "distance labels: readable from "
+                  "origin looking north");
+            // Every triangle winds CCW from above
+            // (+y normal); indices stay in range and
+            // inside their own pixel quad.
+            bool winding_ok = true;
+            for (size_t tri = 0;
+                 tri < labels_plan.indices.size();
+                 tri += 3) {
+                const size_t quad = tri / 6;
+                const FilamentCubeVertex* corners[3];
+                for (int corner = 0; corner < 3;
+                     ++corner) {
+                    const uint32_t index =
+                        labels_plan.indices[tri + corner];
+                    winding_ok = winding_ok &&
+                        index <
+                            labels_plan.vertices.size() &&
+                        index / 4 == quad;
+                    corners[corner] =
+                        &labels_plan.vertices[index];
+                }
+                const double edge_a[3] = {
+                    corners[1]->position[0] -
+                        corners[0]->position[0],
+                    corners[1]->position[1] -
+                        corners[0]->position[1],
+                    corners[1]->position[2] -
+                        corners[0]->position[2]};
+                const double edge_b[3] = {
+                    corners[2]->position[0] -
+                        corners[0]->position[0],
+                    corners[2]->position[1] -
+                        corners[0]->position[1],
+                    corners[2]->position[2] -
+                        corners[0]->position[2]};
+                const double normal_y =
+                    edge_a[2] * edge_b[0] -
+                    edge_a[0] * edge_b[2];
+                winding_ok = winding_ok &&
+                    normal_y > 0.0;
+            }
+            check(winding_ok,
+                  "distance labels: CCW winding from "
+                  "above");
+            // Bounds contain the geometry: x centred
+            // on the offset out to the widest label,
+            // z from the "10" top edge to the "2"
+            // bottom edge; creation ends in scene,
+            // teardown starts by leaving it (grips/
+            // marker still created after / torn down
+            // before them in the scene).
+            bool bounds_ok =
+                nearf(labels_plan.bounding_center[0],
+                      0.45) &&
+                nearf(labels_plan.bounding_center[1],
+                      kFilamentDistanceLabelHeightM) &&
+                nearf(labels_plan.bounding_center[2],
+                      -5.7) &&
+                nearf(labels_plan.bounding_half_extent[0],
+                      0.275) &&
+                nearf(labels_plan.bounding_half_extent[1],
+                      0.01) &&
+                nearf(labels_plan.bounding_half_extent[2],
+                      4.175);
+            for (const auto& vertex :
+                 labels_plan.vertices) {
+                for (int axis = 0; axis < 3; ++axis)
+                    bounds_ok = bounds_ok &&
+                        std::fabs(vertex.position[axis] -
+                                  labels_plan
+                                      .bounding_center[axis]) <=
+                            labels_plan
+                                    .bounding_half_extent[axis] +
+                                1e-6;
+            }
+            check(bounds_ok &&
+                      labels_plan.creation_order.size() ==
+                          6 &&
+                      labels_plan.creation_order.back() ==
+                          FilamentDistanceLabelsCreateStep::
+                              kAddToScene &&
+                      labels_plan.teardown_order.size() ==
+                          6 &&
+                      labels_plan.teardown_order.front() ==
+                          FilamentDistanceLabelsTeardownStep::
+                              kRemoveFromScene,
+                  "distance labels: bounds contain "
+                  "geometry, creation/teardown order");
+            // Refusals by name: empty material,
+            // non-finite / non-positive pixel, height,
+            // clearance, and offset, height at the
+            // range ring or the origin marker,
+            // clearance too small for the glyph top,
+            // depth reaching the next ring in, offset
+            // crossing the axis, a top corner crossing
+            // its ring.
+            FilamentDistanceLabelsParams bad;
+            bad.pixel_m = std::nan("");
+            const bool pixel_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            bad = FilamentDistanceLabelsParams();
+            bad.pixel_m = 0.0;
+            const bool zero_pixel_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            bad = FilamentDistanceLabelsParams();
+            bad.height_m = 0.0;
+            const bool height_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            bad = FilamentDistanceLabelsParams();
+            bad.height_m = std::nan("");
+            const bool nan_height_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            bad = FilamentDistanceLabelsParams();
+            bad.height_m =
+                kFilamentTeleportRangeRingHeightM;
+            const bool ring_height_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            bad = FilamentDistanceLabelsParams();
+            bad.height_m = kFilamentOriginMarkerHeightM;
+            const bool marker_height_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            bad = FilamentDistanceLabelsParams();
+            bad.clearance_m = -0.3;
+            const bool clearance_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            bad = FilamentDistanceLabelsParams();
+            bad.clearance_m = 0.1;
+            const bool top_crossing_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            bad = FilamentDistanceLabelsParams();
+            bad.clearance_m = 1.9;
+            const bool depth_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            bad = FilamentDistanceLabelsParams();
+            bad.offset_x_m = 0.0;
+            const bool offset_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            bad = FilamentDistanceLabelsParams();
+            bad.offset_x_m = 0.2;
+            const bool axis_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            bad = FilamentDistanceLabelsParams();
+            bad.offset_x_m = 1.2;
+            const bool corner_refused =
+                !build_filament_distance_labels_plan(4096,
+                                                     bad)
+                     .ready();
+            check(!build_filament_distance_labels_plan(0)
+                       .ready() &&
+                      pixel_refused &&
+                      zero_pixel_refused &&
+                      height_refused &&
+                      nan_height_refused &&
+                      ring_height_refused &&
+                      marker_height_refused &&
+                      clearance_refused &&
+                      top_crossing_refused &&
+                      depth_refused && offset_refused &&
+                      axis_refused && corner_refused &&
+                      filament_distance_labels_plan_summary(
+                          build_filament_distance_labels_plan(
+                              0))
+                              .find("blocked") !=
+                          std::string::npos,
+                  "distance labels: bad params refused "
+                  "by name");
+            // Non-default shape: custom pixel, height,
+            // clearance, and offset move the geometry
+            // and bounds; counts hold.
+            FilamentDistanceLabelsParams custom;
+            custom.pixel_m = 0.04;
+            custom.height_m = 0.0095;
+            custom.clearance_m = 0.25;
+            custom.offset_x_m = 0.40;
+            const FilamentDistanceLabelsPlan
+                custom_plan =
+                    build_filament_distance_labels_plan(
+                        4096, custom);
+            check(custom_plan.ready() &&
+                      custom_plan.vertices.size() ==
+                          89 * 4 &&
+                      nearf(custom_plan.vertices[0]
+                                .position[0],
+                            0.34) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[1],
+                            0.0095) &&
+                      nearf(custom_plan.vertices[0]
+                                .position[2],
+                            -1.89) &&
+                      nearf(custom_plan
+                                .bounding_center[0],
+                            0.40) &&
+                      nearf(custom_plan
+                                .bounding_center[2],
+                            -5.75) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[0],
+                            0.22) &&
+                      nearf(custom_plan
+                                .bounding_half_extent[2],
+                            4.14) &&
+                      filament_distance_labels_plan_summary(
+                          custom_plan)
+                              .find("89 glyph quads") !=
+                          std::string::npos,
+                  "distance labels: custom params");
+            // Digit glyphs exist for the labels and
+            // only those digits; unsupported digits
+            // still refuse through the text helper.
+            // Summary segment in every shape: created
+            // says in scene, default says not created.
+            FilamentFrameProbe labels_probe =
+                joined_probe;
+            labels_probe.distance_labels_created = true;
+            check(filament_panel_glyph_supported('0') &&
+                      filament_panel_glyph_supported('1') &&
+                      filament_panel_glyph_supported('2') &&
+                      filament_panel_glyph_supported('4') &&
+                      filament_panel_glyph_supported('6') &&
+                      filament_panel_glyph_supported('8') &&
+                      !filament_panel_glyph_supported('3') &&
+                      filament_panel_text_quad_count("10") ==
+                          29 &&
+                      filament_panel_text_quad_count("2") ==
+                          14 &&
+                      filament_panel_text_quad_count("3") ==
+                          -1 &&
+                      filament_frame_summary(labels_probe)
+                              .find("distance labels in "
+                                    "scene") !=
+                          std::string::npos &&
+                      filament_frame_summary(joined_probe)
+                              .find("distance labels not "
+                                    "created") !=
+                          std::string::npos,
+                  "distance labels: digit glyphs, "
+                  "summary segment");
         }
 
         const ProbeResult absent;

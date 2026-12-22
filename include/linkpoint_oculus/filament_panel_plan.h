@@ -81,9 +81,11 @@
 // button-front depth on the panel face); the world
 // matrix is the panel translation. Created last,
 // torn down first (before buttons/panel/material).
-// Only the letters the four strings need exist;
-// anything else is refused by name of the helpers
-// below (no silent blank glyphs).
+// Only the letters the four strings need exist
+// (plus W for the M19.46 compass letters and the
+// digits 0/1/2/4/6/8 for the M19.52 distance
+// labels); anything else is refused by name of
+// the helpers below (no silent blank glyphs).
 //
 // The panel entity is created IN the scene at scene
 // create (always visible, idle colour); teardown

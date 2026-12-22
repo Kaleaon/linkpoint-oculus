@@ -145,6 +145,16 @@
 // teleport marker stays last-created /
 // first-torn-down, torn down after the grips,
 // before the corner caps.
+// M19.52: create also creates the distance
+// labels (filament_distance_labels_plan.h —
+// shared cube material, white instance, flat
+// pale blue-grey numerals 2/4/6/8/10 just inside
+// their rings on the north side, in the scene
+// from creation, static); created after the
+// teleport range ring and before the grips so
+// the teleport marker stays last-created /
+// first-torn-down, torn down after the grips,
+// before the range ring.
 // Scene
 // creation/rendering has not been exercised:
 // no Filament-linked build with a runtime has run yet.
@@ -182,6 +192,7 @@
 #include "linkpoint_oculus/filament_floor_strips_plan.h"
 #include "linkpoint_oculus/filament_corner_caps_plan.h"
 #include "linkpoint_oculus/filament_teleport_range_ring_plan.h"
+#include "linkpoint_oculus/filament_distance_labels_plan.h"
 #include "linkpoint_oculus/filament_distance_rings_plan.h"
 #include "linkpoint_oculus/filament_origin_marker_plan.h"
 #include "linkpoint_oculus/filament_panel_plan.h"
@@ -220,12 +231,13 @@ public:
     // the M19.49 floor strips (in scene, static),
     // the M19.50 corner caps (in scene, static),
     // the M19.51 teleport range ring (in scene,
-    // static),
+    // static), the M19.52 distance labels (in
+    // scene, static),
     // the M19.41 controller grips (out of scene
     // until shown), and the M19.39 teleport marker
     // (out of scene until an armed preview
     // resolves); a
-    // cube/ray/panel/grid/origin/rings/pillars/letters/posts/rails/strips/caps/range-ring/grip/
+    // cube/ray/panel/grid/origin/rings/pillars/letters/posts/rails/strips/caps/range-ring/labels/grip/
     // marker-plan
     // refusal
     // fails creation by name (no half scene).
@@ -359,6 +371,9 @@ public:
     }
     bool teleport_range_ring_created() const {
         return range_ring_entity_.getId() != 0;
+    }
+    bool distance_labels_created() const {
+        return distance_labels_entity_.getId() != 0;
     }
     bool controller_grips_created() const {
         return grip_entities_[0].getId() != 0 &&
@@ -518,6 +533,18 @@ private:
     filament::IndexBuffer* range_ring_indices_ =
         nullptr;
     utils::Entity range_ring_entity_{};
+    // M19.52 distance labels: shared cube
+    // material, own instance/entity/buffers, in
+    // scene from creation (created after the
+    // teleport range ring, before the grips; dies
+    // after the grips, before the range ring).
+    filament::MaterialInstance*
+        distance_labels_instance_ = nullptr;
+    filament::VertexBuffer* distance_labels_vertices_ =
+        nullptr;
+    filament::IndexBuffer* distance_labels_indices_ =
+        nullptr;
+    utils::Entity distance_labels_entity_{};
     // M19.41 controller grips: shared cube material,
     // own instance/entity per hand, own unit-box
     // buffers, out of scene until shown (created

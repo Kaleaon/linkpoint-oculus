@@ -1826,6 +1826,45 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.52 Distance numerals (Dec 21, 2026):
+  flat ground labels "2" / "4" / "6" / "8" just
+  inside the M19.44 distance rings and "10" just
+  inside the M19.51 teleport range ring, all on
+  the north side, so each ring's radius is named
+  rather than counted from spawn. Digits 0/1/2/
+  4/6/8 added to the built-in 5x7 glyph table
+  (existing glyphs unchanged); one quad per lit
+  pixel (89 quads), pixel 0.05 m (digit 0.25 x
+  0.35 m, "10" 0.55 m wide), readable from the
+  origin looking north (glyph top toward -z,
+  left-to-right toward +x, CCW from above),
+  centres offset +0.45 m east of the north axis
+  at z = -(radius - 0.30 m clearance), height
+  0.009 m (above the range ring's 0.0085, below
+  the origin marker's 0.01), one uniform pale
+  blue-grey colour (vertex colours, white
+  uColor, shared cube material, own
+  buffers/entity), in the scene from creation
+  with no toggle and no per-frame update;
+  created after the teleport range ring and
+  before the controller grips so the teleport
+  marker stays last-created / first-torn-down,
+  torn down after the grips, before the range
+  ring. Pure plan refuses bad parameters by name
+  (non-finite / non-positive pixel, height,
+  clearance, or offset, height at or below the
+  range ring or at or above the origin marker,
+  glyph top or corner crossing its ring, label
+  depth reaching the next ring in, offset
+  crossing the north axis, empty material);
+  custom parameters supported. Summary names the
+  distance labels in every shape. 8 new harness
+  checks; stub 10157/0, SDK 10154/0. No runtime
+  here, so label legibility not exercised. Next
+  is first hardware run. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

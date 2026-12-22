@@ -92,8 +92,8 @@ void XrFilamentScene::rollback_create(
         // grid, origin marker, distance rings,
         // cardinal pillars, compass letters, corner
         // posts, edge rails, floor strips, corner
-        // caps, and teleport range ring, before the
-        // teleport
+        // caps, teleport range ring, and distance
+        // labels, before the teleport
         // marker; out of scene
         // until
         // shown — removal only when in scene; their
@@ -126,10 +126,40 @@ void XrFilamentScene::rollback_create(
             engine->destroy(grip_vertices_);
             grip_vertices_ = nullptr;
         }
-        // Teleport range ring next (created after
-        // the corner caps, before the grips and
+        // Distance labels next (created after the
+        // teleport range ring, before the grips and
         // teleport marker, in scene from creation;
-        // its instance borrows the cube material).
+        // their instance borrows the cube material).
+        if (scene_ != nullptr &&
+            distance_labels_entity_) {
+            scene_->remove(distance_labels_entity_);
+        }
+        if (distance_labels_entity_) {
+            engine->getRenderableManager().destroy(
+                distance_labels_entity_);
+            engine->getTransformManager().destroy(
+                distance_labels_entity_);
+            utils::EntityManager::get().destroy(
+                distance_labels_entity_);
+            distance_labels_entity_ = utils::Entity{};
+        }
+        if (distance_labels_instance_ != nullptr) {
+            engine->destroy(distance_labels_instance_);
+            distance_labels_instance_ = nullptr;
+        }
+        if (distance_labels_indices_ != nullptr) {
+            engine->destroy(distance_labels_indices_);
+            distance_labels_indices_ = nullptr;
+        }
+        if (distance_labels_vertices_ != nullptr) {
+            engine->destroy(distance_labels_vertices_);
+            distance_labels_vertices_ = nullptr;
+        }
+        // Teleport range ring next (created after
+        // the corner caps, before the distance
+        // labels, grips and teleport marker, in
+        // scene from creation; its instance borrows
+        // the cube material).
         if (scene_ != nullptr && range_ring_entity_) {
             scene_->remove(range_ring_entity_);
         }
@@ -682,6 +712,13 @@ FilamentSceneDecision XrFilamentScene::create(
         return failed(
             lifecycle_,
             range_ring_plan.blockers[0].c_str());
+    }
+    const FilamentDistanceLabelsPlan labels_plan =
+        build_filament_distance_labels_plan(
+            kCubeMaterialPackage_size);
+    if (!labels_plan.ready()) {
+        return failed(lifecycle_,
+                      labels_plan.blockers[0].c_str());
     }
     const FilamentControllerPlan grip_plan =
         build_filament_controller_plan(
@@ -1897,6 +1934,90 @@ FilamentSceneDecision XrFilamentScene::create(
         .build(*filament_engine, range_ring_entity_);
     scene_->addEntity(range_ring_entity_);
 
+    // M19.52 distance labels, in plan order: flat
+    // pale blue-grey numerals 2/4/6/8/10 just
+    // inside their rings on the north side, an
+    // instance of the cube's material (white;
+    // vertex colours carry the pale blue-grey),
+    // entity + identity transform (the labels
+    // already sit at world positions), renderable,
+    // in scene. Static — no per-frame update
+    // touches them. Created after the teleport
+    // range ring and before the grips so the
+    // teleport marker stays last-created /
+    // first-torn-down.
+    distance_labels_vertices_ =
+        filament::VertexBuffer::Builder()
+            .vertexCount(static_cast<uint32_t>(
+                labels_plan.vertices.size()))
+            .bufferCount(1)
+            .attribute(filament::VertexAttribute::POSITION, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT3,
+                       0, static_cast<uint8_t>(
+                              kFilamentCubeVertexStride))
+            .attribute(filament::VertexAttribute::COLOR, 0,
+                       filament::VertexBuffer::AttributeType::FLOAT4,
+                       12, static_cast<uint8_t>(
+                               kFilamentCubeVertexStride))
+            .build(*filament_engine);
+    distance_labels_vertices_->setBufferAt(
+        *filament_engine, 0,
+        filament::VertexBuffer::BufferDescriptor(
+            labels_plan.vertices.data(),
+            labels_plan.vertices.size() *
+                sizeof(FilamentCubeVertex)));
+    distance_labels_indices_ =
+        filament::IndexBuffer::Builder()
+            .indexCount(static_cast<uint32_t>(
+                labels_plan.indices.size()))
+            .bufferType(filament::IndexBuffer::IndexType::UINT)
+            .build(*filament_engine);
+    distance_labels_indices_->setBuffer(
+        *filament_engine,
+        filament::IndexBuffer::BufferDescriptor(
+            labels_plan.indices.data(),
+            labels_plan.indices.size() * sizeof(uint32_t)));
+    distance_labels_instance_ =
+        cube_material_->createInstance();
+    distance_labels_instance_->setParameter(
+        "uColor",
+        filament::math::float4(
+            static_cast<float>(labels_plan.u_color[0]),
+            static_cast<float>(labels_plan.u_color[1]),
+            static_cast<float>(labels_plan.u_color[2]),
+            static_cast<float>(labels_plan.u_color[3])));
+    distance_labels_entity_ =
+        utils::EntityManager::get().create();
+    filament_engine->getTransformManager().create(
+        distance_labels_entity_,
+        filament::TransformManager::Instance{},
+        filament::math::mat4());
+    filament::RenderableManager::Builder(1)
+        .boundingBox(
+            {{static_cast<float>(
+                  labels_plan.bounding_center[0]),
+              static_cast<float>(
+                  labels_plan.bounding_center[1]),
+              static_cast<float>(
+                  labels_plan.bounding_center[2])},
+             {static_cast<float>(
+                  labels_plan.bounding_half_extent[0]),
+              static_cast<float>(
+                  labels_plan.bounding_half_extent[1]),
+              static_cast<float>(
+                  labels_plan.bounding_half_extent[2])}})
+        .material(0, distance_labels_instance_)
+        .geometry(0,
+                  filament::RenderableManager::
+                      PrimitiveType::TRIANGLES,
+                  distance_labels_vertices_,
+                  distance_labels_indices_)
+        .castShadows(false)
+        .receiveShadows(false)
+        .build(*filament_engine,
+               distance_labels_entity_);
+    scene_->addEntity(distance_labels_entity_);
+
     // M19.41 controller grips, in plan order: shared
     // unit-box buffers, an instance of the cube's
     // material per hand (darker shade of the ray
@@ -1906,9 +2027,9 @@ FilamentSceneDecision XrFilamentScene::create(
     // hand — no aim, no grip. Created after the grid,
     // origin marker, distance rings, cardinal
     // pillars, compass letters, corner posts,
-    // edge rails, floor strips, corner caps, and
-    // teleport range ring, before the teleport
-    // marker so the
+    // edge rails, floor strips, corner caps,
+    // teleport range ring, and distance labels,
+    // before the teleport marker so the
     // marker stays last-created / first-torn-down.
     grip_vertices_ =
         filament::VertexBuffer::Builder()
@@ -2354,7 +2475,8 @@ FilamentSceneDecision XrFilamentScene::destroy(
     if (filament_engine != nullptr) {
         // Teleport marker first (created last; removal
         // only when in scene), then controller grips,
-        // then teleport range ring, then corner
+        // then distance labels, then teleport range
+        // ring, then corner
         // caps, then floor strips, then
         // edge rails, then
         // corner posts, then
@@ -2411,6 +2533,28 @@ FilamentSceneDecision XrFilamentScene::destroy(
         grip_indices_ = nullptr;
         filament_engine->destroy(grip_vertices_);
         grip_vertices_ = nullptr;
+        if (scene_ != nullptr &&
+            distance_labels_entity_) {
+            scene_->remove(distance_labels_entity_);
+        }
+        if (distance_labels_entity_) {
+            filament_engine->getRenderableManager()
+                .destroy(distance_labels_entity_);
+            filament_engine->getTransformManager()
+                .destroy(distance_labels_entity_);
+            utils::EntityManager::get().destroy(
+                distance_labels_entity_);
+            distance_labels_entity_ = utils::Entity{};
+        }
+        filament_engine->destroy(
+            distance_labels_instance_);
+        distance_labels_instance_ = nullptr;
+        filament_engine->destroy(
+            distance_labels_indices_);
+        distance_labels_indices_ = nullptr;
+        filament_engine->destroy(
+            distance_labels_vertices_);
+        distance_labels_vertices_ = nullptr;
         if (scene_ != nullptr && range_ring_entity_) {
             scene_->remove(range_ring_entity_);
         }
