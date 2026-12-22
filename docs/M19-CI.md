@@ -1636,6 +1636,29 @@ shows it here.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.56 `--version` / `-V`
+
+The parser recognises `--version` / `-V`:
+version wins over `--vr` / `--vr-frames`,
+help wins over version, duplicate version or
+any parse error clears version and keeps the
+named probe fallback. `vr_run_version_text()`
+is one line from the single
+`kLinkpointOculusVersion` constant (matching
+the CMake project VERSION), which diagnostics
+reporting now also reads. Console prints it
+and exits 0 before diagnostics/probe/DLL;
+the Windows GUI entry shows the same text in
+a message box via the shared text-box helper
+with `--help`. CI's windows job is the
+compile/link proof for the message-box path;
+no runtime shows it here.
+
+8 new harness checks (stub 10189 / 0, SDK
+10186 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

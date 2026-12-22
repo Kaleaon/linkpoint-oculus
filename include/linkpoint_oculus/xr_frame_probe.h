@@ -111,13 +111,16 @@ uint32_t frame_ready_max_event_polls(uint32_t max_frames);
 // leg for `frames`. `help` (M19.55) means --help / -h was
 // given with no parse error: startup prints usage and exits
 // before diagnostics, probing, or DLL loading, even when a
-// sustained flag is also present. On any parse error `error`
-// names it and the options fall back to the probe run (not
-// sustained, not help, kVrRunProbeFrames) — a typo never
-// silently long-runs.
+// sustained flag is also present. `version` (M19.56) is the
+// same shape for --version / -V; help wins when both are
+// given. On any parse error `error` names it and the options
+// fall back to the probe run (not sustained, not help, not
+// version, kVrRunProbeFrames) — a typo never silently
+// long-runs.
 struct VrRunOptions {
     bool sustained = false;
     bool help = false;
+    bool version = false;
     uint32_t frames = kVrRunProbeFrames;
     std::string error;
 };
@@ -127,9 +130,11 @@ struct VrRunOptions {
 // kSustainedVrDefaultFrames; --vr-frames N = sustained at N
 // (1..kSustainedVrMaxFrames, even at or below the probe
 // bound — explicit means sustained); --help / -h = usage
-// only. --vr and --vr-frames may combine (the explicit
-// count wins); help may combine with either (help wins, no
-// run starts). A repeated flag, an unknown argument, a
+// only; --version / -V = version only. --vr and --vr-frames
+// may combine (the explicit count wins); help and version
+// may combine with either and with each other (help wins
+// over version, both win over a run — no run starts). A
+// repeated flag, an unknown argument, a
 // missing/non-numeric/zero/over-cap value is a named error
 // with probe fallback.
 VrRunOptions parse_vr_run_args(
@@ -138,6 +143,7 @@ VrRunOptions parse_vr_run_args(
 // One human line naming the chosen mode, e.g. "VR run:
 // sustained, 5400 frames (--vr)", "VR run: probe, 30 frames
 // (no --vr)", "VR run: help requested (no probe or VR
+// run)", "VR run: version requested (no probe or VR
 // run)", or "VR run: probe, 30 frames (argument error:
 // <error>)".
 std::string vr_run_options_summary(const VrRunOptions& options);
@@ -147,6 +153,18 @@ std::string vr_run_options_summary(const VrRunOptions& options);
 // the first Windows run can check invocation without
 // starting diagnostics, probes, or a VR session.
 std::string vr_run_usage_text();
+
+// The one app version string (M19.56), matching the CMake
+// project VERSION; diagnostics reporting and --version both
+// read it so a hardware-run report names the same build.
+inline constexpr const char* kLinkpointOculusVersion =
+    "0.1.0";
+
+// Pure version text for --version / -V (M19.56): one line,
+// "linkpoint-oculus <version>", so the first Windows run
+// can name its build without starting diagnostics, probes,
+// or a VR session.
+std::string vr_run_version_text();
 
 // Mirrors, spelled locally; size asserts pin the 64-bit ABI
 // (all sizes verified against the pinned 1.1.65 headers).

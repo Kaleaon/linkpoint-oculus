@@ -49,7 +49,10 @@
 
 namespace {
 
-constexpr const char* kAppVersion = "0.1.0";
+// M19.56: one version string for diagnostics and
+// --version, defined with the pure parser.
+constexpr const char* kAppVersion =
+    lpoculus::kLinkpointOculusVersion;
 
 std::string probe_summary(const lpoculus::ProbeResult& probe,
                           const lpoculus::XrSession& session) {
@@ -343,11 +346,12 @@ std::vector<std::string> command_line_args(PWSTR command_line) {
 #endif
 
 #if defined(_WIN32)
-// M19.55: the Windows entry is a GUI-subsystem app with no
-// console, so --help shows the same pure usage text in a
-// message box and exits before diagnostics/probing/DLL load.
-void show_usage_message_box() {
-    const std::string usage = lpoculus::vr_run_usage_text();
+// M19.55/M19.56: the Windows entry is a GUI-subsystem app
+// with no console, so --help / --version show the same pure
+// text in a message box and exit before
+// diagnostics/probing/DLL load.
+void show_text_message_box(const std::string& usage,
+                           const wchar_t* title) {
     std::wstring wide;
     wide.reserve(usage.size());
     for (const char c : usage)
@@ -359,8 +363,7 @@ void show_usage_message_box() {
         text.push_back(c);
         if (c == L'\r') text.push_back(L'\n');
     }
-    MessageBoxW(nullptr, text.c_str(),
-                L"Linkpoint Oculus \u2014 usage",
+    MessageBoxW(nullptr, text.c_str(), title,
                 MB_OK | MB_ICONINFORMATION);
 }
 #endif
@@ -422,7 +425,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command_line,
         lpoculus::parse_vr_run_args(
             command_line_args(command_line));
     if (options.help) {
-        show_usage_message_box();
+        show_text_message_box(
+            lpoculus::vr_run_usage_text(),
+            L"Linkpoint Oculus \u2014 usage");
+        return 0;
+    }
+    if (options.version) {
+        show_text_message_box(
+            lpoculus::vr_run_version_text(),
+            L"Linkpoint Oculus \u2014 version");
         return 0;
     }
     std::string report_dir;
@@ -466,6 +477,11 @@ int main(int argc, char** argv) {
                      : std::vector<std::string>{});
     if (options.help) {
         std::printf("%s", lpoculus::vr_run_usage_text().c_str());
+        return 0;
+    }
+    if (options.version) {
+        std::printf("%s",
+                    lpoculus::vr_run_version_text().c_str());
         return 0;
     }
     std::string report_dir;

@@ -1970,6 +1970,36 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.56 `--version` / `-V` (Dec 22,
+  2026): the first Windows run can now name its
+  build without starting anything, the sibling
+  of M19.55. The pure parser recognises
+  `--version` / `-V`; version wins over
+  `--vr` / `--vr-frames`, help wins over
+  version, and a duplicate version flag or any
+  other parse error clears version and keeps
+  the named probe fallback; the summary names
+  "version requested (no probe or VR run)".
+  `vr_run_version_text()` is one line,
+  "linkpoint-oculus <version>", reading the
+  single `kLinkpointOculusVersion` constant
+  (matching the CMake project VERSION) that
+  diagnostics reporting now also reads, so a
+  report and `--version` name the same build.
+  Usage text names the new flag. The console
+  entry prints it and exits 0 before
+  diagnostics, probing, or DLL loading; the
+  Windows GUI entry shows the same text in a
+  message box (shared text-box helper with
+  `--help`) and exits 0 at the same point.
+  8 new harness checks; stub and SDK counts
+  in docs/M19-CI.md. Console `--version`
+  exercised locally; the Windows message box
+  is compile/link proof only.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

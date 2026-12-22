@@ -3850,6 +3850,63 @@ int main(int argc, char** argv) {
                   vr_run_usage_text().find("--help, -h") !=
                       std::string::npos,
               "vrrun: usage names every argument");
+        // M19.56: --version / -V is version only; help wins
+        // over it, it wins over sustained, errors clear it.
+        check(parse_vr_run_args({"--version"}).version &&
+                  !parse_vr_run_args({"--version"}).help &&
+                  !parse_vr_run_args({"--version"})
+                       .sustained &&
+                  parse_vr_run_args({"--version"})
+                      .error.empty() &&
+                  parse_vr_run_args({"--version"}).frames ==
+                      kVrRunProbeFrames,
+              "vrrun: --version is version only");
+        check(parse_vr_run_args({"-V"}).version &&
+                  parse_vr_run_args({"-V"}).error.empty(),
+              "vrrun: -V is version only");
+        check(parse_vr_run_args({"--vr", "--version"})
+                      .version &&
+                  !parse_vr_run_args({"--vr", "--version"})
+                       .sustained &&
+                  parse_vr_run_args(
+                      {"--version", "--vr-frames", "60"})
+                      .version &&
+                  !parse_vr_run_args(
+                       {"--version", "--vr-frames", "60"})
+                       .sustained,
+              "vrrun: version wins over sustained flags");
+        check(parse_vr_run_args({"--version", "--help"})
+                      .help &&
+                  !parse_vr_run_args({"--version", "--help"})
+                       .version &&
+                  parse_vr_run_args({"-h", "-V"}).help &&
+                  !parse_vr_run_args({"-h", "-V"}).version,
+              "vrrun: help wins over version");
+        check(falls_back(parse_vr_run_args(
+                  {"--version", "-V"})) &&
+                  !parse_vr_run_args({"--version", "-V"})
+                       .version &&
+                  parse_vr_run_args({"--version", "-V"})
+                          .error.find("duplicate") !=
+                      std::string::npos,
+              "vrrun: duplicate version named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--version", "--vrr"})) &&
+                  !parse_vr_run_args({"--version", "--vrr"})
+                       .version,
+              "vrrun: error after version clears version");
+        check(vr_run_options_summary(
+                  parse_vr_run_args({"--version"})) ==
+                  "VR run: version requested "
+                  "(no probe or VR run)",
+              "vrrun: version summary names no run");
+        check(vr_run_version_text() ==
+                      std::string("linkpoint-oculus ") +
+                          kLinkpointOculusVersion + "\n" &&
+                  vr_run_usage_text().find(
+                      "--version, -V") !=
+                      std::string::npos,
+              "vrrun: version text and usage name it");
         check(vr_run_usage_text().find(
                   std::to_string(kSustainedVrDefaultFrames)) !=
                       std::string::npos &&
