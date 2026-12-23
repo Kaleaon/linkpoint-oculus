@@ -3736,6 +3736,43 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.115 Plus-separated compound
+  durations (Dec 22, 2026): compound
+  components may be separated by a plus sign
+  — `--vr-seconds=1 minute + 30 seconds` is 90
+  seconds, `--vr-minutes=1m+30s` is 1.5
+  minutes, `10m+0s` is either cap (likewise
+  the space/colon/slash/single-dash/underscore/
+  abbreviation forms, with plus/padding/unit)
+  — instead of a not-a-count fallback to the
+  probe run. The plus sits between components
+  only: after a unit, before the next
+  component's digits, spaces/tabs allowed
+  around it. A leading plus stays the value's
+  sign, never a separator; a trailing or
+  doubled plus, a plus glued inside a
+  component (between number and unit,
+  `1+ m30s`), a plus with no following
+  component, and plus mixed with comma or
+  "and" stay not-a-count. All compound rules
+  stand (order, at most once, fraction on the
+  last component only, exact to a thousandth);
+  only the duration flags convert — a plus
+  compound on `--vr-frames` stays not-a-count,
+  never guessed as time. Past the cap is the
+  named over-cap error, never an overflow,
+  however large a component (`999999h+0m`);
+  `0m+0s` keeps its named zero error naming
+  the value as typed. Joined/spaced/conjoined/
+  comma compound and plain digits unchanged;
+  after `--` ignored. Usage text names it. 8
+  new harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console
+  `--vr-seconds=1 minute + 30 seconds`
+  exercised locally. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

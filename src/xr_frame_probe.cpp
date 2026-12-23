@@ -1226,6 +1226,30 @@ VrRunOptions parse_vr_run_args(
     // named over-cap, never overflow
     // ("999999h, 0m"); "0m, 0s" keeps named zero
     // error naming the value as typed.
+    // M19.115: compound components may be
+    // separated by a plus sign
+    // ("--vr-seconds=1 minute + 30 seconds" is 90
+    // seconds, "--vr-minutes=1m+30s" is 1.5
+    // minutes, "10m+0s" is either cap) — the
+    // additive form beside the spaced, conjoined,
+    // and comma forms. The plus sits between
+    // components only: after a unit, before the
+    // next component's digits, spaces/tabs
+    // allowed around it. A leading plus stays
+    // the value's sign, never a separator; a
+    // trailing or doubled plus, a plus glued
+    // inside a component (between number and
+    // unit, "1+ m30s"), a plus with no following
+    // component, and plus mixed with comma or
+    // "and" stay not-a-count. All compound rules
+    // stand (order, at most once, fraction on
+    // the last component only, exact to a
+    // thousandth); only duration flags convert
+    // — a plus compound on "--vr-frames" stays
+    // not-a-count. Past cap named over-cap,
+    // never overflow ("999999h+0m"); "0m+0s"
+    // keeps named zero error naming the value
+    // as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1803,11 +1827,23 @@ VrRunOptions parse_vr_run_args(
                         // fails below. A doubled or
                         // trailing comma likewise
                         // leaves a non-digit next.
+                        // M19.115: the separator may
+                        // instead carry a plus sign
+                        // after the unit, spaces/tabs
+                        // around it, then the next
+                        // component's digits — never
+                        // mixed with comma or "and",
+                        // so a doubled plus, or one
+                        // beside either, leaves a
+                        // non-digit next and the
+                        // separator fails below.
                         if (k < end &&
                             (value[k] == ' ' ||
                              value[k] == '\t' ||
-                             value[k] == ',')) {
+                             value[k] == ',' ||
+                             value[k] == '+')) {
                             bool spaced = false;
+                            bool plus = false;
                             while (k < end &&
                                    (value[k] == ' ' ||
                                     value[k] == '\t')) {
@@ -1817,6 +1853,20 @@ VrRunOptions parse_vr_run_args(
                             if (k < end &&
                                 value[k] == ',') {
                                 ++k;
+                                spaced = false;
+                                while (k < end &&
+                                       (value[k] ==
+                                            ' ' ||
+                                        value[k] ==
+                                            '\t')) {
+                                    spaced = true;
+                                    ++k;
+                                }
+                            } else if (k < end &&
+                                       value[k] ==
+                                           '+') {
+                                ++k;
+                                plus = true;
                                 spaced = false;
                                 while (k < end &&
                                        (value[k] ==
@@ -1838,7 +1888,7 @@ VrRunOptions parse_vr_run_args(
                                             'a');
                                     return c;
                                 };
-                            if (spaced &&
+                            if (!plus && spaced &&
                                 k + 3 < end &&
                                 lower_at(k) == 'a' &&
                                 lower_at(k + 1) ==
@@ -3558,6 +3608,15 @@ std::string vr_run_usage_text() {
            "minutes;\n"
            "a leading/trailing/doubled comma and a "
            "comma compound on \"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "Compound components may be separated "
+           "by a plus sign: "
+           "\"--vr-seconds=1 minute + 30 seconds\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=1m+30s\" is 1.5 "
+           "minutes;\n"
+           "a trailing/doubled plus and a "
+           "plus compound on \"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
 
