@@ -1577,6 +1577,34 @@ VrRunOptions parse_vr_run_args(
     // named over-cap, never overflow
     // ("999999h%0m"); "0m%0s" keeps named zero
     // error naming the value as typed.
+    // M19.128: compound components may be
+    // separated by a hash sign
+    // ("--vr-seconds=1 minute # 30 seconds" is
+    // 90 seconds, "--vr-minutes=1m#30s" is 1.5
+    // minutes, "10m#0s" is either cap) — the
+    // punctuated form beside the comma, plus,
+    // semicolon, ampersand, pipe, hyphen, slash,
+    // backslash, colon, underscore, tilde, caret,
+    // asterisk, and percent forms. The hash sign
+    // sits between components only: after a unit,
+    // before the next component's digits,
+    // spaces/tabs allowed around it. A leading,
+    // trailing, or doubled hash sign, a hash sign
+    // glued inside a component (between number
+    // and unit, "1# m30s"), a hash sign with no
+    // following component, and hash sign mixed
+    // with comma, plus, semicolon, ampersand,
+    // pipe, hyphen, slash, backslash, colon,
+    // underscore, tilde, caret, asterisk,
+    // percent, or "and" stay not-a-count. All
+    // compound rules stand (order, at most once,
+    // fraction on the last component only, exact
+    // to a thousandth); only duration flags
+    // convert — a hash compound on
+    // "--vr-frames" stays not-a-count. Past cap
+    // named over-cap, never overflow
+    // ("999999h#0m"); "0m#0s" keeps named zero
+    // error naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -2312,6 +2340,21 @@ VrRunOptions parse_vr_run_args(
                         // beside any of those, leaves
                         // a non-digit next and the
                         // separator fails below.
+                        // M19.128: the separator may
+                        // instead carry a hash sign
+                        // after the unit, spaces/tabs
+                        // around it, then the next
+                        // component's digits — never
+                        // mixed with comma, plus,
+                        // semicolon, ampersand, pipe,
+                        // hyphen, slash, backslash,
+                        // colon, underscore, tilde,
+                        // caret, asterisk, percent, or
+                        // "and", so a doubled hash
+                        // sign, or one beside any of
+                        // those, leaves a non-digit
+                        // next and the separator fails
+                        // below.
                         // M19.127: the separator may
                         // instead carry a percent sign
                         // after the unit, spaces/tabs
@@ -2342,7 +2385,8 @@ VrRunOptions parse_vr_run_args(
                              value[k] == '~' ||
                              value[k] == '^' ||
                              value[k] == '*' ||
-                             value[k] == '%')) {
+                             value[k] == '%' ||
+                             value[k] == '#')) {
                             bool spaced = false;
                             bool plus = false;
                             bool semicolon = false;
@@ -2357,6 +2401,7 @@ VrRunOptions parse_vr_run_args(
                             bool caret = false;
                             bool asterisk = false;
                             bool percent = false;
+                            bool hash = false;
                             while (k < end &&
                                    (value[k] == ' ' ||
                                     value[k] == '\t')) {
@@ -2557,6 +2602,20 @@ VrRunOptions parse_vr_run_args(
                                     spaced = true;
                                     ++k;
                                 }
+                            } else if (k < end &&
+                                       value[k] ==
+                                           '#') {
+                                ++k;
+                                hash = true;
+                                spaced = false;
+                                while (k < end &&
+                                       (value[k] ==
+                                            ' ' ||
+                                        value[k] ==
+                                            '\t')) {
+                                    spaced = true;
+                                    ++k;
+                                }
                             }
                             const auto lower_at =
                                 [&value](size_t at) {
@@ -2575,7 +2634,7 @@ VrRunOptions parse_vr_run_args(
                                 !backslash && !colon &&
                                 !underscore && !tilde &&
                                 !caret && !asterisk &&
-                                !percent &&
+                                !percent && !hash &&
                                 spaced &&
                                 k + 3 < end &&
                                 lower_at(k) == 'a' &&
@@ -4424,6 +4483,16 @@ std::string vr_run_usage_text() {
            "minutes;\n"
            "a leading/trailing/doubled percent "
            "sign and a percent compound on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "Compound components may be separated "
+           "by a hash sign: "
+           "\"--vr-seconds=1 minute # 30 seconds\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=1m#30s\" is 1.5 "
+           "minutes;\n"
+           "a leading/trailing/doubled hash "
+           "sign and a hash compound on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
