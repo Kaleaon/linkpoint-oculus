@@ -468,7 +468,6 @@ build's fabricated-ready-probe attempt honestly answers no
 runtime — no views are faked. UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
-
 ## M19.15 — projection layer construction probe (Dec 21, 2026)
 
 New `xr_projection_layer_probe` module plus a located-views
@@ -495,7 +494,6 @@ submission. Startup reports the outcome beside the locate
 line; with no runtime it honestly reports not attempted. 18
 new harness checks; stub 9733 checks / 0 failures, SDK 9731 /
 0. UNVERIFIED-ON-HEADSET / UNVERIFIED-AGAINST-REAL-DLL stand.
-
 
 ## M19.16 — swapchain clear plumbing probe (Dec 21, 2026)
 
@@ -3573,6 +3571,41 @@ exercised locally.
 
 8 new harness checks (stub 10744 / 0, SDK
 10746 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
+### M19.127 Percent-separated compound durations
+
+Compound components may be separated by a
+percent sign: `--vr-seconds=1 minute % 30
+seconds` is 90 seconds and
+`--vr-minutes=1m%30s` is 1.5 minutes,
+`10m%0s` is either cap, likewise the other
+flag forms and with plus/padding/unit. The
+percent sign sits between components only:
+after a unit, before the next component's
+digits, spaces/tabs allowed around it. A
+leading, trailing, or doubled percent sign, a
+percent sign glued inside a component, a
+percent sign with no following component, and
+percent sign mixed with comma, plus, semicolon,
+ampersand, pipe, hyphen, slash, backslash,
+colon, underscore, tilde, caret,
+asterisk, or "and"
+stay not-a-count. All compound rules stand
+(order, at most once, fraction on the last
+component only, exact to a thousandth);
+only the duration flags convert — a
+percent compound on `--vr-frames` stays
+not-a-count. Past the cap is the named
+over-cap error, never an overflow; `0m%0s`
+keeps its named zero error naming the value
+as typed. Usage text names it. Console
+`--vr-seconds=1 minute % 30 seconds`
+exercised locally.
+
+8 new harness checks (stub 10752 / 0, SDK
+10754 / 0)
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
