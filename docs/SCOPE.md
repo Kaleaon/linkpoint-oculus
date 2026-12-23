@@ -3539,6 +3539,54 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.110 Clock fortnights durations
+  (Dec 22, 2026): a clock duration may carry
+  fortnights — `--vr-seconds=0:00:00:00:01:30`
+  is 90 seconds, `--vr-minutes=0:00:00:00:01:30`
+  is 1.5 minutes, `0:00:00:00:10:00` is either
+  cap (likewise the space/colon/slash/single-dash/
+  underscore/abbreviation forms, with plus/
+  padding/unit) — instead of a not-a-count
+  fallback to the probe run. Fortnights any
+  digits (exactly 14 days; month/year not
+  guessed), then exactly two week digits 00-01,
+  two day digits 00-06, two hour digits 00-23,
+  two minute digits and two second digits each
+  00-59, optional fraction (at most three
+  digits) after the seconds; only the duration
+  flags convert — a fortnights clock on
+  `--vr-frames` stays not-a-count, never guessed
+  as time. Only a clock exact to a thousandth
+  of the unit converts (`0:00:00:00:00:01` of a
+  minute stays not-a-count, never rounded); a
+  sixth colon, one/three week, day, hour, minute
+  or second digits, weeks past 1, days past 6,
+  hours past 23, minutes/seconds past 59, a
+  missing side, interior whitespace, and a
+  trailing point stay not-a-count. Past the cap
+  is the named over-cap error, never an
+  overflow, however large the fortnight side
+  (`999999:00:00:00:00:00`,
+  `1:00:00:00:00:00`); `0:00:00:00:00:00`
+  keeps its named zero error naming the value
+  as typed. The M19.109 harness checks that
+  pinned `0:00:00:01:30:00` as a fifth colon
+  now pin a sixth colon there, with that value
+  a fortnights clock past the cap. Plain digits
+  and the M:SS / H:MM:SS / D:HH:MM:SS /
+  W:DD:HH:MM:SS forms unchanged; after `--`
+  ignored. Usage text names it. 8 new harness
+  checks; stub and SDK counts in
+  docs/M19-CI.md. Console
+  `--vr-seconds=0:00:00:00:01:30` exercised
+  locally. The first CI run on this step failed
+  both Windows jobs with fatal error C1128
+  (probe_harness.cpp crossed the COFF section
+  limit); CMake now compiles the harness with
+  /bigobj under MSVC. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

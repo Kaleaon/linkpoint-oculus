@@ -626,6 +626,10 @@ if(MSVC)
     # stack segfaulted on Windows at M19.14 (Linux 8 MB was
     # fine). Give the harness the same headroom.
     target_link_options(probe_harness PRIVATE /STACK:16777216)
+    # At M19.110 the harness TU also crossed the COFF
+    # section limit (fatal error C1128 on both Windows
+    # CI jobs); /bigobj raises it.
+    target_compile_options(probe_harness PRIVATE /bigobj)
 endif()
 
 enable_testing()
