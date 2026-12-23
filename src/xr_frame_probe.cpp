@@ -1199,6 +1199,33 @@ VrRunOptions parse_vr_run_args(
     // overflow ("999999h and 0m"); "0m and 0s"
     // keeps named zero error naming the value as
     // typed.
+    // M19.114: compound components may be
+    // separated by a comma, optionally followed
+    // by "and" (Oxford style)
+    // ("--vr-seconds=1 minute, 30 seconds" is 90
+    // seconds, "--vr-minutes=1m, and 30s" is 1.5
+    // minutes, "10m, 0s" is either cap) — the
+    // punctuated list form beside the spaced and
+    // conjoined forms. The comma sits between
+    // components only: after a unit, before the
+    // next component, spaces/tabs allowed around
+    // the comma and around the optional "and",
+    // but "and" still needs spaces/tabs on each
+    // side. A leading, trailing, or doubled
+    // comma, a comma glued inside a component
+    // (between number and unit), a comma with no
+    // following component, and comma+"and" with
+    // no following component stay not-a-count; a
+    // comma inside the digits stays thousands
+    // grouping ("54,000"), never a separator.
+    // All compound rules stand (order, at most
+    // once, fraction on the last component only,
+    // exact to a thousandth); only duration flags
+    // convert — a comma compound on
+    // "--vr-frames" stays not-a-count. Past cap
+    // named over-cap, never overflow
+    // ("999999h, 0m"); "0m, 0s" keeps named zero
+    // error naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1763,13 +1790,43 @@ VrRunOptions parse_vr_run_args(
                         // (case-insensitive), and
                         // spaces/tabs, before the
                         // next component's digits.
+                        // M19.114: the separator may
+                        // instead carry a comma after
+                        // the unit, spaces/tabs around
+                        // it, and then optionally
+                        // "and" (Oxford style) —
+                        // "and" still needs
+                        // spaces/tabs on each side, so
+                        // one glued to the comma or
+                        // to the next digits is not
+                        // consumed and the separator
+                        // fails below. A doubled or
+                        // trailing comma likewise
+                        // leaves a non-digit next.
                         if (k < end &&
                             (value[k] == ' ' ||
-                             value[k] == '\t')) {
+                             value[k] == '\t' ||
+                             value[k] == ',')) {
+                            bool spaced = false;
                             while (k < end &&
                                    (value[k] == ' ' ||
-                                    value[k] == '\t'))
+                                    value[k] == '\t')) {
+                                spaced = true;
                                 ++k;
+                            }
+                            if (k < end &&
+                                value[k] == ',') {
+                                ++k;
+                                spaced = false;
+                                while (k < end &&
+                                       (value[k] ==
+                                            ' ' ||
+                                        value[k] ==
+                                            '\t')) {
+                                    spaced = true;
+                                    ++k;
+                                }
+                            }
                             const auto lower_at =
                                 [&value](size_t at) {
                                     char c = value[at];
@@ -1781,7 +1838,8 @@ VrRunOptions parse_vr_run_args(
                                             'a');
                                     return c;
                                 };
-                            if (k + 3 < end &&
+                            if (spaced &&
+                                k + 3 < end &&
                                 lower_at(k) == 'a' &&
                                 lower_at(k + 1) ==
                                     'n' &&
@@ -3490,6 +3548,16 @@ std::string vr_run_usage_text() {
            "\"--vr-minutes=1m and 30s\" is 1.5 minutes;\n"
            "a leading/trailing/doubled \"and\" and a "
            "conjoined compound on \"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "Compound components may be separated "
+           "by a comma, optionally followed by "
+           "\"and\": "
+           "\"--vr-seconds=1 minute, 30 seconds\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=1m, and 30s\" is 1.5 "
+           "minutes;\n"
+           "a leading/trailing/doubled comma and a "
+           "comma compound on \"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
 

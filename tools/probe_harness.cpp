@@ -9103,6 +9103,143 @@ int main(int argc, char** argv) {
                           .frames == 5400,
               "vrrun: conjoined compound after --, "
               "usage");
+
+        // M19.114: compound components may be
+        // separated by a comma, optionally
+        // followed by "and" (Oxford style).
+        check(parse_vr_run_args(
+                  {"--vr-seconds=1 minute, "
+                   "30 seconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "0m, 30s"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=10m, 0s"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: comma compound seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=1m, and 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:1m, 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes", "0m, and 30s"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-s=1m,30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr_seconds=1m , 30s"})
+                          .frames == 8100,
+              "vrrun: comma compound "
+              "minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +1 M, AND 30 S "})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0 hr, 1 min, "
+                       "and 30 sec"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m,\tand\t30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m, 30.5s"})
+                          .frames == 8145,
+              "vrrun: comma compound plus/"
+              "padded/case/long/tab/fraction");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=10m, and 0s"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1 minute and "
+                       "30 seconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=54,000"})
+                          .frames == 54000 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: comma compound cap/"
+              "plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=10m, 1s"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=10m, 1s"})
+                          .error.find(
+                              "'10m, 1s'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=999999h, "
+                       "0m"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1h, 0m"})),
+              "vrrun: comma compound over-cap "
+              "named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=0m, 0s"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0m, 0s"})
+                          .error.find(
+                              "'0m, 0s' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0m, and 0s"})),
+              "vrrun: comma compound zero "
+              "named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=1m, 30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=,1m, 30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m,"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m,, 30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m, , 30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m, and"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m,and 30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m, and30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1, m30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=30s, 1m"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1.5m, "
+                       "30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0m, 1s"})),
+              "vrrun: malformed comma compound "
+              "refused");
+        check(!parse_vr_run_args(
+                   {"--",
+                    "--vr-seconds=1 minute, "
+                    "30 seconds"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-seconds=1 minute, "
+                      "30 seconds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: comma compound after --, "
+              "usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
