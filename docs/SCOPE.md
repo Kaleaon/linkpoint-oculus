@@ -4699,7 +4699,7 @@ for it. Full queue in docs/M19-CI.md.
 
 - [x] M19.137 Single-quote-separated compound
   durations (Dec 23, 2026): compound
-  components may be separated by a single
+  components may be separated by a double
   quote — `--vr-seconds=1 minute ' 30 seconds`
   is 90 seconds, `--vr-minutes=1m'30s` is 1.5
   minutes, `10m'0s` is either cap (likewise
@@ -4740,6 +4740,55 @@ for it. Full queue in docs/M19-CI.md.
   harness checks; stub and SDK counts in
   docs/M19-CI.md. Console
   `--vr-seconds=1 minute ' 30 seconds`
+  exercised locally. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
+- [x] M19.138 Double-quote-separated compound
+  durations (Dec 23, 2026): compound
+  components may be separated by a single
+  quote — `--vr-seconds=1 minute " 30 seconds`
+  is 90 seconds, `--vr-minutes=1m"30s` is 1.5
+  minutes, `10m"0s` is either cap (likewise
+  the space/colon/slash/single-dash/
+  underscore/abbreviation forms, with
+  plus/padding/unit) — instead of a
+  not-a-count fallback to the probe run. The
+  double quote sits between components only:
+  after a unit, before the next component's
+  digits, spaces/tabs allowed around it. A
+  leading, trailing, or doubled double quote,
+  one glued inside a component (between
+  number and unit, `1" m30s`), one with no
+  following component, and double quote mixed
+  with comma, plus, semicolon, ampersand,
+  pipe, hyphen, slash, backslash, colon,
+  underscore, tilde, caret, asterisk, percent,
+  hash, at sign, exclamation mark, question
+  mark, dollar sign, equals sign, less-than
+  sign, greater-than sign, backtick, single
+  quote, or "and"
+  stay not-a-count. All compound rules stand
+  (order, at most once, fraction on the last
+  component only, exact to a thousandth); only
+  the duration flags convert — a double-quote
+  compound on `--vr-frames` stays not-a-count,
+  never guessed as time. Past the cap is the
+  named over-cap error, never an overflow,
+  however large a component (`999999h"0m`);
+  `0m"0s` keeps its named zero error naming
+  the value as typed. Joined/spaced/conjoined/
+  comma/plus/semicolon/ampersand/pipe/hyphen/
+  slash/backslash/colon/underscore/tilde/
+  caret/asterisk/percent/hash/at-sign/
+  exclamation/question/dollar-sign/equals-sign/
+  less-than-sign/greater-than-sign/backtick/
+  single-quote compound and plain digits
+  unchanged; after
+  `--` ignored. Usage text names it. 8 new
+  harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console
+  `--vr-seconds=1 minute " 30 seconds`
   exercised locally. UNVERIFIED-ON-HEADSET /
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
