@@ -2841,6 +2841,32 @@ value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.104 week compound durations
+
+A compound duration may carry weeks:
+`--vr-seconds=0w1m30s` is 90 seconds and
+`--vr-minutes=0w0d1m30s` is 1.5 minutes,
+likewise the other flag forms and with
+plus/padding. Weeks come before days, at most
+once, case-insensitive, long unit words too
+(w/week/weeks); only the duration flags convert
+— weeks on `--vr-frames` stay not-a-count. The
+smallest nonzero week fraction exact to a
+thousandth (`0.001w`, 604.8 s) is already past
+either cap, so it is the named over-cap error,
+never rounded down; a fraction before a finer
+component and malformed compound durations stay
+not-a-count, never rounded. Past the cap is
+the named over-cap error, never an overflow;
+`0w` keeps its named zero error naming the
+value as typed. Usage text names it. Console
+`--vr-seconds=0w1m30s` exercised locally.
+
+8 new harness checks (stub 10573 / 0, SDK
+10570 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

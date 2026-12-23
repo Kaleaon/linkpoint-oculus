@@ -7983,6 +7983,109 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: day after --, usage names");
+        // M19.104: a compound duration may carry weeks.
+        check(parse_vr_run_args({"--vr-seconds=0w1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds", "0w0d0h1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0w0.001d"})
+                          .frames == 7776,
+              "vrrun: week seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=0w0d1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:0w1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes", "0w1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-s=0w1m30s"})
+                          .frames == 8100,
+              "vrrun: week minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +0W1M30S "})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "0weeks0days1minute30seconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0week1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds="
+                       "0w0d0h1m30s0ds0cs0ms0us0ns0ps0fs"
+                       "0as0zs0ys0rs0qs"})
+                          .frames == 8100,
+              "vrrun: week plus/padded/case/long");
+        check(parse_vr_run_args({"--vr-seconds=0d60"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0.001d"})
+                          .frames == 7776 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=1m"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: week day/plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=1w"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1w"})
+                          .error.find("'1w'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.001w"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0.001w"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=999999w"})),
+              "vrrun: week over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=0w"})) &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=0w"})
+                          .error.find("'0w' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0w0s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.000w"})),
+              "vrrun: week zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=0w1m30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1d0w"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0w0w"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1w30"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.001w30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0.0001w"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0w 1m30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=w"})),
+              "vrrun: malformed week refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=0w1m30s"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-seconds=0w1m30s") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: week after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
