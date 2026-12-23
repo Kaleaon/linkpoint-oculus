@@ -43,13 +43,14 @@
 # libraries are libc++ ABI, so no ubuntu Filament job yet.
 # Dec 23, 2026: jobs carry timeout-minutes: 30 and the Build
 # steps cap at --parallel 2. The ubuntu Build step was cancelled
-# (runner terminated) at ~4 minutes twice that day (runs
-# 51399591764 attempt 1, 51416399958) and a rerun hung in Build
-# past 25 minutes, while both windows jobs passed and the same
-# tree built and passed the harness locally; tools/probe_harness.cpp
-# is 55k lines, so full-parallel Release compile is the memory
-# suspect. The cap trades a slower build for headroom, and the
-# timeout keeps a hung runner from holding the run for hours.
+# (runner terminated) three times that day (runs 51399591764,
+# 51416399958, 51419762740) and a rerun hung in Build past 25
+# minutes, while both windows jobs passed and the same tree
+# built and passed the harness locally; tools/probe_harness.cpp
+# is 55k lines, so Release -O3 compile of that TU is the memory
+# suspect. CMake therefore compiles the harness at -O0 on
+# GCC/Clang (test code, no performance need); the parallel cap
+# and timeout stay as headroom / hung-runner guards.
 name: CI
 
 on:

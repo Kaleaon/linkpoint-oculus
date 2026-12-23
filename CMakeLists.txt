@@ -630,6 +630,17 @@ if(MSVC)
     # section limit (fatal error C1128 on both Windows
     # CI jobs); /bigobj raises it.
     target_compile_options(probe_harness PRIVATE /bigobj)
+else()
+    # Dec 23, 2026: the ubuntu CI Build step was cancelled
+    # (runner terminated) three times compiling this 55k-line
+    # TU at Release -O3, even capped at --parallel 2, while
+    # both Windows jobs passed. The harness is test code with
+    # no performance requirement, so compile it at -O0 on
+    # GCC/Clang (later flag wins over the config's -O3) to
+    # cut compiler memory (-O1 still OOM-killed cc1plus locally
+    # Dec 23); the shipped viewer and core keep full Release
+    # optimisation.
+    target_compile_options(probe_harness PRIVATE -O0)
 endif()
 
 enable_testing()
