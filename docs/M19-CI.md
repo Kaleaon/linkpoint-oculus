@@ -4370,6 +4370,45 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.148 Teen word number durations
+
+A duration component may spell its number
+as a teen word, "thirteen" through
+"nineteen" (case-insensitive), extending
+M19.147: `--vr-seconds=one minute and
+thirteen seconds` is 73 seconds,
+`nineteen seconds` is 19 seconds,
+`ten minutes` is either cap, likewise the
+other flag forms and with padding/unit.
+The word stands where a component's
+digits would, spaces/tabs between it and
+its unit. A word with no unit
+(`thirteen`), one glued to its unit
+(`thirteenminutes`), a doubled word
+(`thirteen thirteen seconds`), one after
+a number (`1 thirteen seconds`), a
+fraction with it (`thirteen.5 seconds`),
+one before digits (`thirteen 30
+seconds`), a leading plus before it
+(`+thirteen seconds`), words past
+nineteen or for zero (`twenty seconds`,
+`zero minutes`), and `half a minute` stay
+not-a-count. All compound rules stand
+(order, at most once, exact to a
+thousandth); only the duration flags
+convert — a teen form on `--vr-frames`
+stays not-a-count. Past the cap is the
+named over-cap error, never an overflow
+(`thirteen minutes`). Usage text names
+it. Console
+`--vr-seconds=one minute and thirteen seconds`
+exercised locally.
+
+8 new harness checks (stub 10920 / 0, SDK
+10922 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

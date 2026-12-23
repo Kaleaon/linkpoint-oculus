@@ -2235,11 +2235,12 @@ VrRunOptions parse_vr_run_args(
     // not-a-count. Past the cap is the named
     // over-cap error, never an overflow
     // ("an hour" on either duration flag).
-    // M19.147: a duration component may spell
-    // its number as a word, "one" through
-    // "twelve" (case-insensitive), beside the
-    // article form ("--vr-seconds=one minute
-    // and ten seconds" is 70 seconds,
+    // M19.147/M19.148: a duration component
+    // may spell its number as a word, "one"
+    // through "nineteen" (case-insensitive),
+    // beside the article form
+    // ("--vr-seconds=one minute and thirteen
+    // seconds" is 73 seconds,
     // "--vr-minutes=two minutes" is 2
     // minutes, "ten minutes" is either cap).
     // The word stands where digits would,
@@ -2248,18 +2249,20 @@ VrRunOptions parse_vr_run_args(
     // the duration flags convert — a word
     // form on "--vr-frames" stays
     // not-a-count. A word with no unit
-    // ("one"), one glued to its unit
-    // ("oneminute"), a doubled word ("one
-    // one minute"), one after a number ("1
-    // one minute"), a fraction with it
-    // ("one.5 minute"), one before digits
-    // ("one 30 seconds"), a leading plus
-    // before it ("+one minute"), and words
-    // past twelve or for zero ("thirteen
-    // minutes", "zero minutes") stay
-    // not-a-count. Past the cap is the named
-    // over-cap error, never an overflow
-    // ("eleven minutes", "one hour").
+    // ("thirteen"), one glued to its unit
+    // ("thirteenminutes"), a doubled word
+    // ("thirteen thirteen seconds"), one
+    // after a number ("1 thirteen seconds"),
+    // a fraction with it ("thirteen.5
+    // seconds"), one before digits
+    // ("thirteen 30 seconds"), a leading
+    // plus before it ("+thirteen seconds"),
+    // and words past nineteen or for zero
+    // ("twenty seconds", "zero minutes")
+    // stay not-a-count. Past the cap is the
+    // named over-cap error, never an
+    // overflow ("thirteen minutes", "one
+    // hour").
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -2421,10 +2424,10 @@ VrRunOptions parse_vr_run_args(
                 // grouped, radix, ratio, percent, clock,
                 // and own-unit-suffix counts keep their
                 // exact prior behaviour.
-                // M19.146/M19.147: a word number
+                // M19.146-M19.148: a word number
                 // at a component's start, followed
                 // by spaces/tabs — the article
-                // "a"/"an" or "one".."twelve" —
+                // "a"/"an" or "one".."nineteen" —
                 // as (length, value), or (0, 0)
                 // when there is none. A glued word
                 // ("aminute", "oneminute") is one
@@ -2440,10 +2443,16 @@ VrRunOptions parse_vr_run_args(
                             "two",   "three", "four",
                             "five",  "six",   "seven",
                             "eight", "nine",  "ten",
-                            "eleven", "twelve"};
+                            "eleven", "twelve",
+                            "thirteen", "fourteen",
+                            "fifteen", "sixteen",
+                            "seventeen", "eighteen",
+                            "nineteen"};
                     static const uint64_t kValues[] =
                         {1, 1, 1, 2, 3, 4, 5,
-                         6, 7, 8, 9, 10, 11, 12};
+                         6, 7, 8, 9, 10, 11, 12,
+                         13, 14, 15, 16, 17, 18,
+                         19};
                     for (size_t w = 0;
                          w < sizeof(kWords) /
                                  sizeof(kWords[0]);
@@ -6123,13 +6132,13 @@ std::string vr_run_usage_text() {
            "\"--vr-frames\"\n"
            "are named not-a-count.\n"
            "A duration component may spell its "
-           "number one to twelve: "
-           "\"--vr-seconds=one minute and ten "
-           "seconds\"\n"
-           "is 70 seconds and "
+           "number one to nineteen: "
+           "\"--vr-seconds=one minute and "
+           "thirteen seconds\"\n"
+           "is 73 seconds and "
            "\"--vr-minutes=two minutes\" is 2 "
            "minutes;\n"
-           "a word with no unit, thirteen, and a "
+           "a word with no unit, twenty, and a "
            "word form on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";

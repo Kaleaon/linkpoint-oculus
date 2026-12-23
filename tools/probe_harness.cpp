@@ -15722,14 +15722,11 @@ int main(int argc, char** argv) {
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=+one minute"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=thirteen "
-                       "minutes"})) &&
-                  falls_back(parse_vr_run_args(
                       {"--vr-seconds=twenty "
                        "seconds"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=one minute "
-                       "and thirteen seconds"})) &&
+                       "and twenty seconds"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=ones minute"})),
               "vrrun: malformed word number "
@@ -15741,12 +15738,161 @@ int main(int argc, char** argv) {
                    .sustained &&
                   vr_run_usage_text().find(
                       "--vr-seconds=one minute and "
-                      "ten seconds") !=
+                      "thirteen seconds") !=
                       std::string::npos &&
                   parse_vr_run_args(
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: word number after --, "
+              "usage");
+        // M19.148: teen words thirteen..nineteen.
+        check(parse_vr_run_args(
+                  {"--vr-seconds=thirteen seconds"})
+                          .frames == 1170 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "fourteen seconds"})
+                          .frames == 1260 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=Fifteen Seconds"})
+                          .frames == 1350 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=nineteen seconds"})
+                          .frames == 1710,
+              "vrrun: teen word duration "
+              "seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=one minute and "
+                   "eighteen seconds"})
+                          .frames == 7020 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:thirteen seconds"})
+                          .frames == 1170 &&
+                  parse_vr_run_args(
+                      {"-vr-seconds", "fifteen seconds"})
+                          .frames == 1350 &&
+                  parse_vr_run_args(
+                      {"--vr-s=sixteen seconds"})
+                          .frames == 1440 &&
+                  parse_vr_run_args(
+                      {"--vr_seconds=seventeen\tseconds"})
+                          .frames == 1530,
+              "vrrun: teen word duration "
+              "minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=one minute and "
+                   "thirteen seconds"})
+                          .frames == 6570 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=two minutes "
+                       "nineteen seconds"})
+                          .frames == 12510 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1 minute and "
+                       "thirteen seconds"})
+                          .frames == 6570 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one minute, "
+                       "and thirteen seconds"})
+                          .frames == 6570 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a minute and "
+                       "thirteen seconds"})
+                          .frames == 6570,
+              "vrrun: teen word compound");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=ten minutes"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=ten minutes"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one minute and "
+                       "ten seconds"})
+                          .frames == 6300 &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=6_0"})),
+              "vrrun: teen word cap/"
+              "plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=thirteen minutes"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=thirteen "
+                       "minutes"})
+                          .error.find(
+                              "'thirteen minutes' "
+                              "exceeds") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=nineteen "
+                       "minutes"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=thirteen hours"})),
+              "vrrun: teen word over-cap "
+              "named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=thirteen seconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=thirteen "
+                       "millisecond"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=half a "
+                       "minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=zero "
+                       "minutes"})),
+              "vrrun: teen word exactness/"
+              "half/zero refused");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=thirteen seconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=thirteenminutes"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=thirteen"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=thirteen thirteen "
+                       "seconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1 thirteen "
+                       "seconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=thirteen.5 "
+                       "seconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=thirteen 30 "
+                       "seconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=+thirteen "
+                       "seconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=twenty "
+                       "seconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one minute "
+                       "and twenty seconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=thirteens "
+                       "seconds"})),
+              "vrrun: malformed teen word "
+              "refused");
+        check(!parse_vr_run_args(
+                   {"--",
+                    "--vr-seconds=one minute and "
+                    "thirteen seconds"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-seconds=one minute and "
+                      "thirteen seconds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: teen word after --, "
               "usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
