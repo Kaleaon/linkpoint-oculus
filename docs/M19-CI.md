@@ -2956,6 +2956,35 @@ value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.108 Clock days durations
+
+A clock duration may carry days:
+`--vr-seconds=0:00:01:30` is 90 seconds and
+`--vr-minutes=0:00:01:30` is 1.5 minutes,
+`0:00:10:00` is either cap, likewise the other
+flag forms and with plus/padding/unit. Days
+any digits, then exactly two hour digits
+00-23, two minute digits and two second
+digits each 00-59, optional fraction (at most
+three digits) after the seconds; only the
+duration flags convert — a days clock on
+`--vr-frames` stays not-a-count. Only a clock
+exact to a thousandth of the unit converts
+(`0:00:00:01` of a minute stays not-a-count,
+never rounded); a fourth colon, malformed
+hour/minute/second fields, hours past 23, and
+minutes or seconds past 59 stay not-a-count.
+Past the cap is the named over-cap error,
+never an overflow; `0:00:00:00` keeps its
+named zero error naming the value as typed.
+Usage text names it. Console
+`--vr-seconds=0:00:01:30` exercised locally.
+
+8 new harness checks (stub 10605 / 0, SDK
+10602 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -1059,6 +1059,27 @@ VrRunOptions parse_vr_run_args(
     // stay not-a-count. Past cap named over-cap,
     // never overflow ("999999:00:00", "1:00:00");
     // "0:00:00" keeps named zero error.
+    // M19.108: a clock duration may carry days
+    // ("--vr-seconds=0:00:01:30" is 90 seconds,
+    // "--vr-minutes=0:00:01:30" is 1.5 minutes,
+    // "0:00:10:00" is either cap) — the D:HH:MM:SS
+    // form generated scripts emit beside H:MM:SS.
+    // Days any digits, then exactly two hour digits
+    // 00-23, two minute and two second digits each
+    // 00-59, optional fraction (<=3 digits) after
+    // the seconds; only duration flags convert.
+    // Only exact-to-a-thousandth converts
+    // ("0:00:00:01" of a minute stays not-a-count);
+    // a fourth colon, one/three hour/minute/second
+    // digits, hours past 23, minutes/seconds past
+    // 59, a missing side, interior whitespace,
+    // trailing point stay not-a-count. Past cap
+    // named over-cap, never overflow
+    // ("999999:00:00:00", "1:00:00:00");
+    // "0:00:00:00" keeps named zero error. The
+    // M19.107 check that pinned "0:01:30:00" as a
+    // third colon now pins a fourth colon there:
+    // that value is a days clock past the cap.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1851,8 +1872,14 @@ VrRunOptions parse_vr_run_args(
                     value.find(':', colon + 1);
                 const bool has_hours =
                     colon2 < end;
-                if (has_hours &&
-                    value.find(':', colon2 + 1) < end)
+                const size_t colon3 =
+                    has_hours
+                        ? value.find(':', colon2 + 1)
+                        : std::string::npos;
+                const bool has_days =
+                    colon3 < end;
+                if (has_days &&
+                    value.find(':', colon3 + 1) < end)
                     return false;
                 uint64_t clock_lead = 0;
                 for (size_t k = start; k < colon; ++k) {
@@ -1863,22 +1890,48 @@ VrRunOptions parse_vr_run_args(
                             clock_lead * 10 +
                             static_cast<uint64_t>(c - '0');
                 }
+                uint64_t clock_hours = 0;
                 uint64_t clock_minutes = clock_lead;
                 size_t k = colon + 1;
-                if (has_hours) {
+                const auto clock_field =
+                    [&value](size_t pos, size_t field_end,
+                             uint64_t limit,
+                             uint64_t& field) {
+                        // Exactly two digits, at most
+                        // the field's limit (23 hours,
+                        // 59 minutes/seconds).
+                        if (field_end != pos + 2 ||
+                            value[pos] < '0' ||
+                            value[pos] > '9' ||
+                            value[pos + 1] < '0' ||
+                            value[pos + 1] > '9')
+                            return false;
+                        field =
+                            static_cast<uint64_t>(
+                                value[pos] - '0') *
+                                10 +
+                            static_cast<uint64_t>(
+                                value[pos + 1] - '0');
+                        return field <= limit;
+                    };
+                if (has_days) {
+                    // D:HH:MM:SS — hours exactly two
+                    // digits 00-23, then minutes
+                    // exactly two digits 00-59.
+                    if (!clock_field(k, colon2, 23,
+                                     clock_hours))
+                        return false;
+                    k = colon2 + 1;
+                    if (!clock_field(k, colon3, 59,
+                                     clock_minutes))
+                        return false;
+                    k = colon3 + 1;
+                } else if (has_hours) {
                     // H:MM:SS — minutes exactly two
                     // digits 00-59 before second colon.
-                    if (colon2 != k + 2 ||
-                        value[k] < '0' || value[k] > '9' ||
-                        value[k + 1] < '0' ||
-                        value[k + 1] > '9')
+                    if (!clock_field(k, colon2, 59,
+                                     clock_minutes))
                         return false;
-                    clock_minutes =
-                        static_cast<uint64_t>(value[k] - '0') *
-                            10 +
-                        static_cast<uint64_t>(
-                            value[k + 1] - '0');
-                    if (clock_minutes > 59) return false;
                     k = colon2 + 1;
                 }
                 if (k + 2 > end ||
@@ -1913,7 +1966,12 @@ VrRunOptions parse_vr_run_args(
                     frac_milli = frac_milli * 10 +
                         static_cast<uint64_t>(c - '0');
                 const uint64_t total_milli_seconds =
-                    ((has_hours ? clock_lead * 3600 : 0) +
+                    ((has_days
+                          ? clock_lead * 86400 +
+                                clock_hours * 3600
+                          : has_hours
+                                ? clock_lead * 3600
+                                : 0) +
                      clock_minutes * 60 + clock_seconds) *
                         1000 +
                     frac_milli;
@@ -3136,6 +3194,13 @@ std::string vr_run_usage_text() {
            "is 90 seconds and "
            "\"--vr-minutes=0:01:30\" is 1.5 minutes;\n"
            "minutes past 59 and an hours clock on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A clock duration may carry days: "
+           "\"--vr-seconds=0:00:01:30\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=0:00:01:30\" is 1.5 minutes;\n"
+           "hours past 23 and a days clock on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
