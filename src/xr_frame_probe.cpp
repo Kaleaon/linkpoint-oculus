@@ -2235,14 +2235,14 @@ VrRunOptions parse_vr_run_args(
     // not-a-count. Past the cap is the named
     // over-cap error, never an overflow
     // ("an hour" on either duration flag).
-    // M19.147-M19.149: a duration component
+    // M19.147-M19.150: a duration component
     // may spell its number as a word, "one"
-    // through "nineteen" or a tens word
-    // "twenty" through "ninety"
-    // (case-insensitive),
+    // through "ninety-nine" (tens word alone
+    // or joined to a ones word by a hyphen
+    // or spaces/tabs; case-insensitive),
     // beside the article form
-    // ("--vr-seconds=one minute and thirty
-    // seconds" is 90 seconds,
+    // ("--vr-seconds=one minute and
+    // thirty-one seconds" is 91 seconds,
     // "--vr-minutes=two minutes" is 2
     // minutes, "ten minutes" is either cap).
     // The word stands where digits would,
@@ -2259,14 +2259,16 @@ VrRunOptions parse_vr_run_args(
     // seconds"), one before digits
     // ("thirteen 30 seconds"), a leading
     // plus before it ("+thirteen seconds"),
-    // a tens word joined to a ones word
-    // ("twenty-one seconds", "twenty one
-    // seconds"), and words past ninety or
-    // for zero ("hundred seconds", "zero
-    // minutes") stay not-a-count. Past the
-    // cap is the named over-cap error, never
-    // an overflow ("twenty minutes", "one
-    // hour").
+    // a tens word joined to zero, ten, or a
+    // teen word ("twenty-zero seconds",
+    // "twenty-ten seconds"), a doubled or
+    // spaced hyphen ("twenty--one seconds",
+    // "twenty- one seconds"), and words past
+    // ninety-nine or for zero ("hundred
+    // seconds", "zero minutes") stay
+    // not-a-count. Past the cap is the named
+    // over-cap error, never an overflow
+    // ("twenty-one minutes", "one hour").
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -2428,14 +2430,16 @@ VrRunOptions parse_vr_run_args(
                 // grouped, radix, ratio, percent, clock,
                 // and own-unit-suffix counts keep their
                 // exact prior behaviour.
-                // M19.146-M19.149: a word number
+                // M19.146-M19.150: a word number
                 // at a component's start, followed
                 // by spaces/tabs — the article
-                // "a"/"an", "one".."nineteen", or
-                // a tens word "twenty".."ninety" —
-                // as (length, value), or (0, 0)
-                // when there is none. A glued word
-                // ("aminute", "oneminute") is one
+                // "a"/"an" or "one".."ninety-nine"
+                // (a tens word alone or joined to
+                // a ones word by one hyphen or by
+                // spaces/tabs) — as (length,
+                // value), or (0, 0) when there is
+                // none. A glued word ("aminute",
+                // "oneminute", "twentyone") is one
                 // word and never matches, nor does
                 // a longer word it prefixes
                 // ("ones", "tenfold").
@@ -2486,6 +2490,87 @@ VrRunOptions parse_vr_run_args(
                         if (!match) continue;
                         const char after =
                             value[at + word.size()];
+                        // M19.150: a tens word may
+                        // join a ones word
+                        // ("twenty-one", "twenty
+                        // one") for 21..99. The join
+                        // is one hyphen or
+                        // spaces/tabs, and the ones
+                        // word must itself be
+                        // followed by spaces/tabs,
+                        // so "twenty-zero",
+                        // "twenty-ten",
+                        // "twenty--one",
+                        // "twenty- one", and
+                        // "twenty-one-two" never
+                        // match here (the tens word
+                        // alone then fails on what
+                        // follows it).
+                        if (kValues[w] >= 20 &&
+                            kValues[w] % 10 == 0 &&
+                            (after == '-' ||
+                             after == ' ' ||
+                             after == '\t')) {
+                            size_t ones_at =
+                                at + word.size();
+                            if (after == '-') {
+                                ++ones_at;
+                            } else {
+                                while (ones_at < end &&
+                                       (value[ones_at] ==
+                                            ' ' ||
+                                        value[ones_at] ==
+                                            '\t'))
+                                    ++ones_at;
+                            }
+                            static const char* const
+                                kOnes[] = {
+                                    "one", "two",
+                                    "three", "four",
+                                    "five", "six",
+                                    "seven", "eight",
+                                    "nine"};
+                            for (size_t o = 0; o < 9;
+                                 ++o) {
+                                const std::string ones =
+                                    kOnes[o];
+                                if (ones_at +
+                                        ones.size() >=
+                                    end)
+                                    continue;
+                                bool ones_match = true;
+                                for (size_t i = 0;
+                                     i < ones.size();
+                                     ++i) {
+                                    char c = value
+                                        [ones_at + i];
+                                    if (c >= 'A' &&
+                                        c <= 'Z')
+                                        c = static_cast<
+                                            char>(
+                                            c - 'A' +
+                                            'a');
+                                    if (c != ones[i]) {
+                                        ones_match =
+                                            false;
+                                        break;
+                                    }
+                                }
+                                if (!ones_match)
+                                    continue;
+                                const char ones_after =
+                                    value[ones_at +
+                                          ones.size()];
+                                if (ones_after == ' ' ||
+                                    ones_after ==
+                                        '\t')
+                                    return {
+                                        ones_at - at +
+                                            ones.size(),
+                                        kValues[w] +
+                                            o + 1};
+                            }
+                        }
                         if (after == ' ' ||
                             after == '\t')
                             return {word.size(),
@@ -6142,11 +6227,10 @@ std::string vr_run_usage_text() {
            "\"--vr-frames\"\n"
            "are named not-a-count.\n"
            "A duration component may spell its "
-           "number one to nineteen or a tens "
-           "word twenty to ninety: "
+           "number one to ninety-nine: "
            "\"--vr-seconds=one minute and "
-           "thirty seconds\"\n"
-           "is 90 seconds and "
+           "thirty-one seconds\"\n"
+           "is 91 seconds and "
            "\"--vr-minutes=two minutes\" is 2 "
            "minutes;\n"
            "a word with no unit, hundred, and a "

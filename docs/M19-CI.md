@@ -4448,6 +4448,51 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.150 Tens-ones word number durations
+
+A duration component may spell its number
+as a tens word joined to a ones word,
+"twenty-one" through "ninety-nine" (one
+hyphen or spaces/tabs between them,
+case-insensitive), extending M19.149:
+`--vr-seconds=one minute and thirty-one
+seconds` is 91 seconds, `ninety-nine
+seconds` is 99 seconds, `ten minutes` is
+either cap, likewise the other flag forms
+and with padding/unit. The word stands
+where a component's digits would,
+spaces/tabs between it and its unit. A
+word with no unit (`twenty-one`), one
+glued to its unit or itself (`twentyone
+seconds`), a doubled word, one after a
+number, a fraction with it (`twenty-one.5
+seconds`), one before digits, a leading
+plus before it, a tens word joined to
+zero/ten/a teen word (`twenty-zero
+seconds`, `twenty-ten seconds`,
+`twenty-thirteen seconds`), a doubled or
+spaced hyphen (`twenty--one seconds`,
+`twenty- one seconds`, `twenty -one
+seconds`), a second ones word
+(`twenty-one-two seconds`), words past
+ninety-nine or for zero (`hundred
+seconds`, `zero minutes`), and `half a
+minute` stay not-a-count. All compound
+rules stand (order, at most once, exact
+to a thousandth); only the duration
+flags convert — a tens-ones form on
+`--vr-frames` stays not-a-count. Past the
+cap is the named over-cap error, never an
+overflow (`twenty-one minutes`). Usage
+text names it. Console
+`--vr-seconds=one minute and thirty-one
+seconds` exercised locally.
+
+8 new harness checks (stub 10936 / 0, SDK
+10938 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
