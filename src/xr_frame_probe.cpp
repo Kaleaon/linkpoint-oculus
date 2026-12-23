@@ -1933,6 +1933,42 @@ VrRunOptions parse_vr_run_args(
     // over-cap, never overflow ("999999h"0m");
     // "0m"0s" keeps named zero error naming the
     // value as typed.
+    // M19.139: compound components may be
+    // separated by an open parenthesis
+    // ("--vr-seconds=1 minute ( 30 seconds" is
+    // 90 seconds, "--vr-minutes=1m(30s" is 1.5
+    // minutes, "10m(0s" is either cap) — the
+    // punctuated form beside the comma, plus,
+    // semicolon, ampersand, pipe, hyphen, slash,
+    // backslash, colon, underscore, tilde, caret,
+    // asterisk, percent, hash, at-sign,
+    // exclamation, question, dollar-sign,
+    // equals-sign, less-than-sign,
+    // greater-than-sign, backtick, single-quote,
+    // and double-quote forms. The open
+    // parenthesis sits between components only:
+    // after a unit, before the next component's
+    // digits, spaces/tabs allowed around it. A
+    // leading, trailing, or doubled open
+    // parenthesis, one glued inside a component
+    // (between number and unit, "1( m30s"), one
+    // with no following component, and open
+    // parenthesis mixed with comma, plus,
+    // semicolon, ampersand, pipe, hyphen, slash,
+    // backslash, colon, underscore, tilde, caret,
+    // asterisk, percent, hash, at sign,
+    // exclamation mark, question mark, dollar
+    // sign, equals sign, less-than sign,
+    // greater-than sign, backtick, single quote,
+    // double quote, or "and" stay not-a-count.
+    // All compound rules stand (order, at most
+    // once, fraction on the last component only,
+    // exact to a thousandth); only duration
+    // flags convert — an open-paren compound on
+    // "--vr-frames" stays not-a-count. Past cap
+    // named over-cap, never overflow
+    // ("999999h(0m"); "0m(0s" keeps named zero
+    // error naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -2740,6 +2776,31 @@ VrRunOptions parse_vr_run_args(
                         // of those, leaves a
                         // non-digit next and the
                         // separator fails below.
+                        // M19.139: the separator may
+                        // instead carry an open
+                        // parenthesis after the
+                        // unit, spaces/tabs around
+                        // it, then the next
+                        // component's digits
+                        // — never mixed with comma,
+                        // plus, semicolon, ampersand,
+                        // pipe, hyphen, slash,
+                        // backslash, colon,
+                        // underscore, tilde, caret,
+                        // asterisk, percent, hash,
+                        // at sign, exclamation mark,
+                        // question mark, dollar
+                        // sign, equals sign,
+                        // less-than sign,
+                        // greater-than sign,
+                        // backtick, single quote,
+                        // double quote, or "and",
+                        // so a doubled open
+                        // parenthesis, or one
+                        // beside any of those,
+                        // leaves a non-digit next
+                        // and the separator fails
+                        // below.
                         // M19.137: the separator may
                         // instead carry a single
                         // quote after the unit,
@@ -2911,7 +2972,8 @@ VrRunOptions parse_vr_run_args(
                              value[k] == '>' ||
                              value[k] == '`' ||
                              value[k] == '\'' ||
-                             value[k] == '"')) {
+                             value[k] == '"' ||
+                             value[k] == '(')) {
                             bool spaced = false;
                             bool plus = false;
                             bool semicolon = false;
@@ -2937,6 +2999,7 @@ VrRunOptions parse_vr_run_args(
                             bool backtick = false;
                             bool single_quote = false;
                             bool double_quote = false;
+                            bool open_paren = false;
                             while (k < end &&
                                    (value[k] == ' ' ||
                                     value[k] == '\t')) {
@@ -3291,6 +3354,20 @@ VrRunOptions parse_vr_run_args(
                                     spaced = true;
                                     ++k;
                                 }
+                            } else if (k < end &&
+                                       value[k] ==
+                                           '(') {
+                                ++k;
+                                open_paren = true;
+                                spaced = false;
+                                while (k < end &&
+                                       (value[k] ==
+                                            ' ' ||
+                                        value[k] ==
+                                            '\t')) {
+                                    spaced = true;
+                                    ++k;
+                                }
                             }
                             const auto lower_at =
                                 [&value](size_t at) {
@@ -3320,6 +3397,7 @@ VrRunOptions parse_vr_run_args(
                                 !backtick &&
                                 !single_quote &&
                                 !double_quote &&
+                                !open_paren &&
                                 spaced &&
                                 k + 3 < end &&
                                 lower_at(k) == 'a' &&
@@ -5286,6 +5364,17 @@ std::string vr_run_usage_text() {
            "minutes;\n"
            "a leading/trailing/doubled "
            "double quote and a double-quote "
+           "compound on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "Compound components may be separated "
+           "by an open parenthesis: "
+           "\"--vr-seconds=1 minute ( 30 seconds\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=1m(30s\" is 1.5 "
+           "minutes;\n"
+           "a leading/trailing/doubled "
+           "open parenthesis and an open-paren "
            "compound on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
