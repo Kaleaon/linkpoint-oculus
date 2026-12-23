@@ -5297,6 +5297,51 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.149 Tens word number durations
+  (Dec 23, 2026): a duration component may
+  spell its number as a tens word,
+  "twenty" through "ninety" in tens
+  (case-insensitive), extending M19.148 —
+  `--vr-seconds=one minute and thirty
+  seconds` is 90 seconds, `ninety seconds`
+  is 90 seconds, `ten minutes` is either
+  cap (likewise the space/colon/slash/
+  single-dash/underscore/abbreviation
+  forms, with padding/unit) — instead of a
+  not-a-count fallback to the probe run;
+  `half a minute` stays not-a-count. The
+  word stands where a component's digits
+  would, spaces/tabs between it and its
+  unit. A word with no unit (`thirty`),
+  one glued to its unit (`thirtyminutes`),
+  a doubled word (`thirty thirty
+  seconds`), one after a number
+  (`1 thirty seconds`), a fraction with it
+  (`thirty.5 seconds`), one before digits
+  (`thirty 30 seconds`), a leading plus
+  before it (`+thirty seconds`), a tens
+  word joined to a ones word
+  (`twenty-one seconds`, `twenty one
+  seconds`), and words past ninety or for
+  zero (`hundred seconds`, `zero minutes`)
+  stay not-a-count. All compound rules
+  stand (order, at most once, exact to a
+  thousandth); only the duration flags
+  convert — a tens form on `--vr-frames`
+  stays not-a-count, never guessed as
+  time. Past the cap is the named over-cap
+  error, never an overflow (`twenty
+  minutes`). Plain digits and the article/
+  one-to-nineteen/joined/spaced/conjoined/
+  punctuated compounds unchanged; after
+  `--` ignored. Usage text names it. 8 new
+  harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console
+  `--vr-seconds=one minute and thirty seconds`
+  exercised locally. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

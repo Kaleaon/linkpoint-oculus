@@ -4409,6 +4409,45 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.149 Tens word number durations
+
+A duration component may spell its number
+as a tens word, "twenty" through "ninety"
+in tens (case-insensitive), extending
+M19.148: `--vr-seconds=one minute and
+thirty seconds` is 90 seconds,
+`ninety seconds` is 90 seconds,
+`ten minutes` is either cap, likewise the
+other flag forms and with padding/unit.
+The word stands where a component's
+digits would, spaces/tabs between it and
+its unit. A word with no unit (`thirty`),
+one glued to its unit (`thirtyminutes`),
+a doubled word (`thirty thirty seconds`),
+one after a number (`1 thirty seconds`),
+a fraction with it (`thirty.5 seconds`),
+one before digits (`thirty 30 seconds`),
+a leading plus before it (`+thirty
+seconds`), a tens word joined to a ones
+word (`twenty-one seconds`, `twenty one
+seconds`), words past ninety or for zero
+(`hundred seconds`, `zero minutes`), and
+`half a minute` stay not-a-count. All
+compound rules stand (order, at most
+once, exact to a thousandth); only the
+duration flags convert — a tens form on
+`--vr-frames` stays not-a-count. Past the
+cap is the named over-cap error, never an
+overflow (`twenty minutes`). Usage text
+names it. Console
+`--vr-seconds=one minute and thirty seconds`
+exercised locally.
+
+8 new harness checks (stub 10928 / 0, SDK
+10930 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
