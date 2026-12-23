@@ -1299,6 +1299,30 @@ VrRunOptions parse_vr_run_args(
     // never overflow ("999999h&0m"); "0m&0s"
     // keeps named zero error naming the value
     // as typed.
+    // M19.118: compound components may be
+    // separated by a pipe
+    // ("--vr-seconds=1 minute | 30 seconds" is
+    // 90 seconds, "--vr-minutes=1m|30s" is 1.5
+    // minutes, "10m|0s" is either cap) — the
+    // punctuated form beside the comma, plus,
+    // semicolon, and ampersand forms. The pipe
+    // sits between components only: after a
+    // unit, before the next component's digits,
+    // spaces/tabs allowed around it. A leading,
+    // trailing, or doubled pipe, a pipe glued
+    // inside a component (between number and
+    // unit, "1| m30s"), a pipe with no following
+    // component, and pipe mixed with comma,
+    // plus, semicolon, ampersand, or "and" stay
+    // not-a-count. All compound rules stand
+    // (order, at most once, fraction on the
+    // last component only, exact to a
+    // thousandth); only duration flags convert
+    // — a pipe compound on "--vr-frames" stays
+    // not-a-count. Past cap named over-cap,
+    // never overflow ("999999h|0m"); "0m|0s"
+    // keeps named zero error naming the value
+    // as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1908,17 +1932,30 @@ VrRunOptions parse_vr_run_args(
                         // beside any of those, leaves
                         // a non-digit next and the
                         // separator fails below.
+                        // M19.118: the separator may
+                        // instead carry a pipe after
+                        // the unit, spaces/tabs
+                        // around it, then the next
+                        // component's digits — never
+                        // mixed with comma, plus,
+                        // semicolon, ampersand, or
+                        // "and", so a doubled pipe,
+                        // or one beside any of those,
+                        // leaves a non-digit next and
+                        // the separator fails below.
                         if (k < end &&
                             (value[k] == ' ' ||
                              value[k] == '\t' ||
                              value[k] == ',' ||
                              value[k] == '+' ||
                              value[k] == ';' ||
-                             value[k] == '&')) {
+                             value[k] == '&' ||
+                             value[k] == '|')) {
                             bool spaced = false;
                             bool plus = false;
                             bool semicolon = false;
                             bool ampersand = false;
+                            bool pipe = false;
                             while (k < end &&
                                    (value[k] == ' ' ||
                                     value[k] == '\t')) {
@@ -1979,6 +2016,20 @@ VrRunOptions parse_vr_run_args(
                                     spaced = true;
                                     ++k;
                                 }
+                            } else if (k < end &&
+                                       value[k] ==
+                                           '|') {
+                                ++k;
+                                pipe = true;
+                                spaced = false;
+                                while (k < end &&
+                                       (value[k] ==
+                                            ' ' ||
+                                        value[k] ==
+                                            '\t')) {
+                                    spaced = true;
+                                    ++k;
+                                }
                             }
                             const auto lower_at =
                                 [&value](size_t at) {
@@ -1992,7 +2043,8 @@ VrRunOptions parse_vr_run_args(
                                     return c;
                                 };
                             if (!plus && !semicolon &&
-                                !ampersand && spaced &&
+                                !ampersand && !pipe &&
+                                spaced &&
                                 k + 3 < end &&
                                 lower_at(k) == 'a' &&
                                 lower_at(k + 1) ==
@@ -3740,6 +3792,16 @@ std::string vr_run_usage_text() {
            "minutes;\n"
            "a leading/trailing/doubled ampersand "
            "and an ampersand compound on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "Compound components may be separated "
+           "by a pipe: "
+           "\"--vr-seconds=1 minute | 30 seconds\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=1m|30s\" is 1.5 "
+           "minutes;\n"
+           "a leading/trailing/doubled pipe "
+           "and a pipe compound on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
