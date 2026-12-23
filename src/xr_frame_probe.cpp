@@ -1080,6 +1080,29 @@ VrRunOptions parse_vr_run_args(
     // M19.107 check that pinned "0:01:30:00" as a
     // third colon now pins a fourth colon there:
     // that value is a days clock past the cap.
+    // M19.109: a clock duration may carry weeks
+    // ("--vr-seconds=0:00:00:01:30" is 90 seconds,
+    // "--vr-minutes=0:00:00:01:30" is 1.5 minutes,
+    // "0:00:00:10:00" is either cap) — the
+    // W:DD:HH:MM:SS form generated scripts emit
+    // beside D:HH:MM:SS. Weeks any digits, then
+    // exactly two day digits 00-06, two hour
+    // digits 00-23, two minute and two second
+    // digits each 00-59, optional fraction (<=3
+    // digits) after the seconds; only duration
+    // flags convert. Only exact-to-a-thousandth
+    // converts ("0:00:00:00:01" of a minute stays
+    // not-a-count); a fifth colon, one/three
+    // day/hour/minute/second digits, days past 6,
+    // hours past 23, minutes/seconds past 59, a
+    // missing side, interior whitespace, trailing
+    // point stay not-a-count. Past cap named
+    // over-cap, never overflow
+    // ("999999:00:00:00:00", "1:00:00:00:00");
+    // "0:00:00:00:00" keeps named zero error. The
+    // M19.108 checks that pinned "0:00:01:30:00"
+    // as a fourth colon now pin a fifth colon
+    // there: that value is a weeks clock past cap.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1878,8 +1901,14 @@ VrRunOptions parse_vr_run_args(
                         : std::string::npos;
                 const bool has_days =
                     colon3 < end;
-                if (has_days &&
-                    value.find(':', colon3 + 1) < end)
+                const size_t colon4 =
+                    has_days
+                        ? value.find(':', colon3 + 1)
+                        : std::string::npos;
+                const bool has_weeks =
+                    colon4 < end;
+                if (has_weeks &&
+                    value.find(':', colon4 + 1) < end)
                     return false;
                 uint64_t clock_lead = 0;
                 for (size_t k = start; k < colon; ++k) {
@@ -1890,6 +1919,7 @@ VrRunOptions parse_vr_run_args(
                             clock_lead * 10 +
                             static_cast<uint64_t>(c - '0');
                 }
+                uint64_t clock_days = 0;
                 uint64_t clock_hours = 0;
                 uint64_t clock_minutes = clock_lead;
                 size_t k = colon + 1;
@@ -1898,8 +1928,8 @@ VrRunOptions parse_vr_run_args(
                              uint64_t limit,
                              uint64_t& field) {
                         // Exactly two digits, at most
-                        // the field's limit (23 hours,
-                        // 59 minutes/seconds).
+                        // the field's limit (6 days, 23
+                        // hours, 59 minutes/seconds).
                         if (field_end != pos + 2 ||
                             value[pos] < '0' ||
                             value[pos] > '9' ||
@@ -1914,7 +1944,24 @@ VrRunOptions parse_vr_run_args(
                                 value[pos + 1] - '0');
                         return field <= limit;
                     };
-                if (has_days) {
+                if (has_weeks) {
+                    // W:DD:HH:MM:SS — days exactly
+                    // two digits 00-06, hours exactly
+                    // two digits 00-23, then minutes
+                    // exactly two digits 00-59.
+                    if (!clock_field(k, colon2, 6,
+                                     clock_days))
+                        return false;
+                    k = colon2 + 1;
+                    if (!clock_field(k, colon3, 23,
+                                     clock_hours))
+                        return false;
+                    k = colon3 + 1;
+                    if (!clock_field(k, colon4, 59,
+                                     clock_minutes))
+                        return false;
+                    k = colon4 + 1;
+                } else if (has_days) {
                     // D:HH:MM:SS — hours exactly two
                     // digits 00-23, then minutes
                     // exactly two digits 00-59.
@@ -1966,12 +2013,16 @@ VrRunOptions parse_vr_run_args(
                     frac_milli = frac_milli * 10 +
                         static_cast<uint64_t>(c - '0');
                 const uint64_t total_milli_seconds =
-                    ((has_days
-                          ? clock_lead * 86400 +
+                    ((has_weeks
+                          ? clock_lead * 604800 +
+                                clock_days * 86400 +
                                 clock_hours * 3600
-                          : has_hours
-                                ? clock_lead * 3600
-                                : 0) +
+                          : has_days
+                                ? clock_lead * 86400 +
+                                      clock_hours * 3600
+                                : has_hours
+                                      ? clock_lead * 3600
+                                      : 0) +
                      clock_minutes * 60 + clock_seconds) *
                         1000 +
                     frac_milli;
@@ -3201,6 +3252,13 @@ std::string vr_run_usage_text() {
            "is 90 seconds and "
            "\"--vr-minutes=0:00:01:30\" is 1.5 minutes;\n"
            "hours past 23 and a days clock on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A clock duration may carry weeks: "
+           "\"--vr-seconds=0:00:00:01:30\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=0:00:00:01:30\" is 1.5 minutes;\n"
+           "days past 6 and a weeks clock on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }

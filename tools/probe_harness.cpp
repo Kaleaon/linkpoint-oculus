@@ -8388,7 +8388,7 @@ int main(int argc, char** argv) {
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=0:01:5"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=0:00:01:30:00"})) &&
+                      {"--vr-seconds=0:00:00:01:30:00"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-minutes=0:00:01"})) &&
                   falls_back(parse_vr_run_args(
@@ -8498,7 +8498,7 @@ int main(int argc, char** argv) {
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=0:00:1:30"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=0:00:01:30:00"})) &&
+                      {"--vr-seconds=0:00:00:01:30:00"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-minutes=0:00:00:01"})) &&
                   falls_back(parse_vr_run_args(
@@ -8520,6 +8520,119 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: clock days after --, usage");
+
+        // M19.109: a clock duration may carry weeks.
+        check(parse_vr_run_args(
+                  {"--vr-seconds=0:00:00:01:30"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds", "0:00:00:00:30"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0:00:00:10:00"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: clock weeks seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=0:00:00:01:30"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:0:00:00:01:30"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes", "0:00:00:00:30"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-s=0:00:00:01:30"})
+                          .frames == 8100,
+              "vrrun: clock weeks minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +0:00:00:01:30 s "})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=+0:00:00:01:30m"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0:00:00:01:30.5"})
+                          .frames == 8145 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=00:00:00:01:30"})
+                          .frames == 8100,
+              "vrrun: clock weeks plus/unit/frac");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=0:00:00:10:00"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0:00:01:30"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0:01:30"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: clock weeks cap/plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=0:00:00:10:01"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0:00:00:10:01"})
+                          .error.find("'0:00:00:10:01'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1:00:00:00:00"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=999999:00:00:00:00"})),
+              "vrrun: clock weeks over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=0:00:00:00:00"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0:00:00:00:00"})
+                          .error.find(
+                              "'0:00:00:00:00' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0:00:00:00:00"})),
+              "vrrun: clock weeks zero named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=0:00:00:01:30"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0:07:00:00:00"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0:00:24:00:00"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0:00:00:60:00"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0:00:00:00:60"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0:0:00:01:30"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0:000:00:01:30"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0:00:0:01:30"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0:00:00:01:30:00"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0:00:00:00:01"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=:00:00:01:30"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0:00:00:01:"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0:00:00:01:30."})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=0 :00:00:01:30"})),
+              "vrrun: malformed clock weeks refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=0:00:00:01:30"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-seconds=0:00:00:01:30") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: clock weeks after --, usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
