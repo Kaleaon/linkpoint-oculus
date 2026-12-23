@@ -3587,6 +3587,42 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.111 Space-separated compound durations
+  (Dec 22, 2026): a compound duration may
+  separate its components with spaces/tabs —
+  `--vr-seconds=1m 30s` is 90 seconds,
+  `--vr-minutes=1m 30s` is 1.5 minutes,
+  `10m 0s` is either cap (likewise the space/
+  colon/slash/single-dash/underscore/
+  abbreviation forms, with plus/padding/unit)
+  — instead of a not-a-count fallback to the
+  probe run. One or more spaces/tabs between
+  components only: after a unit, before the
+  next component's digits; never between a
+  number and its unit (`1 m30s`, `1m 30 s` stay
+  not-a-count), and a separator with no
+  following component is not an empty
+  component. All compound rules stand (order,
+  at most once, fraction on the last component
+  only, exact to a thousandth); only the
+  duration flags convert — a spaced compound
+  on `--vr-frames` stays not-a-count, never
+  guessed as time. Past the cap is the named
+  over-cap error, never an overflow, however
+  large a component (`999999h 0m`); `0m 0s`
+  keeps its named zero error naming the value
+  as typed. The earlier harness checks that
+  pinned spaced compounds as malformed now pin
+  a space inside a component there. Joined
+  compound and plain digits unchanged; after
+  `--` ignored. Usage text names it. 8 new
+  harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console
+  `--vr-seconds=1m 30s` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

@@ -6428,7 +6428,7 @@ int main(int argc, char** argv) {
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=1m30.s"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=1m 30s"})) &&
+                      {"--vr-seconds=1 m30s"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=1x"})) &&
                   falls_back(parse_vr_run_args(
@@ -6521,7 +6521,7 @@ int main(int argc, char** argv) {
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=10ms"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=1s 500ms"})) &&
+                      {"--vr-seconds=1 s500ms"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-minutes=60s"})) &&
                   falls_back(parse_vr_run_args(
@@ -6623,7 +6623,7 @@ int main(int argc, char** argv) {
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=10000us"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=1s 500000us"})) &&
+                      {"--vr-seconds=1 s500000us"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=us"})),
               "vrrun: malformed microsecond refused");
@@ -6747,7 +6747,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=10000000ns"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds="
-                       "1s 500000000ns"})) &&
+                       "1 s500000000ns"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=ns"})),
               "vrrun: malformed nanosecond refused");
@@ -6875,7 +6875,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=10000000000ps"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds="
-                       "1s 500000000000ps"})) &&
+                       "1 s500000000000ps"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=ps"})),
               "vrrun: malformed picosecond refused");
@@ -7003,7 +7003,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=10000000000000fs"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds="
-                       "1s 500000000000000fs"})) &&
+                       "1 s500000000000000fs"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=fs"})),
               "vrrun: malformed femtosecond refused");
@@ -7131,7 +7131,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=10000000000000000as"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds="
-                       "1s 500000000000000000as"})) &&
+                       "1 s500000000000000000as"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=as"})),
               "vrrun: malformed attosecond refused");
@@ -7259,7 +7259,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=10000000000000000000zs"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds="
-                       "1s 500000000000000000000zs"})) &&
+                       "1 s500000000000000000000zs"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=zs"})),
               "vrrun: malformed zeptosecond refused");
@@ -7387,7 +7387,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=10000000000000000000000ys"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds="
-                       "1s 500000000000000000000000ys"})) &&
+                       "1 s500000000000000000000000ys"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=ys"})),
               "vrrun: malformed yoctosecond refused");
@@ -7515,7 +7515,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=10000000000000000000000000rs"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds="
-                       "1s 500000000000000000000000000rs"})) &&
+                       "1 s500000000000000000000000000rs"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=rs"})),
               "vrrun: malformed rontosecond refused");
@@ -7643,7 +7643,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=10000000000000000000000000000qs"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds="
-                       "1s 500000000000000000000000000000qs"})) &&
+                       "1 s500000000000000000000000000000qs"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=qs"})),
               "vrrun: malformed quectosecond refused");
@@ -7753,7 +7753,7 @@ int main(int argc, char** argv) {
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=0.1ds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=1s 5ds"})) &&
+                      {"--vr-seconds=1 s5ds"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=ds"})),
               "vrrun: malformed decisecond refused");
@@ -7863,7 +7863,7 @@ int main(int argc, char** argv) {
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=0.1cs"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=1s 50cs"})) &&
+                      {"--vr-seconds=1 s50cs"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=cs"})),
               "vrrun: malformed centisecond refused");
@@ -7969,7 +7969,7 @@ int main(int argc, char** argv) {
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=0.0001d"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=0d 1m30s"})) &&
+                      {"--vr-seconds=0 d1m30s"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=d"})),
               "vrrun: malformed day refused");
@@ -8072,7 +8072,7 @@ int main(int argc, char** argv) {
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=0.0001w"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=0w 1m30s"})) &&
+                      {"--vr-seconds=0 w1m30s"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=w"})),
               "vrrun: malformed week refused");
@@ -8181,7 +8181,7 @@ int main(int argc, char** argv) {
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=0.0001fn"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=0fn 1m30s"})) &&
+                      {"--vr-seconds=0 fn1m30s"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=fn"})),
               "vrrun: malformed fortnight refused");
@@ -8758,6 +8758,109 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: clock fortnights after --, usage");
+
+        // M19.111: a compound duration may separate
+        // its components with spaces/tabs.
+        check(parse_vr_run_args({"--vr-seconds=1m 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds", "0m 30s"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=10m 0s"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: spaced compound seconds");
+        check(parse_vr_run_args({"--vr-minutes=1m 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args({"/vr_seconds:1m 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes", "0m 30s"})
+                          .frames == 2700 &&
+                  parse_vr_run_args({"--vr-s=1m 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr_seconds=1m 30s"})
+                          .frames == 8100,
+              "vrrun: spaced compound minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +1M 30S "})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=1minute 30seconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0hr 1min 30sec"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m \t 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m 30.5s"})
+                          .frames == 8145,
+              "vrrun: spaced compound plus/padded/case/"
+              "long/fraction");
+        check(parse_vr_run_args({"--vr-minutes=10m 0s"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args({"--vr-seconds=1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args({"--vr-seconds=60"})
+                          .frames == 5400 &&
+                  parse_vr_run_args({"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: spaced compound cap/plain "
+              "unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=10m 1s"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=10m 1s"})
+                          .error.find("'10m 1s'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=999999h 0m"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1h 0m"})),
+              "vrrun: spaced compound over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=0m 0s"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0m 0s"})
+                          .error.find("'0m 0s' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0m 0s"})),
+              "vrrun: spaced compound zero named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=1m 30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1 m30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m 30 s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=30s 1m"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m 1m"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m 30"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1.5m 30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0m 1s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m +30s"})),
+              "vrrun: malformed spaced compound "
+              "refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=1m 30s"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-seconds=1m 30s") !=
+                      std::string::npos &&
+                  parse_vr_run_args({"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: spaced compound after --, usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

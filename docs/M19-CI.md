@@ -3053,6 +3053,35 @@ limit); CMake now compiles the harness with
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.111 Space-separated compound durations
+
+A compound duration may separate its
+components with spaces/tabs:
+`--vr-seconds=1m 30s` is 90 seconds and
+`--vr-minutes=1m 30s` is 1.5 minutes,
+`10m 0s` is either cap, likewise the other
+flag forms and with plus/padding/unit. One
+or more spaces/tabs between components only:
+after a unit, before the next component's
+digits; never between a number and its unit
+(`1 m30s`, `1m 30 s` stay not-a-count), and a
+separator with no following component is not
+an empty component. All compound rules stand
+(order, at most once, fraction on the last
+component only, exact to a thousandth); only
+the duration flags convert — a spaced
+compound on `--vr-frames` stays not-a-count.
+Past the cap is the named over-cap error,
+never an overflow; `0m 0s` keeps its named
+zero error naming the value as typed. Usage
+text names it. Console
+`--vr-seconds=1m 30s` exercised locally.
+
+8 new harness checks (stub 10629 / 0, SDK
+10626 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

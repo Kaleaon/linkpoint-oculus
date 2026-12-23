@@ -1129,6 +1129,29 @@ VrRunOptions parse_vr_run_args(
     // that pinned "0:00:00:01:30:00" as a fifth
     // colon now pin a sixth colon there: that
     // value is a fortnights clock past cap.
+    // M19.111: a compound duration may separate
+    // its components with spaces/tabs
+    // ("--vr-seconds=1m 30s" is 90 seconds,
+    // "--vr-minutes=1m 30s" is 1.5 minutes,
+    // "10m 0s" is either cap) — the systemd-style
+    // form generated scripts emit beside the
+    // joined form. One or more spaces/tabs
+    // between components only: after a unit,
+    // before the next component's digits; never
+    // between a number and its unit ("1 m30s",
+    // "1m 30 s" stay not-a-count), and a
+    // separator with no following component is
+    // not an empty component. All compound rules
+    // stand (order, at most once, fraction on
+    // the last component only, exact to a
+    // thousandth); only duration flags convert —
+    // a spaced compound on "--vr-frames" stays
+    // not-a-count. Past cap named over-cap,
+    // never overflow ("999999h 0m"); "0m 0s"
+    // keeps named zero error naming the value
+    // as typed. The earlier checks that pinned
+    // spaced compounds as malformed now pin a
+    // space inside a component there.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1669,6 +1692,27 @@ VrRunOptions parse_vr_run_args(
                                     (whole * 1000 +
                                      frac_milli) *
                                     per_unit;
+                        }
+                        // M19.111: spaces/tabs may
+                        // separate components — after
+                        // a unit, before the next
+                        // component's digits only. A
+                        // separator not followed by
+                        // digits is not an empty
+                        // component.
+                        if (k < end &&
+                            (value[k] == ' ' ||
+                             value[k] == '\t')) {
+                            while (k < end &&
+                                   (value[k] == ' ' ||
+                                    value[k] == '\t'))
+                                ++k;
+                            if (k >= end ||
+                                value[k] < '0' ||
+                                value[k] > '9') {
+                                compound = false;
+                                break;
+                            }
                         }
                     }
                     if (compound && k == end &&
@@ -3330,6 +3374,14 @@ std::string vr_run_usage_text() {
            "minutes;\n"
            "weeks past 1 and a fortnights clock on "
            "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A compound duration may separate "
+           "components with spaces: "
+           "\"--vr-seconds=1m 30s\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=1m 30s\" is 1.5 minutes;\n"
+           "a space inside a component and a spaced "
+           "compound on \"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
 
