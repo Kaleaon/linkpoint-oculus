@@ -15451,6 +15451,153 @@ int main(int argc, char** argv) {
                           .frames == 5400,
               "vrrun: period compound after --, "
               "usage");
+        // M19.146: a duration component may use
+        // the article "a"/"an" as the number one.
+        check(parse_vr_run_args(
+                  {"--vr-seconds=a minute"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "a second"})
+                          .frames == 90 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=A Minute"})
+                          .frames == 5400,
+              "vrrun: article duration seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=a minute"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:a minute"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes", "a minute"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-s=a minute"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr_seconds=a\tminute"})
+                          .frames == 5400,
+              "vrrun: article duration "
+              "minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=a minute and "
+                   "30 seconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a minute "
+                       "30 seconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1 minute and "
+                       "a second"})
+                          .frames == 5490 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a minute and "
+                       "a second"})
+                          .frames == 5490 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a minute, and "
+                       "30 seconds"})
+                          .frames == 8100,
+              "vrrun: article compound");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=a minute and "
+                   "540 seconds"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=+60"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=54_000"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=6_0"})),
+              "vrrun: article cap/"
+              "plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=an hour"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=an hour"})
+                          .error.find(
+                              "'an hour' exceeds") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=an hour"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a minute and "
+                       "541 seconds"})),
+              "vrrun: article over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=a second"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a "
+                       "millisecond"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=half a "
+                       "minute"})),
+              "vrrun: article exactness/"
+              "half refused");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=a minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=aminute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=an"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a a minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=an a hour"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1 a minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a.5 minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a .5 "
+                       "minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a 30 "
+                       "seconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=+a minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a minute and "
+                       "a"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a minute and "
+                       "an hour"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a minute a "
+                       "minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a frame"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=a minute "
+                       "and"})),
+              "vrrun: malformed article "
+              "refused");
+        check(!parse_vr_run_args(
+                   {"--",
+                    "--vr-seconds=a minute and "
+                    "30 seconds"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-seconds=a minute and "
+                      "30 seconds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: article after --, "
+              "usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

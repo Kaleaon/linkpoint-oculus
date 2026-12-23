@@ -4295,6 +4295,43 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.146 Article-as-one durations
+
+A duration component may use the article
+"a" or "an" (case-insensitive, either
+article before any unit) as the number
+one: `--vr-minutes=a minute` is 1 minute,
+`--vr-seconds=a minute` is 60 seconds,
+`a minute and 30 seconds` and
+`a minute 30 seconds` are 90 seconds,
+`1 minute and a second` is 61, likewise
+the other flag forms and with
+padding/unit. The article stands where a
+component's digits would, spaces/tabs
+between it and its unit. An article with
+no unit (`a`, `an`), one glued to its
+unit (`aminute`), a doubled article
+(`a a minute`), one after a number
+(`1 a minute`), a fraction with it
+(`a.5 minute`), one before digits
+(`a 30 seconds`), a leading plus before
+it (`+a minute`), and `half a minute`
+stay not-a-count. All compound rules
+stand (order, at most once, exact to a
+thousandth); only the duration flags
+convert — an article form on
+`--vr-frames` stays not-a-count. Past the
+cap is the named over-cap error, never an
+overflow (`an hour` on either duration
+flag). Usage text names it. Console
+`--vr-seconds=a minute and 30 seconds`
+exercised locally.
+
+8 new harness checks (stub 10904 / 0, SDK
+10906 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -2210,6 +2210,31 @@ VrRunOptions parse_vr_run_args(
     // over-cap, never overflow ("999999h.0m");
     // "0m.0s" keeps named zero error naming the
     // value as typed.
+    // M19.146: a duration component may use the
+    // article "a" or "an" (case-insensitive,
+    // either article before any unit) as the
+    // number one ("--vr-minutes=a minute" is 1
+    // minute, "--vr-seconds=a minute" is 60
+    // seconds, "a minute and 30 seconds" and
+    // "a minute 30 seconds" are 90, "1 minute
+    // and a second" is 61) — the way a duration
+    // is typed in words. The article stands
+    // where a component's digits would, with
+    // spaces/tabs between it and its unit, and
+    // every compound rule stands (order, at most
+    // once, exact to a thousandth); only the
+    // duration flags convert — an article form
+    // on "--vr-frames" stays not-a-count. An
+    // article with no unit ("a", "an"), one
+    // glued to its unit ("aminute"), a doubled
+    // article ("a a minute"), one after a number
+    // ("1 a minute"), a fraction with it
+    // ("a.5 minute"), one before digits
+    // ("a 30 seconds"), a leading plus before it
+    // ("+a minute"), and "half a minute" stay
+    // not-a-count. Past the cap is the named
+    // over-cap error, never an overflow
+    // ("an hour" on either duration flag).
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -2371,10 +2396,46 @@ VrRunOptions parse_vr_run_args(
                 // grouped, radix, ratio, percent, clock,
                 // and own-unit-suffix counts keep their
                 // exact prior behaviour.
+                // M19.146: an article at a
+                // component's start, followed by
+                // spaces/tabs, is the number one;
+                // its length, or 0 when there is
+                // none. A glued article ("aminute")
+                // is one word and never matches.
+                const auto article_at =
+                    [&value, end](size_t at) -> size_t {
+                    const auto lower =
+                        [&value](size_t i) {
+                            const char c = value[i];
+                            return c >= 'A' && c <= 'Z'
+                                ? static_cast<char>(
+                                      c - 'A' + 'a')
+                                : c;
+                        };
+                    if (at >= end || lower(at) != 'a')
+                        return 0;
+                    if (at + 1 < end &&
+                        (value[at + 1] == ' ' ||
+                         value[at + 1] == '\t'))
+                        return 1;
+                    if (at + 2 < end &&
+                        lower(at + 1) == 'n' &&
+                        (value[at + 2] == ' ' ||
+                         value[at + 2] == '\t'))
+                        return 2;
+                    return 0;
+                };
                 size_t cmp = start;
-                if (value[cmp] == '+') ++cmp;
-                if (cmp < end && value[cmp] >= '0' &&
-                    value[cmp] <= '9') {
+                bool cmp_plus = false;
+                if (value[cmp] == '+') {
+                    cmp_plus = true;
+                    ++cmp;
+                }
+                if (cmp < end &&
+                    ((value[cmp] >= '0' &&
+                      value[cmp] <= '9') ||
+                     (!cmp_plus &&
+                      article_at(cmp) > 0))) {
                     static const char* const
                         kFortnightWords[] = {
                             "fortnights", "fortnight",
@@ -2460,6 +2521,7 @@ VrRunOptions parse_vr_run_args(
                     int last_order = -1;
                     int components = 0;
                     bool fraction_seen = false;
+                    bool article_used = false;
                     bool compound = true;
                     uint64_t total_milli_seconds = 0;
                     while (k < end) {
@@ -2470,6 +2532,25 @@ VrRunOptions parse_vr_run_args(
                         uint64_t whole = 0;
                         bool any_digit = false;
                         std::string whole_digits;
+                        // M19.146: an article here is
+                        // the number one, digit string
+                        // included so the sub-millisecond
+                        // exactness checks see the same
+                        // component as a typed "1". The
+                        // spaces/tabs after it are the
+                        // number-to-unit separator below;
+                        // a following word that is no
+                        // unit (a second article, digits,
+                        // a fraction point) fails there.
+                        const size_t article =
+                            article_at(k);
+                        if (article > 0) {
+                            article_used = true;
+                            whole = 1;
+                            any_digit = true;
+                            whole_digits = "1";
+                            k += article;
+                        }
                         for (; k < end; ++k) {
                             const char c = value[k];
                             if (c < '0' || c > '9') break;
@@ -3931,9 +4012,16 @@ VrRunOptions parse_vr_run_args(
                                             '\t'))
                                     ++k;
                             }
+                            // M19.146: the next
+                            // component may open with
+                            // an article instead of
+                            // digits ("1 minute and a
+                            // second"); anything else
+                            // non-digit fails here.
                             if (k >= end ||
-                                value[k] < '0' ||
-                                value[k] > '9') {
+                                ((value[k] < '0' ||
+                                  value[k] > '9') &&
+                                 article_at(k) == 0)) {
                                 compound = false;
                                 break;
                             }
@@ -3954,7 +4042,13 @@ VrRunOptions parse_vr_run_args(
                         // lone seconds suffix on the
                         // minutes flag, keep the
                         // M19.79 parse below.
+                        // M19.146: an article component
+                        // converts here even when lone
+                        // and own-unit ("a minute" on
+                        // the minutes flag); the parse
+                        // below has no article form.
                         const bool lone_own =
+                            !article_used &&
                             components == 1 &&
                             ((minutes_flag &&
                               (last_order == 4 ||
@@ -5956,6 +6050,17 @@ std::string vr_run_usage_text() {
            "a leading/trailing/doubled "
            "period and a period "
            "compound on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A duration component may use the "
+           "article \"a\" or \"an\" as one: "
+           "\"--vr-seconds=a minute and 30 "
+           "seconds\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=a minute\" is 1 "
+           "minute;\n"
+           "an article with no unit and an "
+           "article form on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
