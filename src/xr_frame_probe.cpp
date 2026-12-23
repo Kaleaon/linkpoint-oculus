@@ -2235,11 +2235,15 @@ VrRunOptions parse_vr_run_args(
     // not-a-count. Past the cap is the named
     // over-cap error, never an overflow
     // ("an hour" on either duration flag).
-    // M19.147-M19.150: a duration component
+    // M19.147-M19.151: a duration component
     // may spell its number as a word, "one"
-    // through "ninety-nine" (tens word alone
-    // or joined to a ones word by a hyphen
-    // or spaces/tabs; case-insensitive),
+    // through "nine hundred ninety-nine"
+    // (tens word alone or joined to a ones
+    // word by a hyphen or spaces/tabs; a
+    // ones word or article before "hundred",
+    // with an optional remainder one through
+    // ninety-nine after spaces/tabs or after
+    // "and"; case-insensitive),
     // beside the article form
     // ("--vr-seconds=one minute and
     // thirty-one seconds" is 91 seconds,
@@ -2263,12 +2267,19 @@ VrRunOptions parse_vr_run_args(
     // teen word ("twenty-zero seconds",
     // "twenty-ten seconds"), a doubled or
     // spaced hyphen ("twenty--one seconds",
-    // "twenty- one seconds"), and words past
-    // ninety-nine or for zero ("hundred
+    // "twenty- one seconds"), a bare or
+    // mis-multiplied hundred ("hundred
+    // seconds", "zero hundred seconds", "ten
+    // hundred seconds"), a hundred with a
+    // zero or missing remainder ("one hundred
+    // zero seconds", "one hundred and
+    // seconds"), and words past nine hundred
+    // ninety-nine or for zero ("one thousand
     // seconds", "zero minutes") stay
     // not-a-count. Past the cap is the named
     // over-cap error, never an overflow
-    // ("twenty-one minutes", "one hour").
+    // ("twenty-one minutes", "one hour", "six
+    // hundred one seconds").
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -2430,19 +2441,25 @@ VrRunOptions parse_vr_run_args(
                 // grouped, radix, ratio, percent, clock,
                 // and own-unit-suffix counts keep their
                 // exact prior behaviour.
-                // M19.146-M19.150: a word number
+                // M19.146-M19.151: a word number
                 // at a component's start, followed
                 // by spaces/tabs — the article
-                // "a"/"an" or "one".."ninety-nine"
-                // (a tens word alone or joined to
-                // a ones word by one hyphen or by
-                // spaces/tabs) — as (length,
-                // value), or (0, 0) when there is
-                // none. A glued word ("aminute",
-                // "oneminute", "twentyone") is one
+                // "a"/"an" or "one".."nine hundred
+                // ninety-nine" (a tens word alone
+                // or joined to a ones word by one
+                // hyphen or by spaces/tabs; a ones
+                // word or article joined to
+                // "hundred" by one hyphen or by
+                // spaces/tabs, then an optional
+                // remainder "one".."ninety-nine"
+                // after spaces/tabs or after
+                // "and") — as (length, value), or
+                // (0, 0) when there is none. A glued
+                // word ("aminute", "oneminute",
+                // "twentyone", "onehundred") is one
                 // word and never matches, nor does
                 // a longer word it prefixes
-                // ("ones", "tenfold").
+                // ("ones", "tenfold", "hundreds").
                 const auto word_number_at =
                     [&value, end](size_t at)
                     -> std::pair<size_t, uint64_t> {
@@ -2467,6 +2484,231 @@ VrRunOptions parse_vr_run_args(
                          13, 14, 15, 16, 17, 18,
                          19, 20, 30, 40, 50, 60,
                          70, 80, 90};
+                    // M19.151: a hundred word
+                    // number — a ones word or the
+                    // article ("a hundred", "one
+                    // hundred", "nine hundred")
+                    // joined to "hundred" by one
+                    // hyphen or by spaces/tabs,
+                    // then an optional remainder
+                    // one..ninety-nine after
+                    // spaces/tabs, with or without
+                    // "and" ("one hundred five",
+                    // "one hundred and
+                    // thirty-one"). The whole form
+                    // must be followed by
+                    // spaces/tabs (its unit). A
+                    // bare "hundred", a zero or
+                    // ten multiplier, and a zero
+                    // or missing remainder never
+                    // match here; the multiplier
+                    // alone then fails on what
+                    // follows it.
+                    const auto match_word =
+                        [&value, end](size_t pos,
+                                      const char* word) {
+                            const std::string w = word;
+                            if (pos + w.size() > end)
+                                return false;
+                            for (size_t i = 0;
+                                 i < w.size(); ++i) {
+                                char c = value[pos + i];
+                                if (c >= 'A' && c <= 'Z')
+                                    c = static_cast<char>(
+                                        c - 'A' + 'a');
+                                if (c != w[i])
+                                    return false;
+                            }
+                            return true;
+                        };
+                    const auto under_hundred_at =
+                        [&value, end, &match_word](
+                            size_t pos)
+                        -> std::pair<size_t, uint64_t> {
+                        static const char* const
+                            kUnder[] = {
+                                "one", "two", "three",
+                                "four", "five", "six",
+                                "seven", "eight", "nine",
+                                "ten", "eleven", "twelve",
+                                "thirteen", "fourteen",
+                                "fifteen", "sixteen",
+                                "seventeen", "eighteen",
+                                "nineteen", "twenty",
+                                "thirty", "forty",
+                                "fifty", "sixty",
+                                "seventy", "eighty",
+                                "ninety"};
+                        static const uint64_t
+                            kUnderValues[] = {
+                                1, 2, 3, 4, 5, 6, 7, 8,
+                                9, 10, 11, 12, 13, 14,
+                                15, 16, 17, 18, 19, 20,
+                                30, 40, 50, 60, 70, 80,
+                                90};
+                        for (size_t w = 0; w < 27;
+                             ++w) {
+                            const std::string word =
+                                kUnder[w];
+                            if (!match_word(pos,
+                                            kUnder[w]))
+                                continue;
+                            const size_t after_at =
+                                pos + word.size();
+                            if (after_at >= end)
+                                continue;
+                            const char after =
+                                value[after_at];
+                            if (kUnderValues[w] >= 20 &&
+                                (after == '-' ||
+                                 after == ' ' ||
+                                 after == '\t')) {
+                                size_t ones_at =
+                                    after_at;
+                                if (after == '-') {
+                                    ++ones_at;
+                                } else {
+                                    while (
+                                        ones_at < end &&
+                                        (value[ones_at] ==
+                                             ' ' ||
+                                         value[ones_at] ==
+                                             '\t'))
+                                        ++ones_at;
+                                }
+                                static const char* const
+                                    kOnes[] = {
+                                        "one", "two",
+                                        "three", "four",
+                                        "five", "six",
+                                        "seven", "eight",
+                                        "nine"};
+                                for (size_t o = 0;
+                                     o < 9; ++o) {
+                                    const std::string
+                                        ones = kOnes[o];
+                                    if (!match_word(
+                                            ones_at,
+                                            kOnes[o]))
+                                        continue;
+                                    const size_t
+                                        ones_end =
+                                            ones_at +
+                                            ones.size();
+                                    if (ones_end < end &&
+                                        (value[ones_end] ==
+                                             ' ' ||
+                                         value[ones_end] ==
+                                             '\t'))
+                                        return {
+                                            ones_end -
+                                                pos,
+                                            kUnderValues
+                                                    [w] +
+                                                o + 1};
+                                }
+                            }
+                            if (after == ' ' ||
+                                after == '\t')
+                                return {word.size(),
+                                        kUnderValues[w]};
+                        }
+                        return {0, 0};
+                    };
+                    {
+                        static const char* const
+                            kMultipliers[] = {
+                                "a", "an", "one", "two",
+                                "three", "four", "five",
+                                "six", "seven", "eight",
+                                "nine"};
+                        static const uint64_t
+                            kMultiplierValues[] = {
+                                1, 1, 1, 2, 3, 4, 5,
+                                6, 7, 8, 9};
+                        for (size_t m = 0; m < 11;
+                             ++m) {
+                            const std::string mult =
+                                kMultipliers[m];
+                            if (!match_word(
+                                    at, kMultipliers[m]))
+                                continue;
+                            size_t hundred_at =
+                                at + mult.size();
+                            if (hundred_at >= end)
+                                continue;
+                            if (value[hundred_at] ==
+                                '-') {
+                                ++hundred_at;
+                            } else if (
+                                value[hundred_at] ==
+                                    ' ' ||
+                                value[hundred_at] ==
+                                    '\t') {
+                                while (
+                                    hundred_at < end &&
+                                    (value[hundred_at] ==
+                                         ' ' ||
+                                     value[hundred_at] ==
+                                         '\t'))
+                                    ++hundred_at;
+                            } else {
+                                continue;
+                            }
+                            if (!match_word(hundred_at,
+                                            "hundred"))
+                                continue;
+                            const size_t hundred_end =
+                                hundred_at + 7;
+                            if (hundred_end >= end ||
+                                (value[hundred_end] !=
+                                     ' ' &&
+                                 value[hundred_end] !=
+                                     '\t'))
+                                continue;
+                            size_t remainder_at =
+                                hundred_end;
+                            while (remainder_at < end &&
+                                   (value[remainder_at] ==
+                                        ' ' ||
+                                    value[remainder_at] ==
+                                        '\t'))
+                                ++remainder_at;
+                            size_t number_at =
+                                remainder_at;
+                            if (match_word(
+                                    remainder_at, "and") &&
+                                remainder_at + 3 < end &&
+                                (value[remainder_at +
+                                       3] == ' ' ||
+                                 value[remainder_at +
+                                       3] == '\t')) {
+                                number_at =
+                                    remainder_at + 3;
+                                while (
+                                    number_at < end &&
+                                    (value[number_at] ==
+                                         ' ' ||
+                                     value[number_at] ==
+                                         '\t'))
+                                    ++number_at;
+                            }
+                            const auto remainder =
+                                under_hundred_at(
+                                    number_at);
+                            if (remainder.first > 0)
+                                return {
+                                    number_at - at +
+                                        remainder.first,
+                                    kMultiplierValues[m] *
+                                            100 +
+                                        remainder.second};
+                            return {
+                                hundred_end - at,
+                                kMultiplierValues[m] *
+                                    100};
+                        }
+                    }
                     for (size_t w = 0;
                          w < sizeof(kWords) /
                                  sizeof(kWords[0]);
@@ -6227,14 +6469,15 @@ std::string vr_run_usage_text() {
            "\"--vr-frames\"\n"
            "are named not-a-count.\n"
            "A duration component may spell its "
-           "number one to ninety-nine: "
+           "number one to nine hundred "
+           "ninety-nine: "
            "\"--vr-seconds=one minute and "
            "thirty-one seconds\"\n"
            "is 91 seconds and "
            "\"--vr-minutes=two minutes\" is 2 "
            "minutes;\n"
-           "a word with no unit, hundred, and a "
-           "word form on "
+           "a word with no unit, bare hundred, "
+           "and a word form on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }

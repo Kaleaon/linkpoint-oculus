@@ -5397,6 +5397,66 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.151 Hundred word number
+  durations (Dec 23, 2026): a duration
+  component may spell its number with a
+  hundred word, "one hundred" through
+  "nine hundred ninety-nine" (a ones word
+  or the article joined to "hundred" by
+  one hyphen or spaces/tabs, then an
+  optional remainder "one" through
+  "ninety-nine" after spaces/tabs, with
+  or without "and"; case-insensitive),
+  extending M19.150 —
+  `--vr-seconds=one hundred and five
+  seconds` is 105 seconds, `a hundred
+  seconds` is 100 seconds, `six hundred
+  seconds` is either cap (likewise the
+  space/colon/slash/single-dash/
+  underscore/abbreviation forms, with
+  padding/unit) — instead of a
+  not-a-count fallback to the probe run;
+  `half a minute` stays not-a-count. The
+  word stands where a component's digits
+  would, spaces/tabs between it and its
+  unit. A word with no unit (`one
+  hundred`), one glued to its unit or
+  itself (`onehundred seconds`), a
+  doubled word, one after a number, a
+  fraction with it (`one hundred.5
+  seconds`), one before digits, a leading
+  plus before it, a bare or
+  mis-multiplied hundred (`hundred
+  seconds`, `zero hundred seconds`, `ten
+  hundred seconds`), a hundred with a
+  zero or missing remainder (`one hundred
+  zero seconds`, `one hundred and
+  seconds`), a doubled or spaced hyphen
+  (`one--hundred seconds`, `one- hundred
+  seconds`), a hyphen before the
+  remainder (`one hundred-five seconds`),
+  and words past nine hundred ninety-nine
+  or for zero (`one thousand seconds`,
+  `zero minutes`) stay not-a-count. All
+  compound rules stand (order, at most
+  once, exact to a thousandth); only the
+  duration flags convert — a hundred form
+  on `--vr-frames` stays not-a-count,
+  never guessed as time. Past the cap is
+  the named over-cap error, never an
+  overflow (`six hundred one seconds`).
+  Plain digits and the
+  article/one-to-ninety-nine/joined/
+  spaced/conjoined/punctuated compounds
+  unchanged; after `--` ignored. Usage
+  text names it. 8 new harness checks;
+  stub and SDK counts in docs/M19-CI.md.
+  Console `--vr-seconds=one hundred and
+  five seconds` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
