@@ -4250,6 +4250,51 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.145 Period-separated compound durations
+
+Compound components may be separated by a
+period: `--vr-seconds=1 minute . 30
+seconds` is 90 seconds and
+`--vr-minutes=1m.30s` is 1.5 minutes,
+`10m.0s` is either cap, likewise the other
+flag forms and with plus/padding/unit,
+completing the ASCII punctuation
+separators. The
+period sits between components
+only: after a unit, before the next
+component's digits, spaces/tabs allowed
+around it — never a decimal point, which
+stays inside a component's number. A
+leading, trailing, or doubled
+period, one glued inside a
+component, one with no following component,
+and period mixed with comma, plus,
+semicolon, ampersand, pipe, hyphen, slash,
+backslash, colon, underscore, tilde, caret,
+asterisk, percent, hash, at sign, exclamation
+mark, question mark, dollar sign, equals
+sign, less-than sign, greater-than sign,
+backtick, single quote, double quote, open
+parenthesis, close parenthesis, open
+bracket, close bracket, open brace, close
+brace, or
+"and" stay not-a-count.
+All compound rules stand (order, at most
+once, fraction on the last component only,
+exact to a thousandth); only the duration
+flags convert — a period compound on
+`--vr-frames` stays not-a-count. Past the cap
+is the named over-cap error, never an
+overflow; `0m.0s` keeps its named zero error
+naming the value as typed. Usage text names
+it. Console `--vr-seconds=1 minute . 30 seconds`
+exercised locally.
+
+8 new harness checks (stub 10896 / 0, SDK
+10898 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
