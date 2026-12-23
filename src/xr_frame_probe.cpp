@@ -1405,6 +1405,36 @@ VrRunOptions parse_vr_run_args(
     // named over-cap, never overflow
     // ("999999h\0m"); "0m\0s" keeps named zero
     // error naming the value as typed.
+    // M19.122: compound components may be
+    // separated by a colon
+    // ("--vr-seconds=1 minute : 30 seconds" is
+    // 90 seconds, "--vr-minutes=1m:30s" is 1.5
+    // minutes, "10m:0s" is either cap) — the
+    // punctuated form beside the comma, plus,
+    // semicolon, ampersand, pipe, hyphen, slash,
+    // and backslash forms. The colon sits
+    // between components only: after a unit,
+    // before the next component's digits,
+    // spaces/tabs allowed around it. A leading,
+    // trailing, or doubled colon, a colon glued
+    // inside a component (between number and
+    // unit, "1: m30s"), a colon with no
+    // following component, and colon mixed with
+    // comma, plus, semicolon, ampersand, pipe,
+    // hyphen, slash, backslash, or "and" stay
+    // not-a-count. All compound rules stand
+    // (order, at most once, fraction on the last
+    // component only, exact to a thousandth);
+    // only duration flags convert — a colon
+    // compound on "--vr-frames" stays
+    // not-a-count. A plain clock duration
+    // ("1:30", M19.88) has no unit before its
+    // colon, so it never enters the compound
+    // parse and keeps its clock meaning
+    // unchanged. Past cap named over-cap, never
+    // overflow ("999999h:0m"); "0m:0s" keeps
+    // named zero error naming the value as
+    // typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -2064,6 +2094,23 @@ VrRunOptions parse_vr_run_args(
                         // beside any of those, leaves
                         // a non-digit next and the
                         // separator fails below.
+                        // M19.122: the separator may
+                        // instead carry a colon after
+                        // the unit, spaces/tabs
+                        // around it, then the next
+                        // component's digits — never
+                        // mixed with comma, plus,
+                        // semicolon, ampersand, pipe,
+                        // hyphen, slash, backslash,
+                        // or "and", so a doubled
+                        // colon, or one beside any
+                        // of those, leaves a
+                        // non-digit next and the
+                        // separator fails below. A
+                        // plain clock duration has
+                        // no unit before its colon
+                        // and never reaches this
+                        // separator.
                         if (k < end &&
                             (value[k] == ' ' ||
                              value[k] == '\t' ||
@@ -2074,7 +2121,8 @@ VrRunOptions parse_vr_run_args(
                              value[k] == '|' ||
                              value[k] == '-' ||
                              value[k] == '/' ||
-                             value[k] == '\\')) {
+                             value[k] == '\\' ||
+                             value[k] == ':')) {
                             bool spaced = false;
                             bool plus = false;
                             bool semicolon = false;
@@ -2083,6 +2131,7 @@ VrRunOptions parse_vr_run_args(
                             bool hyphen = false;
                             bool slash = false;
                             bool backslash = false;
+                            bool colon = false;
                             while (k < end &&
                                    (value[k] == ' ' ||
                                     value[k] == '\t')) {
@@ -2199,6 +2248,20 @@ VrRunOptions parse_vr_run_args(
                                     spaced = true;
                                     ++k;
                                 }
+                            } else if (k < end &&
+                                       value[k] ==
+                                           ':') {
+                                ++k;
+                                colon = true;
+                                spaced = false;
+                                while (k < end &&
+                                       (value[k] ==
+                                            ' ' ||
+                                        value[k] ==
+                                            '\t')) {
+                                    spaced = true;
+                                    ++k;
+                                }
                             }
                             const auto lower_at =
                                 [&value](size_t at) {
@@ -2214,7 +2277,7 @@ VrRunOptions parse_vr_run_args(
                             if (!plus && !semicolon &&
                                 !ampersand && !pipe &&
                                 !hyphen && !slash &&
-                                !backslash &&
+                                !backslash && !colon &&
                                 spaced &&
                                 k + 3 < end &&
                                 lower_at(k) == 'a' &&
@@ -4003,6 +4066,16 @@ std::string vr_run_usage_text() {
            "minutes;\n"
            "a leading/trailing/doubled backslash "
            "and a backslash compound on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "Compound components may be separated "
+           "by a colon: "
+           "\"--vr-seconds=1 minute : 30 seconds\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=1m:30s\" is 1.5 "
+           "minutes;\n"
+           "a leading/trailing/doubled colon "
+           "and a colon compound on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
