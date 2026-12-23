@@ -4543,6 +4543,62 @@ locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.152 Thousand word number durations
+
+A duration component may spell its number
+with a thousand word, "one thousand" through
+"nine hundred ninety-nine thousand nine
+hundred ninety-nine" (a multiplier "one"
+through "nine hundred ninety-nine" or the
+article joined to "thousand" by one hyphen
+or spaces/tabs, then an optional remainder
+"one" through "nine hundred ninety-nine"
+after spaces/tabs, with or without "and";
+case-insensitive), extending M19.151:
+`--vr-seconds=ninety thousand milliseconds`
+is 90 seconds, `a thousand milliseconds` is
+1 second, `six hundred thousand
+milliseconds` is either cap, likewise the
+other flag forms and with padding/unit. The
+word stands where a component's digits
+would, spaces/tabs between it and its unit.
+A word with no unit (`one thousand`), one
+glued to its unit or itself (`onethousand
+milliseconds`), a doubled word, one after a
+number, a fraction with it (`one thousand.5
+milliseconds`), one before digits, a leading
+plus before it, a bare or mis-multiplied
+thousand (`thousand milliseconds`, `zero
+thousand milliseconds`, `ten hundred
+thousand milliseconds`), a thousand with a
+zero, bare-hundred, article, or missing
+remainder (`one thousand zero milliseconds`,
+`one thousand hundred milliseconds`, `one
+thousand a hundred milliseconds`, `one
+thousand and milliseconds`), a doubled or
+spaced hyphen (`one--thousand milliseconds`,
+`one- thousand milliseconds`), a hyphen
+before the remainder (`one thousand-five
+hundred milliseconds`), and words past nine
+hundred ninety-nine thousand nine hundred
+ninety-nine or for zero (`one million
+milliseconds`, `zero minutes`) stay
+not-a-count. All compound rules stand
+(order, at most once, exact to a
+thousandth); only the duration flags convert
+— a thousand form on `--vr-frames` stays
+not-a-count. Past the cap is the named
+over-cap error, never an overflow (`six
+hundred one thousand milliseconds`, `one
+thousand seconds`). Usage text names it.
+Console `--vr-seconds=ninety thousand
+milliseconds` exercised locally.
+
+8 new harness checks (stub 10952 / 0, SDK
+10954 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
