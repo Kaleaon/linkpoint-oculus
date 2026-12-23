@@ -5213,6 +5213,47 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.147 Spelled-out number durations
+  (Dec 23, 2026): a duration component may
+  spell its number as a word, "one" through
+  "twelve" (case-insensitive), beside the
+  M19.146 article form —
+  `--vr-seconds=one minute and ten seconds`
+  is 70 seconds, `--vr-minutes=two minutes`
+  is 2 minutes, `ten minutes` is either cap
+  (likewise the space/colon/slash/single-dash/
+  underscore/abbreviation forms, with
+  padding/unit) — instead of a not-a-count
+  fallback to the probe run; `half a minute`
+  was and stays not-a-count. The word stands
+  where a component's digits would,
+  spaces/tabs between it and its unit. A word
+  with no unit (`one`), one glued to its unit
+  (`oneminute`), a doubled word (`one one
+  minute`), one after a number (`1 one
+  minute`), a fraction with it (`one.5
+  minute`), one before digits (`one 30
+  seconds`), a leading plus before it
+  (`+one minute`), and words past twelve or
+  for zero (`thirteen minutes`, `twenty
+  seconds`, `zero minutes`) stay not-a-count.
+  All compound rules stand (order, at most
+  once, exact to a thousandth); only the
+  duration flags convert — a word form on
+  `--vr-frames` stays not-a-count, never
+  guessed as time. Past the cap is the named
+  over-cap error, never an overflow (`eleven
+  minutes`, `one hour`). Plain digits and the
+  article/joined/spaced/conjoined/punctuated
+  compounds unchanged; after `--` ignored.
+  Usage text names it. 8 new harness checks;
+  stub and SDK counts in docs/M19-CI.md.
+  Console
+  `--vr-seconds=one minute and ten seconds`
+  exercised locally. UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

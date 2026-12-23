@@ -2235,6 +2235,31 @@ VrRunOptions parse_vr_run_args(
     // not-a-count. Past the cap is the named
     // over-cap error, never an overflow
     // ("an hour" on either duration flag).
+    // M19.147: a duration component may spell
+    // its number as a word, "one" through
+    // "twelve" (case-insensitive), beside the
+    // article form ("--vr-seconds=one minute
+    // and ten seconds" is 70 seconds,
+    // "--vr-minutes=two minutes" is 2
+    // minutes, "ten minutes" is either cap).
+    // The word stands where digits would,
+    // spaces/tabs between it and its unit,
+    // and every compound rule stands; only
+    // the duration flags convert — a word
+    // form on "--vr-frames" stays
+    // not-a-count. A word with no unit
+    // ("one"), one glued to its unit
+    // ("oneminute"), a doubled word ("one
+    // one minute"), one after a number ("1
+    // one minute"), a fraction with it
+    // ("one.5 minute"), one before digits
+    // ("one 30 seconds"), a leading plus
+    // before it ("+one minute"), and words
+    // past twelve or for zero ("thirteen
+    // minutes", "zero minutes") stay
+    // not-a-count. Past the cap is the named
+    // over-cap error, never an overflow
+    // ("eleven minutes", "one hour").
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -2396,34 +2421,58 @@ VrRunOptions parse_vr_run_args(
                 // grouped, radix, ratio, percent, clock,
                 // and own-unit-suffix counts keep their
                 // exact prior behaviour.
-                // M19.146: an article at a
-                // component's start, followed by
-                // spaces/tabs, is the number one;
-                // its length, or 0 when there is
-                // none. A glued article ("aminute")
-                // is one word and never matches.
-                const auto article_at =
-                    [&value, end](size_t at) -> size_t {
-                    const auto lower =
-                        [&value](size_t i) {
-                            const char c = value[i];
-                            return c >= 'A' && c <= 'Z'
-                                ? static_cast<char>(
-                                      c - 'A' + 'a')
-                                : c;
-                        };
-                    if (at >= end || lower(at) != 'a')
-                        return 0;
-                    if (at + 1 < end &&
-                        (value[at + 1] == ' ' ||
-                         value[at + 1] == '\t'))
-                        return 1;
-                    if (at + 2 < end &&
-                        lower(at + 1) == 'n' &&
-                        (value[at + 2] == ' ' ||
-                         value[at + 2] == '\t'))
-                        return 2;
-                    return 0;
+                // M19.146/M19.147: a word number
+                // at a component's start, followed
+                // by spaces/tabs — the article
+                // "a"/"an" or "one".."twelve" —
+                // as (length, value), or (0, 0)
+                // when there is none. A glued word
+                // ("aminute", "oneminute") is one
+                // word and never matches, nor does
+                // a longer word it prefixes
+                // ("ones", "tenfold").
+                const auto word_number_at =
+                    [&value, end](size_t at)
+                    -> std::pair<size_t, uint64_t> {
+                    static const char* const
+                        kWords[] = {
+                            "a",     "an",    "one",
+                            "two",   "three", "four",
+                            "five",  "six",   "seven",
+                            "eight", "nine",  "ten",
+                            "eleven", "twelve"};
+                    static const uint64_t kValues[] =
+                        {1, 1, 1, 2, 3, 4, 5,
+                         6, 7, 8, 9, 10, 11, 12};
+                    for (size_t w = 0;
+                         w < sizeof(kWords) /
+                                 sizeof(kWords[0]);
+                         ++w) {
+                        const std::string word =
+                            kWords[w];
+                        if (at + word.size() >= end)
+                            continue;
+                        bool match = true;
+                        for (size_t i = 0;
+                             i < word.size(); ++i) {
+                            char c = value[at + i];
+                            if (c >= 'A' && c <= 'Z')
+                                c = static_cast<char>(
+                                    c - 'A' + 'a');
+                            if (c != word[i]) {
+                                match = false;
+                                break;
+                            }
+                        }
+                        if (!match) continue;
+                        const char after =
+                            value[at + word.size()];
+                        if (after == ' ' ||
+                            after == '\t')
+                            return {word.size(),
+                                    kValues[w]};
+                    }
+                    return {0, 0};
                 };
                 size_t cmp = start;
                 bool cmp_plus = false;
@@ -2435,7 +2484,8 @@ VrRunOptions parse_vr_run_args(
                     ((value[cmp] >= '0' &&
                       value[cmp] <= '9') ||
                      (!cmp_plus &&
-                      article_at(cmp) > 0))) {
+                      word_number_at(cmp).first >
+                          0))) {
                     static const char* const
                         kFortnightWords[] = {
                             "fortnights", "fortnight",
@@ -2521,7 +2571,7 @@ VrRunOptions parse_vr_run_args(
                     int last_order = -1;
                     int components = 0;
                     bool fraction_seen = false;
-                    bool article_used = false;
+                    bool word_used = false;
                     bool compound = true;
                     uint64_t total_milli_seconds = 0;
                     while (k < end) {
@@ -2532,24 +2582,29 @@ VrRunOptions parse_vr_run_args(
                         uint64_t whole = 0;
                         bool any_digit = false;
                         std::string whole_digits;
-                        // M19.146: an article here is
-                        // the number one, digit string
-                        // included so the sub-millisecond
-                        // exactness checks see the same
-                        // component as a typed "1". The
-                        // spaces/tabs after it are the
-                        // number-to-unit separator below;
-                        // a following word that is no
-                        // unit (a second article, digits,
-                        // a fraction point) fails there.
-                        const size_t article =
-                            article_at(k);
-                        if (article > 0) {
-                            article_used = true;
-                            whole = 1;
+                        // M19.146/M19.147: a word
+                        // number here is that number,
+                        // digit string included so
+                        // the sub-millisecond
+                        // exactness checks see the
+                        // same component as typed
+                        // digits. The spaces/tabs
+                        // after it are the
+                        // number-to-unit separator
+                        // below; a following word
+                        // that is no unit (a second
+                        // word number, digits, a
+                        // fraction point) fails
+                        // there.
+                        const auto word_number =
+                            word_number_at(k);
+                        if (word_number.first > 0) {
+                            word_used = true;
+                            whole = word_number.second;
                             any_digit = true;
-                            whole_digits = "1";
-                            k += article;
+                            whole_digits =
+                                std::to_string(whole);
+                            k += word_number.first;
                         }
                         for (; k < end; ++k) {
                             const char c = value[k];
@@ -4012,16 +4067,19 @@ VrRunOptions parse_vr_run_args(
                                             '\t'))
                                     ++k;
                             }
-                            // M19.146: the next
-                            // component may open with
-                            // an article instead of
-                            // digits ("1 minute and a
-                            // second"); anything else
+                            // M19.146/M19.147: the
+                            // next component may open
+                            // with a word number
+                            // instead of digits ("1
+                            // minute and a second",
+                            // "one minute and ten
+                            // seconds"); anything else
                             // non-digit fails here.
                             if (k >= end ||
                                 ((value[k] < '0' ||
                                   value[k] > '9') &&
-                                 article_at(k) == 0)) {
+                                 word_number_at(k)
+                                         .first == 0)) {
                                 compound = false;
                                 break;
                             }
@@ -4042,13 +4100,14 @@ VrRunOptions parse_vr_run_args(
                         // lone seconds suffix on the
                         // minutes flag, keep the
                         // M19.79 parse below.
-                        // M19.146: an article component
-                        // converts here even when lone
-                        // and own-unit ("a minute" on
+                        // M19.146/M19.147: a word
+                        // component converts here even
+                        // when lone and own-unit ("a
+                        // minute", "two minutes" on
                         // the minutes flag); the parse
-                        // below has no article form.
+                        // below has no word form.
                         const bool lone_own =
-                            !article_used &&
+                            !word_used &&
                             components == 1 &&
                             ((minutes_flag &&
                               (last_order == 4 ||
@@ -6061,6 +6120,17 @@ std::string vr_run_usage_text() {
            "minute;\n"
            "an article with no unit and an "
            "article form on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A duration component may spell its "
+           "number one to twelve: "
+           "\"--vr-seconds=one minute and ten "
+           "seconds\"\n"
+           "is 70 seconds and "
+           "\"--vr-minutes=two minutes\" is 2 "
+           "minutes;\n"
+           "a word with no unit, thirteen, and a "
+           "word form on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
