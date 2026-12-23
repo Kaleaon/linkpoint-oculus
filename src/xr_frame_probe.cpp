@@ -1435,6 +1435,39 @@ VrRunOptions parse_vr_run_args(
     // overflow ("999999h:0m"); "0m:0s" keeps
     // named zero error naming the value as
     // typed.
+    // M19.123: compound components may be
+    // separated by an underscore
+    // ("--vr-seconds=1 minute _ 30 seconds" is
+    // 90 seconds, "--vr-minutes=1m_30s" is 1.5
+    // minutes, "10m_0s" is either cap) — the
+    // punctuated form beside the comma, plus,
+    // semicolon, ampersand, pipe, hyphen, slash,
+    // backslash, and colon forms. The underscore
+    // sits between components only: after a
+    // unit, before the next component's digits,
+    // spaces/tabs allowed around it. A leading,
+    // trailing, or doubled underscore, an
+    // underscore glued inside a component
+    // (between number and unit, "1_ m30s"), an
+    // underscore with no following component,
+    // and underscore mixed with comma, plus,
+    // semicolon, ampersand, pipe, hyphen, slash,
+    // backslash, colon, or "and" stay
+    // not-a-count. All compound rules stand
+    // (order, at most once, fraction on the last
+    // component only, exact to a thousandth);
+    // only duration flags convert — an
+    // underscore compound on "--vr-frames"
+    // stays not-a-count. Underscore digit
+    // grouping in a plain count ("54_000",
+    // M19.76) has no unit before its underscore,
+    // so it never enters the compound parse and
+    // keeps its grouping meaning unchanged; a
+    // misgrouped plain count ("6_0") stays
+    // not-a-count. Past cap named over-cap,
+    // never overflow ("999999h_0m"); "0m_0s"
+    // keeps named zero error naming the value
+    // as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -2111,6 +2144,23 @@ VrRunOptions parse_vr_run_args(
                         // no unit before its colon
                         // and never reaches this
                         // separator.
+                        // M19.123: the separator may
+                        // instead carry an underscore
+                        // after the unit, spaces/tabs
+                        // around it, then the next
+                        // component's digits — never
+                        // mixed with comma, plus,
+                        // semicolon, ampersand, pipe,
+                        // hyphen, slash, backslash,
+                        // colon, or "and", so a
+                        // doubled underscore, or one
+                        // beside any of those, leaves
+                        // a non-digit next and the
+                        // separator fails below.
+                        // Underscore digit grouping
+                        // has no unit before its
+                        // underscore and never
+                        // reaches this separator.
                         if (k < end &&
                             (value[k] == ' ' ||
                              value[k] == '\t' ||
@@ -2122,7 +2172,8 @@ VrRunOptions parse_vr_run_args(
                              value[k] == '-' ||
                              value[k] == '/' ||
                              value[k] == '\\' ||
-                             value[k] == ':')) {
+                             value[k] == ':' ||
+                             value[k] == '_')) {
                             bool spaced = false;
                             bool plus = false;
                             bool semicolon = false;
@@ -2132,6 +2183,7 @@ VrRunOptions parse_vr_run_args(
                             bool slash = false;
                             bool backslash = false;
                             bool colon = false;
+                            bool underscore = false;
                             while (k < end &&
                                    (value[k] == ' ' ||
                                     value[k] == '\t')) {
@@ -2262,6 +2314,20 @@ VrRunOptions parse_vr_run_args(
                                     spaced = true;
                                     ++k;
                                 }
+                            } else if (k < end &&
+                                       value[k] ==
+                                           '_') {
+                                ++k;
+                                underscore = true;
+                                spaced = false;
+                                while (k < end &&
+                                       (value[k] ==
+                                            ' ' ||
+                                        value[k] ==
+                                            '\t')) {
+                                    spaced = true;
+                                    ++k;
+                                }
                             }
                             const auto lower_at =
                                 [&value](size_t at) {
@@ -2278,6 +2344,7 @@ VrRunOptions parse_vr_run_args(
                                 !ampersand && !pipe &&
                                 !hyphen && !slash &&
                                 !backslash && !colon &&
+                                !underscore &&
                                 spaced &&
                                 k + 3 < end &&
                                 lower_at(k) == 'a' &&
@@ -4076,6 +4143,16 @@ std::string vr_run_usage_text() {
            "minutes;\n"
            "a leading/trailing/doubled colon "
            "and a colon compound on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "Compound components may be separated "
+           "by an underscore: "
+           "\"--vr-seconds=1 minute _ 30 seconds\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=1m_30s\" is 1.5 "
+           "minutes;\n"
+           "a leading/trailing/doubled underscore "
+           "and an underscore compound on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }

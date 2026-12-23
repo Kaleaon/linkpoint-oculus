@@ -10399,6 +10399,182 @@ int main(int argc, char** argv) {
                           .frames == 5400,
               "vrrun: colon compound after --, "
               "usage");
+        // M19.123: compound components may be
+        // separated by an underscore.
+        check(parse_vr_run_args(
+                  {"--vr-seconds=1 minute _ "
+                   "30 seconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "0m_30s"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=10m_0s"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: underscore compound seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=1m_30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:1m _ 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes", "0m _30s"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-s=1m_ 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr_seconds=1m\t_\t30s"})
+                          .frames == 8100,
+              "vrrun: underscore compound "
+              "minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +1 M _ 30 S "})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0 hr _ 1 min _ "
+                       "30 sec"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m_30.5s"})
+                          .frames == 8145,
+              "vrrun: underscore compound plus/"
+              "padded/case/long/tab/fraction");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=10m_0s"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1 minute : "
+                       "30 seconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=+60"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=3/2"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1:30"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=54_000"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=6_0"})),
+              "vrrun: underscore compound cap/"
+              "plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=10m_1s"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=10m_1s"})
+                          .error.find(
+                              "'10m_1s'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=999999h_"
+                       "0m"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1h_0m"})),
+              "vrrun: underscore compound over-cap "
+              "named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=0m_0s"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0m_0s"})
+                          .error.find(
+                              "'0m_0s' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0m _ 0s"})),
+              "vrrun: underscore compound zero "
+              "named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=1m_30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=_1m30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m__30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_ _30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_,30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m,_30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_+30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m+_30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_;30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m;_30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_&30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m&_30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_|30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m|_30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_-30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m-_30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_/30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m/_30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_\\30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m\\_30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m _ and 30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m and _30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1_ m30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_2"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=30s_1m"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1.5m_"
+                       "30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0m_1s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_:30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m:_30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1_m30s"})),
+              "vrrun: malformed underscore compound "
+              "refused");
+        check(!parse_vr_run_args(
+                   {"--",
+                    "--vr-seconds=1 minute _ "
+                    "30 seconds"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-seconds=1 minute _ "
+                      "30 seconds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: underscore compound after --, "
+              "usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
