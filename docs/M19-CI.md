@@ -3241,6 +3241,37 @@ locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.117 Ampersand-separated compound durations
+
+Compound components may be separated by an
+ampersand: `--vr-seconds=1 minute & 30 seconds`
+is 90 seconds and `--vr-minutes=1m&30s` is 1.5
+minutes, `10m&0s` is either cap, likewise the
+other flag forms and with plus/padding/unit.
+The ampersand sits between components only:
+after a unit, before the next component's
+digits, spaces/tabs allowed around it. A
+leading, trailing, or doubled ampersand, an
+ampersand glued inside a component, an
+ampersand with no following component, and
+ampersand mixed with comma, plus, semicolon,
+or "and" stay not-a-count. All compound rules
+stand (order, at most once, fraction on the
+last component only, exact to a thousandth);
+only the duration flags convert — an
+ampersand compound on `--vr-frames` stays
+not-a-count. Past the cap is the named
+over-cap error, never an overflow; `0m&0s`
+keeps its named zero error naming the value
+as typed. Usage text names it. Console
+`--vr-seconds=1 minute & 30 seconds` exercised
+locally.
+
+8 new harness checks (stub 10677 / 0, SDK
+10674 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
