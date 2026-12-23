@@ -41,6 +41,15 @@
 # device or runtime on the runner, so Engine creation itself
 # stays unexercised until a hardware run. The Linux release
 # libraries are libc++ ABI, so no ubuntu Filament job yet.
+# Dec 23, 2026: jobs carry timeout-minutes: 30 and the Build
+# steps cap at --parallel 2. The ubuntu Build step was cancelled
+# (runner terminated) at ~4 minutes twice that day (runs
+# 51399591764 attempt 1, 51416399958) and a rerun hung in Build
+# past 25 minutes, while both windows jobs passed and the same
+# tree built and passed the harness locally; tools/probe_harness.cpp
+# is 55k lines, so full-parallel Release compile is the memory
+# suspect. The cap trades a slower build for headroom, and the
+# timeout keeps a hung runner from holding the run for hours.
 name: CI
 
 on:
@@ -66,6 +75,7 @@ jobs:
   build:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -108,7 +118,7 @@ jobs:
           -DLINKPOINT_OCULUS_REQUIRE_OPENXR=ON
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 2
 
       - name: Probe harness (ctest, mock base)
         run: ctest --test-dir build -C Release --output-on-failure
@@ -127,6 +137,7 @@ jobs:
   filament-windows:
     name: windows-latest (Filament linked)
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -190,7 +201,7 @@ jobs:
           -DLINKPOINT_OCULUS_FILAMENT_DIR="$FILAMENT_PREFIX"
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 2
 
       - name: Probe harness (ctest, mock base)
         run: ctest --test-dir build -C Release --output-on-failure
