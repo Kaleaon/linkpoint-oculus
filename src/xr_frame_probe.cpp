@@ -1349,6 +1349,34 @@ VrRunOptions parse_vr_run_args(
     // over-cap, never overflow ("999999h-0m");
     // "0m-0s" keeps named zero error naming the
     // value as typed.
+    // M19.120: compound components may be
+    // separated by a slash
+    // ("--vr-seconds=1 minute / 30 seconds" is
+    // 90 seconds, "--vr-minutes=1m/30s" is 1.5
+    // minutes, "10m/0s" is either cap) — the
+    // punctuated form beside the comma, plus,
+    // semicolon, ampersand, pipe, and hyphen
+    // forms. The slash sits between components
+    // only: after a unit, before the next
+    // component's digits, spaces/tabs allowed
+    // around it. A leading, trailing, or doubled
+    // slash, a slash glued inside a component
+    // (between number and unit, "1/ m30s"), a
+    // slash with no following component, and
+    // slash mixed with comma, plus, semicolon,
+    // ampersand, pipe, hyphen, or "and" stay
+    // not-a-count. All compound rules stand
+    // (order, at most once, fraction on the
+    // last component only, exact to a
+    // thousandth); only duration flags convert
+    // — a slash compound on "--vr-frames" stays
+    // not-a-count. A plain ratio ("3/2", M19.86)
+    // has no unit before its slash, so it never
+    // enters the compound parse and keeps its
+    // ratio meaning unchanged. Past cap named
+    // over-cap, never overflow ("999999h/0m");
+    // "0m/0s" keeps named zero error naming the
+    // value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1981,6 +2009,21 @@ VrRunOptions parse_vr_run_args(
                         // of those, leaves a
                         // non-digit next and the
                         // separator fails below.
+                        // M19.120: the separator may
+                        // instead carry a slash
+                        // after the unit, spaces/tabs
+                        // around it, then the next
+                        // component's digits — never
+                        // mixed with comma, plus,
+                        // semicolon, ampersand, pipe,
+                        // hyphen, or "and", so a
+                        // doubled slash, or one
+                        // beside any of those, leaves
+                        // a non-digit next and the
+                        // separator fails below. A
+                        // plain ratio has no unit
+                        // before its slash and never
+                        // reaches this separator.
                         if (k < end &&
                             (value[k] == ' ' ||
                              value[k] == '\t' ||
@@ -1989,13 +2032,15 @@ VrRunOptions parse_vr_run_args(
                              value[k] == ';' ||
                              value[k] == '&' ||
                              value[k] == '|' ||
-                             value[k] == '-')) {
+                             value[k] == '-' ||
+                             value[k] == '/')) {
                             bool spaced = false;
                             bool plus = false;
                             bool semicolon = false;
                             bool ampersand = false;
                             bool pipe = false;
                             bool hyphen = false;
+                            bool slash = false;
                             while (k < end &&
                                    (value[k] == ' ' ||
                                     value[k] == '\t')) {
@@ -2084,6 +2129,20 @@ VrRunOptions parse_vr_run_args(
                                     spaced = true;
                                     ++k;
                                 }
+                            } else if (k < end &&
+                                       value[k] ==
+                                           '/') {
+                                ++k;
+                                slash = true;
+                                spaced = false;
+                                while (k < end &&
+                                       (value[k] ==
+                                            ' ' ||
+                                        value[k] ==
+                                            '\t')) {
+                                    spaced = true;
+                                    ++k;
+                                }
                             }
                             const auto lower_at =
                                 [&value](size_t at) {
@@ -2098,7 +2157,7 @@ VrRunOptions parse_vr_run_args(
                                 };
                             if (!plus && !semicolon &&
                                 !ampersand && !pipe &&
-                                !hyphen &&
+                                !hyphen && !slash &&
                                 spaced &&
                                 k + 3 < end &&
                                 lower_at(k) == 'a' &&
@@ -3867,6 +3926,16 @@ std::string vr_run_usage_text() {
            "minutes;\n"
            "a leading/trailing/doubled hyphen "
            "and a hyphen compound on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "Compound components may be separated "
+           "by a slash: "
+           "\"--vr-seconds=1 minute / 30 seconds\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=1m/30s\" is 1.5 "
+           "minutes;\n"
+           "a leading/trailing/doubled slash "
+           "and a slash compound on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
