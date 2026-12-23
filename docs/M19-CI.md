@@ -4599,6 +4599,66 @@ milliseconds` exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+
+### M19.153 Million word number durations
+
+A duration component may spell its number
+with a million word, "one million" through
+"nine hundred ninety-nine million nine
+hundred ninety-nine thousand nine hundred
+ninety-nine" (a multiplier "one" through
+"nine hundred ninety-nine" or the article
+joined to "million" by one hyphen or
+spaces/tabs, then an optional remainder
+"one" through "nine hundred ninety-nine
+thousand nine hundred ninety-nine" after
+spaces/tabs, with or without "and";
+case-insensitive), extending M19.152:
+`--vr-seconds=ninety million microseconds`
+is 90 seconds, `a million microseconds` is
+1 second, `six hundred million
+microseconds` is either cap, likewise the
+other flag forms and with padding/unit. The
+word stands where a component's digits
+would, spaces/tabs between it and its unit.
+A word with no unit (`one million`), one
+glued to its unit or itself (`onemillion
+microseconds`), a doubled word, one after a
+number, a fraction with it (`one million.5
+microseconds`), one before digits, a leading
+plus before it, a bare or mis-multiplied
+million (`million microseconds`, `ten
+hundred million microseconds`), a million
+with a zero, bare-hundred, article, or
+missing remainder (`one million zero
+microseconds`, `one million hundred
+microseconds`, `one million a thousand
+microseconds`, `one million and
+microseconds`), a doubled or spaced hyphen
+(`one--million microseconds`, `one- million
+microseconds`), a hyphen before the
+remainder (`one million-five hundred
+thousand microseconds`), and words past nine
+hundred ninety-nine million nine hundred
+ninety-nine thousand nine hundred ninety-nine
+or for zero (`one billion microseconds`,
+`zero minutes`) stay not-a-count. All
+compound rules stand (order, at most once,
+exact to a thousandth); only the duration
+flags convert — a million form on
+`--vr-frames` stays not-a-count. Past the cap
+is the named over-cap error, never an
+overflow (`six hundred one million
+microseconds`, `one million milliseconds`).
+Usage text names it. Console
+`--vr-seconds=ninety million microseconds`
+exercised locally.
+
+8 new harness checks (stub 10960 / 0, SDK
+10962 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

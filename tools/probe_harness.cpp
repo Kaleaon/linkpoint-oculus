@@ -16611,7 +16611,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one thousands "
                        "milliseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one million "
+                      {"--vr-seconds=one billion "
                        "milliseconds"})),
               "vrrun: malformed thousand word "
               "refused");
@@ -16628,6 +16628,226 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: thousand word after --, "
+              "usage");
+        // M19.153: million words
+        // 1000000..999999999.
+        check(parse_vr_run_args(
+                  {"--vr-seconds=one million "
+                   "microseconds"})
+                          .frames == 90 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "ninety million "
+                       "microseconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=Two Hundred "
+                       "Thirty-One Million "
+                       "Microseconds"})
+                          .frames == 20790 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a million "
+                       "microseconds"})
+                          .frames == 90 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one-million "
+                       "five hundred thousand "
+                       "microseconds"})
+                          .frames == 135,
+              "vrrun: million word duration "
+              "seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=ninety million "
+                   "microseconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:one million "
+                       "five hundred thousand "
+                       "microseconds"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"-vr-seconds",
+                       "ninety-one million "
+                       "microseconds"})
+                          .frames == 8190 &&
+                  parse_vr_run_args(
+                      {"--vr-s=one million and "
+                       "five hundred thousand "
+                       "microseconds"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"--vr_seconds=one\tmillion"
+                       "\tfive\thundred\tthousand"
+                       "\tmicroseconds"})
+                          .frames == 135,
+              "vrrun: million word duration "
+              "minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=one minute and "
+                   "thirty million microseconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=five minutes "
+                       "and sixty million "
+                       "microseconds"})
+                          .frames == 32400 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one minute, "
+                       "and thirty million "
+                       "microseconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a minute and "
+                       "thirty million five "
+                       "hundred thousand "
+                       "microseconds"})
+                          .frames == 8145 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=two minutes "
+                       "and thirty million "
+                       "microseconds"})
+                          .frames == 13500,
+              "vrrun: million word compound");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=six hundred "
+                   "million microseconds"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=six hundred "
+                       "million microseconds"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=ten minutes"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=ninety-nine "
+                       "million microseconds"})
+                          .frames == 8910 &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=6_0"})),
+              "vrrun: million word cap/"
+              "plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=six hundred one "
+                   "million microseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=six hundred "
+                       "one million microseconds"})
+                          .error.find(
+                              "'six hundred one "
+                              "million microseconds' "
+                              "exceeds") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=nine hundred "
+                       "ninety-nine million nine "
+                       "hundred ninety-nine "
+                       "thousand nine hundred "
+                       "ninety-nine "
+                       "microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one million "
+                       "milliseconds"})),
+              "vrrun: million word over-cap "
+              "named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=one hundred one "
+                   "million microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=half a "
+                       "minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=zero "
+                       "minutes"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=million "
+                       "microseconds"})),
+              "vrrun: million word exactness/"
+              "half/zero/bare refused");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=one million "
+                   "microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=onemillion "
+                       "microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "million"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one million "
+                       "one million "
+                       "microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1 one "
+                       "million microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "million.5 microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one million "
+                       "30 microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=+one million "
+                       "microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=zero million "
+                       "microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=ten hundred "
+                       "million microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one million "
+                       "zero microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one million "
+                       "and zero microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one million "
+                       "hundred microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one million "
+                       "a thousand "
+                       "microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one million "
+                       "and microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one--million "
+                       "microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one- million "
+                       "microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one -million "
+                       "microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "million-five hundred "
+                       "thousand microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one millions "
+                       "microseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one billion "
+                       "microseconds"})),
+              "vrrun: malformed million word "
+              "refused");
+        check(!parse_vr_run_args(
+                   {"--",
+                    "--vr-seconds=ninety million "
+                    "microseconds"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "nine hundred ninety-nine "
+                      "million") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: million word after --, "
               "usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.

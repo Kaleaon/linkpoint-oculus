@@ -2235,9 +2235,10 @@ VrRunOptions parse_vr_run_args(
     // not-a-count. Past the cap is the named
     // over-cap error, never an overflow
     // ("an hour" on either duration flag).
-    // M19.147-M19.152: a duration component
+    // M19.147-M19.153: a duration component
     // may spell its number as a word, "one"
     // through "nine hundred ninety-nine
+    // million nine hundred ninety-nine
     // thousand nine hundred ninety-nine"
     // (tens word alone or joined to a ones
     // word by a hyphen or spaces/tabs; a
@@ -2248,6 +2249,11 @@ VrRunOptions parse_vr_run_args(
     // multiplier or the article before
     // "thousand", with an optional remainder
     // one through nine hundred ninety-nine
+    // after spaces/tabs or after "and"; the
+    // same multiplier or article before
+    // "million", with an optional remainder
+    // one through nine hundred ninety-nine
+    // thousand nine hundred ninety-nine
     // after spaces/tabs or after "and";
     // case-insensitive),
     // beside the article form
@@ -2286,15 +2292,26 @@ VrRunOptions parse_vr_run_args(
     // article, or missing remainder ("one
     // thousand zero milliseconds", "one
     // thousand hundred milliseconds", "one
-    // thousand and milliseconds"), and words
-    // past nine hundred ninety-nine thousand
-    // nine hundred ninety-nine or for zero
-    // ("one million milliseconds", "zero
-    // minutes") stay not-a-count. Past the
-    // cap is the named over-cap error, never
-    // an overflow ("twenty-one minutes", "one
+    // thousand and milliseconds"), a bare or
+    // mis-multiplied million ("million
+    // microseconds", "ten hundred million
+    // microseconds"), a million with a zero,
+    // bare-hundred, article, or missing
+    // remainder ("one million zero
+    // microseconds", "one million hundred
+    // microseconds", "one million a thousand
+    // microseconds", "one million and
+    // microseconds"), and words past nine
+    // hundred ninety-nine million nine
+    // hundred ninety-nine thousand nine
+    // hundred ninety-nine or for zero ("one
+    // billion microseconds", "zero minutes")
+    // stay not-a-count. Past the cap is the
+    // named over-cap error, never an
+    // overflow ("twenty-one minutes", "one
     // hour", "six hundred one seconds", "one
-    // thousand seconds").
+    // thousand seconds", "six hundred one
+    // million microseconds").
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -2456,12 +2473,14 @@ VrRunOptions parse_vr_run_args(
                 // grouped, radix, ratio, percent, clock,
                 // and own-unit-suffix counts keep their
                 // exact prior behaviour.
-                // M19.146-M19.152: a word number
+                // M19.146-M19.153: a word number
                 // at a component's start, followed
                 // by spaces/tabs — the article
                 // "a"/"an" or "one".."nine hundred
-                // ninety-nine thousand nine
-                // hundred ninety-nine" (a tens
+                // ninety-nine million nine
+                // hundred ninety-nine thousand
+                // nine hundred ninety-nine" (a
+                // tens
                 // word alone or joined to a ones
                 // word by one hyphen or by
                 // spaces/tabs; a ones word or
@@ -2477,15 +2496,24 @@ VrRunOptions parse_vr_run_args(
                 // then an optional remainder
                 // "one".."nine hundred
                 // ninety-nine" after spaces/tabs
-                // or after "and") — as (length,
+                // or after "and"; the same
+                // multiplier or article joined to
+                // "million" by one hyphen or by
+                // spaces/tabs, then an optional
+                // remainder "one".."nine hundred
+                // ninety-nine thousand nine
+                // hundred ninety-nine" after
+                // spaces/tabs or after "and") —
+                // as (length,
                 // value), or (0, 0) when there is
                 // none. A glued word ("aminute",
                 // "oneminute", "twentyone",
-                // "onehundred", "onethousand") is
-                // one word and never matches, nor
-                // does a longer word it prefixes
+                // "onehundred", "onethousand",
+                // "onemillion") is one word and
+                // never matches, nor does a
+                // longer word it prefixes
                 // ("ones", "tenfold", "hundreds",
-                // "thousands").
+                // "thousands", "millions").
                 const auto word_number_at =
                     [&value, end](size_t at)
                     -> std::pair<size_t, uint64_t> {
@@ -2754,7 +2782,13 @@ VrRunOptions parse_vr_run_args(
                         return under_hundred_at(
                             at, hyphen_terminator);
                     };
-                    {
+                    const auto under_million_at =
+                        [&value, end, &match_word,
+                         &under_thousand_at](
+                            size_t at,
+                            bool hyphen_terminator =
+                                false)
+                        -> std::pair<size_t, uint64_t> {
                         // M19.152: a thousand word
                         // number — a multiplier one
                         // through nine hundred
@@ -2854,7 +2888,10 @@ VrRunOptions parse_vr_run_args(
                                     (value[thousand_end] ==
                                          ' ' ||
                                      value[thousand_end] ==
-                                         '\t')) {
+                                         '\t' ||
+                                     (hyphen_terminator &&
+                                      value[thousand_end] ==
+                                          '-'))) {
                                     size_t remainder_at =
                                         thousand_end;
                                     while (
@@ -2926,7 +2963,8 @@ VrRunOptions parse_vr_run_args(
                                                   uint64_t>{
                                                   0, 0}
                                             : under_thousand_at(
-                                                  number_at);
+                                                  number_at,
+                                                  hyphen_terminator);
                                     if (remainder.first >
                                         0)
                                         return {
@@ -2947,6 +2985,202 @@ VrRunOptions parse_vr_run_args(
                                 }
                             }
                             return multiplier;
+                        }
+                        return {0, 0};
+                    };
+                    {
+                        // M19.153: a million word
+                        // number — a multiplier one
+                        // through nine hundred
+                        // ninety-nine or the article
+                        // ("a million", "ninety
+                        // million", "six hundred
+                        // million") joined to
+                        // "million" by one hyphen
+                        // or by spaces/tabs, then an
+                        // optional remainder one
+                        // through nine hundred
+                        // ninety-nine thousand nine
+                        // hundred ninety-nine after
+                        // spaces/tabs, with or
+                        // without "and" ("one
+                        // million five hundred
+                        // thousand", "one million
+                        // and five"). The whole form
+                        // must be followed by
+                        // spaces/tabs (its unit). A
+                        // bare "million", a zero or
+                        // mis-formed multiplier, and
+                        // a zero, bare-hundred,
+                        // article, or missing
+                        // remainder never match
+                        // here; the thousand form
+                        // then fails on what follows
+                        // it. A hyphen may terminate
+                        // the multiplier only as
+                        // the join to "million"
+                        // ("one-million",
+                        // "twenty-one-million"); any
+                        // other hyphen then fails
+                        // at the unit.
+                        auto multiplier =
+                            under_thousand_at(at,
+                                              true);
+                        if (multiplier.first == 0) {
+                            static const char* const
+                                kArticles[] = {"an",
+                                               "a"};
+                            for (const char* article :
+                                 kArticles) {
+                                const std::string word =
+                                    article;
+                                if (match_word(at,
+                                               article) &&
+                                    at + word.size() <
+                                        end &&
+                                    (value[at +
+                                           word.size()] ==
+                                         ' ' ||
+                                     value[at +
+                                           word.size()] ==
+                                         '\t' ||
+                                     value[at +
+                                           word.size()] ==
+                                         '-')) {
+                                    multiplier = {
+                                        word.size(), 1};
+                                    break;
+                                }
+                            }
+                        }
+                        if (multiplier.first > 0) {
+                            size_t million_at =
+                                at + multiplier.first;
+                            bool joined = false;
+                            if (million_at < end &&
+                                value[million_at] ==
+                                    '-') {
+                                ++million_at;
+                                joined = true;
+                            } else if (
+                                million_at < end &&
+                                (value[million_at] ==
+                                     ' ' ||
+                                 value[million_at] ==
+                                     '\t')) {
+                                while (
+                                    million_at < end &&
+                                    (value[million_at] ==
+                                         ' ' ||
+                                     value[million_at] ==
+                                         '\t'))
+                                    ++million_at;
+                                joined = true;
+                            }
+                            if (joined &&
+                                match_word(million_at,
+                                           "million")) {
+                                const size_t
+                                    million_end =
+                                        million_at + 7;
+                                if (million_end <
+                                        end &&
+                                    (value[million_end] ==
+                                         ' ' ||
+                                     value[million_end] ==
+                                         '\t')) {
+                                    size_t remainder_at =
+                                        million_end;
+                                    while (
+                                        remainder_at <
+                                            end &&
+                                        (value[remainder_at] ==
+                                             ' ' ||
+                                         value[remainder_at] ==
+                                             '\t'))
+                                        ++remainder_at;
+                                    size_t number_at =
+                                        remainder_at;
+                                    if (match_word(
+                                            remainder_at,
+                                            "and") &&
+                                        remainder_at + 3 <
+                                            end &&
+                                        (value[remainder_at +
+                                               3] == ' ' ||
+                                         value[remainder_at +
+                                               3] ==
+                                             '\t')) {
+                                        number_at =
+                                            remainder_at +
+                                            3;
+                                        while (
+                                            number_at <
+                                                end &&
+                                            (value[number_at] ==
+                                                 ' ' ||
+                                             value[number_at] ==
+                                                 '\t'))
+                                            ++number_at;
+                                    }
+                                    const bool
+                                        article_remainder =
+                                            (match_word(
+                                                 number_at,
+                                                 "an") &&
+                                             number_at + 2 <
+                                                 end &&
+                                             (value[number_at +
+                                                    2] ==
+                                                  ' ' ||
+                                              value[number_at +
+                                                    2] ==
+                                                  '\t' ||
+                                              value[number_at +
+                                                    2] ==
+                                                  '-')) ||
+                                            (match_word(
+                                                 number_at,
+                                                 "a") &&
+                                             number_at + 1 <
+                                                 end &&
+                                             (value[number_at +
+                                                    1] ==
+                                                  ' ' ||
+                                              value[number_at +
+                                                    1] ==
+                                                  '\t' ||
+                                              value[number_at +
+                                                    1] ==
+                                                  '-'));
+                                    const auto remainder =
+                                        article_remainder
+                                            ? std::pair<
+                                                  size_t,
+                                                  uint64_t>{
+                                                  0, 0}
+                                            : under_million_at(
+                                                  number_at);
+                                    if (remainder.first >
+                                        0)
+                                        return {
+                                            number_at -
+                                                    at +
+                                                remainder
+                                                    .first,
+                                            multiplier
+                                                    .second *
+                                                1000000 +
+                                                remainder
+                                                    .second};
+                                    return {
+                                        million_end -
+                                            at,
+                                        multiplier.second *
+                                            1000000};
+                                }
+                            }
+                            return under_million_at(at);
                         }
                     }
                     for (size_t w = 0;
@@ -6710,16 +6944,17 @@ std::string vr_run_usage_text() {
            "are named not-a-count.\n"
            "A duration component may spell its "
            "number one to nine hundred "
+           "ninety-nine million nine hundred "
            "ninety-nine thousand nine hundred "
            "ninety-nine:\n"
            "\"--vr-seconds=one minute and "
            "thirty-one seconds\"\n"
            "is 91 seconds, "
-           "\"--vr-seconds=ninety thousand "
-           "milliseconds\" is 90 seconds and "
+           "\"--vr-seconds=ninety million "
+           "microseconds\" is 90 seconds and "
            "\"--vr-minutes=two minutes\" is 2 "
            "minutes;\n"
-           "a word with no unit, bare thousand, "
+           "a word with no unit, bare million, "
            "and a word form on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
