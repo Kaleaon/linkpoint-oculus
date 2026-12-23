@@ -1178,6 +1178,27 @@ VrRunOptions parse_vr_run_args(
     // earlier checks that pinned a space before a
     // unit as malformed now pin a space inside
     // the digits there.
+    // M19.113: compound components may be joined
+    // by the conjunction "and"
+    // ("--vr-seconds=1 minute and 30 seconds" is
+    // 90 seconds, "--vr-minutes=1m and 30s" is
+    // 1.5 minutes, "10m and 0s" is either cap) —
+    // the human list form beside the spaced
+    // forms. The conjunction sits between
+    // components only, case-insensitive, with one
+    // or more spaces/tabs on each side and a
+    // component after it: a leading, trailing, or
+    // doubled "and", "and" glued to a number or
+    // unit, and "and" with no following component
+    // stay not-a-count. All compound rules stand
+    // (order, at most once, fraction on the last
+    // component only, exact to a thousandth);
+    // only duration flags convert — a conjoined
+    // compound on "--vr-frames" stays
+    // not-a-count. Past cap named over-cap, never
+    // overflow ("999999h and 0m"); "0m and 0s"
+    // keeps named zero error naming the value as
+    // typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1736,6 +1757,12 @@ VrRunOptions parse_vr_run_args(
                         // separator not followed by
                         // digits is not an empty
                         // component.
+                        // M19.113: the separator may
+                        // instead be spaces/tabs, the
+                        // conjunction "and"
+                        // (case-insensitive), and
+                        // spaces/tabs, before the
+                        // next component's digits.
                         if (k < end &&
                             (value[k] == ' ' ||
                              value[k] == '\t')) {
@@ -1743,6 +1770,35 @@ VrRunOptions parse_vr_run_args(
                                    (value[k] == ' ' ||
                                     value[k] == '\t'))
                                 ++k;
+                            const auto lower_at =
+                                [&value](size_t at) {
+                                    char c = value[at];
+                                    if (c >= 'A' &&
+                                        c <= 'Z')
+                                        c = static_cast<
+                                            char>(
+                                            c - 'A' +
+                                            'a');
+                                    return c;
+                                };
+                            if (k + 3 < end &&
+                                lower_at(k) == 'a' &&
+                                lower_at(k + 1) ==
+                                    'n' &&
+                                lower_at(k + 2) ==
+                                    'd' &&
+                                (value[k + 3] ==
+                                     ' ' ||
+                                 value[k + 3] ==
+                                     '\t')) {
+                                k += 3;
+                                while (k < end &&
+                                       (value[k] ==
+                                            ' ' ||
+                                        value[k] ==
+                                            '\t'))
+                                    ++k;
+                            }
                             if (k >= end ||
                                 value[k] < '0' ||
                                 value[k] > '9') {
@@ -3426,6 +3482,14 @@ std::string vr_run_usage_text() {
            "\"--vr-minutes=1 m 30 s\" is 1.5 minutes;\n"
            "a space inside the digits and a fully "
            "spaced compound on \"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "Compound components may be joined by "
+           "\"and\": "
+           "\"--vr-seconds=1 minute and 30 seconds\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=1m and 30s\" is 1.5 minutes;\n"
+           "a leading/trailing/doubled \"and\" and a "
+           "conjoined compound on \"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
 
