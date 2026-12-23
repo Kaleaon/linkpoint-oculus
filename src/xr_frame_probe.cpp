@@ -993,6 +993,28 @@ VrRunOptions parse_vr_run_args(
     // an overflow, however large the component
     // ("999999w", "1w"); "0w" keeps its named
     // zero error naming the value as typed.
+    // M19.105: a compound duration may carry
+    // fortnights ("--vr-seconds=0fn1m30s" is 90
+    // seconds, "--vr-minutes=0fn0w0d1m30s" is 1.5
+    // minutes) — the exact 14-day step above weeks
+    // (a month/year has no fixed length, so neither
+    // is guessed). Fortnights come before weeks
+    // (finer orders renumbered behind it), at most
+    // once, case-insensitive, long unit words too
+    // (fn/fortnight/fortnights); only the duration
+    // flags convert — fortnights on "--vr-frames"
+    // stay not-a-count. The smallest nonzero
+    // fortnight fraction exact to a thousandth
+    // ("0.001fn", 1209.6 s) is already past either
+    // cap, so it is the named over-cap error, never
+    // rounded down; a fraction before a finer
+    // component, repeated or out-of-order
+    // components, and interior whitespace stay
+    // not-a-count. Past the cap is the named
+    // over-cap error, never an overflow, however
+    // large the component ("999999fn", "1fn");
+    // "0fn" keeps its named zero error naming the
+    // value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1135,6 +1157,10 @@ VrRunOptions parse_vr_run_args(
                 if (value[cmp] == '+') ++cmp;
                 if (cmp < end && value[cmp] >= '0' &&
                     value[cmp] <= '9') {
+                    static const char* const
+                        kFortnightWords[] = {
+                            "fortnights", "fortnight",
+                            "fn"};
                     static const char* const kWeekWords[] =
                         {"weeks", "week", "w"};
                     static const char* const kDayWords[] =
@@ -1280,20 +1306,20 @@ VrRunOptions parse_vr_run_args(
                             word += c;
                         }
                         int order = -1;
-                        const char* const* words[17] = {
-                            kWeekWords, kDayWords,
-                            kHourWords, kMinuteWords,
-                            kSecondWords, kDeciWords,
-                            kCentiWords, kMilliWords,
-                            kMicroWords, kNanoWords,
-                            kPicoWords, kFemtoWords,
-                            kAttoWords, kZeptoWords,
-                            kYoctoWords, kRontoWords,
-                            kQuectoWords};
-                        const size_t word_counts[17] = {
-                            3, 3, 5, 5, 5, 5, 5, 5, 5,
-                            5, 5, 5, 5, 5, 5, 5, 5};
-                        for (int o = 0; o < 17; ++o)
+                        const char* const* words[18] = {
+                            kFortnightWords, kWeekWords,
+                            kDayWords, kHourWords,
+                            kMinuteWords, kSecondWords,
+                            kDeciWords, kCentiWords,
+                            kMilliWords, kMicroWords,
+                            kNanoWords, kPicoWords,
+                            kFemtoWords, kAttoWords,
+                            kZeptoWords, kYoctoWords,
+                            kRontoWords, kQuectoWords};
+                        const size_t word_counts[18] = {
+                            3, 3, 3, 5, 5, 5, 5, 5, 5,
+                            5, 5, 5, 5, 5, 5, 5, 5, 5};
+                        for (int o = 0; o < 18; ++o)
                             for (size_t w = 0;
                                  w < word_counts[o];
                                  ++w)
@@ -1314,7 +1340,7 @@ VrRunOptions parse_vr_run_args(
                             frac_milli = frac_milli * 10 +
                                 static_cast<uint64_t>(
                                     c - '0');
-                        if (order == 5) {
+                        if (order == 6) {
                             // Deciseconds are tenths of
                             // a second: thousandths of
                             // one convert only as a
@@ -1330,7 +1356,7 @@ VrRunOptions parse_vr_run_args(
                                 total_milli_seconds +=
                                     whole * 100 +
                                     frac_milli / 10;
-                        } else if (order == 6) {
+                        } else if (order == 7) {
                             // Centiseconds are hundredths
                             // of a second: thousandths of
                             // one convert only as a
@@ -1346,7 +1372,7 @@ VrRunOptions parse_vr_run_args(
                                 total_milli_seconds +=
                                     whole * 10 +
                                     frac_milli / 100;
-                        } else if (order == 7) {
+                        } else if (order == 8) {
                             // Milliseconds are already
                             // thousandths of a second; a
                             // fraction of one is below
@@ -1368,7 +1394,7 @@ VrRunOptions parse_vr_run_args(
                             else
                                 total_milli_seconds +=
                                     whole;
-                        } else if (order == 8) {
+                        } else if (order == 9) {
                             // Microseconds convert only
                             // as a whole millisecond
                             // count; anything finer is
@@ -1380,7 +1406,7 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000;
-                        } else if (order == 9) {
+                        } else if (order == 10) {
                             // Nanoseconds convert only
                             // as a whole millisecond
                             // count; anything finer is
@@ -1392,7 +1418,7 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000000;
-                        } else if (order == 10) {
+                        } else if (order == 11) {
                             // Picoseconds convert only
                             // as a whole millisecond
                             // count; anything finer is
@@ -1405,7 +1431,7 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000000000ULL;
-                        } else if (order == 11) {
+                        } else if (order == 12) {
                             // Femtoseconds convert only
                             // as a whole millisecond
                             // count; anything finer is
@@ -1419,7 +1445,7 @@ VrRunOptions parse_vr_run_args(
                             }
                             total_milli_seconds +=
                                 whole / 1000000000000ULL;
-                        } else if (order >= 12) {
+                        } else if (order >= 13) {
                             // Attoseconds, zeptoseconds,
                             // yoctoseconds, rontoseconds,
                             // and quectoseconds convert only
@@ -1448,10 +1474,10 @@ VrRunOptions parse_vr_run_args(
                                 break;
                             }
                             const size_t zeros =
-                                order == 12 ? 15
-                                : order == 13 ? 18
-                                : order == 14 ? 21
-                                : order == 15 ? 24 : 27;
+                                order == 13 ? 15
+                                : order == 14 ? 18
+                                : order == 15 ? 21
+                                : order == 16 ? 24 : 27;
                             const size_t first =
                                 whole_digits.find_first_not_of(
                                     '0');
@@ -1487,10 +1513,11 @@ VrRunOptions parse_vr_run_args(
                             }
                         } else {
                             const uint64_t per_unit =
-                                order == 0 ? 604800
-                                : order == 1 ? 86400
-                                : order == 2 ? 3600
-                                : order == 3 ? 60 : 1;
+                                order == 0 ? 1209600
+                                : order == 1 ? 604800
+                                : order == 2 ? 86400
+                                : order == 3 ? 3600
+                                : order == 4 ? 60 : 1;
                             // The raised saturation
                             // bound could overflow the
                             // hour scaling; a component
@@ -1525,10 +1552,10 @@ VrRunOptions parse_vr_run_args(
                         const bool lone_own =
                             components == 1 &&
                             ((minutes_flag &&
-                              (last_order == 3 ||
-                               last_order == 4)) ||
+                              (last_order == 4 ||
+                               last_order == 5)) ||
                              (seconds_flag &&
-                              last_order == 4));
+                              last_order == 5));
                         if (!lone_own) {
                             const uint64_t
                                 cap_milli_seconds =
@@ -2996,6 +3023,14 @@ std::string vr_run_usage_text() {
            "is 90 seconds and "
            "\"--vr-minutes=0w0d1m30s\" is 1.5 minutes;\n"
            "a week fraction is past the cap and weeks on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A compound duration may carry fortnights: "
+           "\"--vr-seconds=0fn1m30s\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=0fn0w0d1m30s\" is 1.5 minutes;\n"
+           "a fortnight fraction is past the cap and "
+           "fortnights on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }

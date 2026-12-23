@@ -3353,6 +3353,39 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.105 fortnight compound durations
+  (Dec 22, 2026): a compound duration may carry
+  fortnights — `--vr-seconds=0fn1m30s` is 90
+  seconds, `--vr-minutes=0fn0w0d1m30s` is 1.5
+  minutes (likewise the space/colon/slash/
+  single-dash/underscore/abbreviation forms,
+  with plus/padding) — instead of a not-a-count
+  fallback to the probe run. Fortnights (exactly
+  14 days; a month/year has no fixed length, so
+  neither is guessed) come before weeks, at most
+  once, case-insensitive, long unit words too
+  (fn/fortnight/fortnights); only the duration
+  flags convert — fortnights on `--vr-frames`
+  stay not-a-count, never guessed as time. The
+  smallest nonzero fortnight fraction exact to a
+  thousandth (`0.001fn`, 1209.6 s) is already
+  past either cap, so it is the named over-cap
+  error, never rounded down; a fraction before a
+  finer component (`0.001fn30s`), a repeated or
+  out-of-order component, a missing unit, and
+  interior whitespace stay not-a-count, never
+  rounded. Past the cap is the named over-cap
+  error, never an overflow, however large the
+  component (`999999fn`, `1fn`); `0fn` keeps its
+  named zero error naming the value as typed.
+  Plain digits unchanged; after `--` ignored.
+  Usage text names it. 8 new harness checks;
+  stub and SDK counts in docs/M19-CI.md. Console
+  `--vr-seconds=0fn1m30s` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

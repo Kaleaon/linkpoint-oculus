@@ -2867,6 +2867,35 @@ value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.105 fortnight compound durations
+
+A compound duration may carry fortnights:
+`--vr-seconds=0fn1m30s` is 90 seconds and
+`--vr-minutes=0fn0w0d1m30s` is 1.5 minutes,
+likewise the other flag forms and with
+plus/padding. Fortnights (exactly 14 days; a
+month/year has no fixed length, so neither is
+guessed) come before weeks, at most once,
+case-insensitive, long unit words too
+(fn/fortnight/fortnights); only the duration
+flags convert — fortnights on `--vr-frames`
+stay not-a-count. The smallest nonzero
+fortnight fraction exact to a thousandth
+(`0.001fn`, 1209.6 s) is already past either
+cap, so it is the named over-cap error, never
+rounded down; a fraction before a finer
+component and malformed compound durations
+stay not-a-count, never rounded. Past the cap
+is the named over-cap error, never an overflow;
+`0fn` keeps its named zero error naming the
+value as typed. Usage text names it. Console
+`--vr-seconds=0fn1m30s` exercised locally.
+
+8 new harness checks (stub 10581 / 0, SDK
+10578 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
