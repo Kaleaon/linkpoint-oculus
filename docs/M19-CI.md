@@ -3365,6 +3365,40 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.121 Backslash-separated compound durations
+
+Compound components may be separated by a
+backslash: `--vr-seconds=1 minute \ 30 seconds`
+is 90 seconds and `--vr-minutes=1m\30s` is 1.5
+minutes, `10m\0s` is either cap, likewise the
+other flag forms and with plus/padding/unit.
+The backslash sits between components only:
+after a unit, before the next component's
+digits, spaces/tabs allowed around it; before
+a digit it is literal under the Windows
+quoting rules (M19.71), so it reaches the
+value as typed. A leading, trailing, or
+doubled backslash, a backslash glued inside a
+component, a backslash with no following
+component, and backslash mixed with comma,
+plus, semicolon, ampersand, pipe, hyphen,
+slash, or "and" stay not-a-count. All compound
+rules stand (order, at most once, fraction on
+the last component only, exact to a
+thousandth); only the duration flags convert
+— a backslash compound on `--vr-frames` stays
+not-a-count. Past the cap is the named
+over-cap error, never an overflow; `0m\0s`
+keeps its named zero error naming the value
+as typed. Usage text names it. Console
+`--vr-seconds=1 minute \ 30 seconds`
+exercised locally.
+
+8 new harness checks (stub 10704 / 0, SDK
+10706 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
