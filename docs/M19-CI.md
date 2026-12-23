@@ -3082,6 +3082,38 @@ text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.112 Fully spaced compound durations
+
+Spaces/tabs may also sit between a compound
+component's number and its unit:
+`--vr-seconds=1 minute 30 seconds` is 90
+seconds and `--vr-minutes=1 m 30 s` is 1.5
+minutes, `10 m 0 s` is either cap, likewise
+the other flag forms and with
+plus/padding/unit; a lone own-unit suffix
+already allowed the space. One or more
+spaces/tabs after the number (fraction
+included) and before the unit word only:
+never inside the digits or before the
+fraction point (`1 0m30s`, `1 .5m` stay
+not-a-count), and a separator with no unit
+after it is not an empty unit. All compound
+rules stand (order, at most once, fraction on
+the last component only, exact to a
+thousandth); only the duration flags convert
+— a fully spaced compound on `--vr-frames`
+stays not-a-count. Past the cap is the named
+over-cap error, never an overflow; `0 m 0 s`
+keeps its named zero error naming the value
+as typed. Usage text names it. Console
+`--vr-seconds=1 minute 30 seconds` exercised
+locally.
+
+8 new harness checks (stub 10637 / 0, SDK
+10634 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

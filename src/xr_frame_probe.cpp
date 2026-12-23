@@ -1152,6 +1152,32 @@ VrRunOptions parse_vr_run_args(
     // as typed. The earlier checks that pinned
     // spaced compounds as malformed now pin a
     // space inside a component there.
+    // M19.112: spaces/tabs may also sit between a
+    // compound component's number and its unit
+    // ("--vr-seconds=1 minute 30 seconds" is 90
+    // seconds, "--vr-minutes=1 m 30 s" is 1.5
+    // minutes, "10 m 0 s" is either cap) — the
+    // fully spaced human form beside the joined
+    // and component-spaced forms; a lone own-unit
+    // suffix already allowed the space (M19.79).
+    // One or more spaces/tabs after the number
+    // (fraction included, "1.5 m" on the last
+    // component) and before the unit word only:
+    // never inside the digits or before the
+    // fraction point ("1 0m30s", "1 .5m" stay
+    // not-a-count), and a separator with no unit
+    // after it ("1m 30", "1 30s") is not an empty
+    // unit. All compound rules stand (order, at
+    // most once, fraction on the last component
+    // only, exact to a thousandth); only duration
+    // flags convert — a fully spaced compound on
+    // "--vr-frames" stays not-a-count. Past cap
+    // named over-cap, never overflow
+    // ("999999 h 0 m"); "0 m 0 s" keeps named zero
+    // error naming the value as typed. The
+    // earlier checks that pinned a space before a
+    // unit as malformed now pin a space inside
+    // the digits there.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1455,6 +1481,16 @@ VrRunOptions parse_vr_run_args(
                             }
                             fraction_seen = true;
                         }
+                        // M19.112: spaces/tabs may sit
+                        // between the number (fraction
+                        // included) and its unit. A
+                        // separator not followed by a
+                        // letter leaves the word empty
+                        // and the compound fails below.
+                        while (k < end &&
+                               (value[k] == ' ' ||
+                                value[k] == '\t'))
+                            ++k;
                         std::string word;
                         for (; k < end; ++k) {
                             char c = value[k];
@@ -3382,6 +3418,14 @@ std::string vr_run_usage_text() {
            "\"--vr-minutes=1m 30s\" is 1.5 minutes;\n"
            "a space inside a component and a spaced "
            "compound on \"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "Spaces may sit between a compound "
+           "number and its unit: "
+           "\"--vr-seconds=1 minute 30 seconds\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=1 m 30 s\" is 1.5 minutes;\n"
+           "a space inside the digits and a fully "
+           "spaced compound on \"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
 
