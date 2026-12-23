@@ -11919,6 +11919,214 @@ int main(int argc, char** argv) {
                           .frames == 5400,
               "vrrun: exclamation compound after --, "
               "usage");
+        // M19.131: compound components may be
+        // separated by a question mark.
+        check(parse_vr_run_args(
+                  {"--vr-seconds=1 minute ? "
+                   "30 seconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "0m?30s"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=10m?0s"})
+                          .frames ==
+                      kSustainedVrMaxFrames,
+              "vrrun: question compound seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=1m?30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:1m ? 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes", "0m ?30s"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-s=1m? 30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr_seconds=1m\t?\t30s"})
+                          .frames == 8100,
+              "vrrun: question compound "
+              "minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +1 M ? 30 S "})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0 hr ? 1 min ? "
+                       "30 sec"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m?30.5s"})
+                          .frames == 8145,
+              "vrrun: question compound plus/"
+              "padded/case/long/tab/fraction");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=10m?0s"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1 minute ! "
+                       "30 seconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=+60"})
+                          .frames == 5400 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=3/2"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=1:30"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-frames=54_000"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=6_0"})),
+              "vrrun: question compound cap/"
+              "plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=10m?1s"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=10m?1s"})
+                          .error.find(
+                              "'10m?1s'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=999999h?"
+                       "0m"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1h?0m"})),
+              "vrrun: question compound over-cap "
+              "named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=0m?0s"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0m?0s"})
+                          .error.find(
+                              "'0m?0s' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0m ? 0s"})),
+              "vrrun: question compound zero "
+              "named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=1m?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=?1m30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m??30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m? ?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?,30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m,?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?+30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m+?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?;30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m;?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?&30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m&?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?|30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m|?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?-30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m-?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?/30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m/?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?\\30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m\\?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m ? and 30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m and ?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?*30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m*?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1? m30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?2"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=30s?1m"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1.5m?"
+                       "30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=0m?1s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?:30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m:?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?_30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m_?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?~30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m~?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?^30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m^?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?%30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m%?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?#30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m#?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?@30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m@?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m?!30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1m!?30s"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1?m30s"})),
+              "vrrun: malformed question compound "
+              "refused");
+        check(!parse_vr_run_args(
+                   {"--",
+                    "--vr-seconds=1 minute ? "
+                    "30 seconds"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-seconds=1 minute ? "
+                      "30 seconds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: question compound after --, "
+              "usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
