@@ -1042,6 +1042,23 @@ VrRunOptions parse_vr_run_args(
     // overflow, however large a component
     // ("P999999W", "P1D", "P1W"); "P0W" keeps its
     // named zero error naming the value as typed.
+    // M19.107: a clock duration may carry hours
+    // ("--vr-seconds=0:01:30" is 90 seconds,
+    // "--vr-minutes=0:01:30" is 1.5 minutes,
+    // "0:10:00" is either cap) — the H:MM:SS form a
+    // stopwatch / generated script emits beside the
+    // M:SS form. Hours any digits, then exactly two
+    // minute digits and two second digits, each
+    // 00-59, optional fraction (<=3 digits) after
+    // the seconds; only duration flags convert.
+    // Only exact-to-a-thousandth converts
+    // ("0:00:01" of a minute stays not-a-count);
+    // a third colon, one/three minute or second
+    // digits, minutes/seconds past 59, a missing
+    // side, interior whitespace, trailing point
+    // stay not-a-count. Past cap named over-cap,
+    // never overflow ("999999:00:00", "1:00:00");
+    // "0:00:00" keeps named zero error.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1828,19 +1845,42 @@ VrRunOptions parse_vr_run_args(
                     std::string(units[0]) != "seconds")
                     return false;
                 const size_t colon = value.find(':', start);
-                if (colon == start || colon + 1 >= end ||
-                    value.find(':', colon + 1) < end)
+                if (colon == start || colon + 1 >= end)
                     return false;
-                uint64_t clock_minutes = 0;
+                const size_t colon2 =
+                    value.find(':', colon + 1);
+                const bool has_hours =
+                    colon2 < end;
+                if (has_hours &&
+                    value.find(':', colon2 + 1) < end)
+                    return false;
+                uint64_t clock_lead = 0;
                 for (size_t k = start; k < colon; ++k) {
                     const char c = value[k];
                     if (c < '0' || c > '9') return false;
-                    if (clock_minutes <= 10000)
-                        clock_minutes =
-                            clock_minutes * 10 +
+                    if (clock_lead <= 10000)
+                        clock_lead =
+                            clock_lead * 10 +
                             static_cast<uint64_t>(c - '0');
                 }
+                uint64_t clock_minutes = clock_lead;
                 size_t k = colon + 1;
+                if (has_hours) {
+                    // H:MM:SS — minutes exactly two
+                    // digits 00-59 before second colon.
+                    if (colon2 != k + 2 ||
+                        value[k] < '0' || value[k] > '9' ||
+                        value[k + 1] < '0' ||
+                        value[k + 1] > '9')
+                        return false;
+                    clock_minutes =
+                        static_cast<uint64_t>(value[k] - '0') *
+                            10 +
+                        static_cast<uint64_t>(
+                            value[k + 1] - '0');
+                    if (clock_minutes > 59) return false;
+                    k = colon2 + 1;
+                }
                 if (k + 2 > end ||
                     value[k] < '0' || value[k] > '9' ||
                     value[k + 1] < '0' ||
@@ -1873,7 +1913,8 @@ VrRunOptions parse_vr_run_args(
                     frac_milli = frac_milli * 10 +
                         static_cast<uint64_t>(c - '0');
                 const uint64_t total_milli_seconds =
-                    (clock_minutes * 60 + clock_seconds) *
+                    ((has_hours ? clock_lead * 3600 : 0) +
+                     clock_minutes * 60 + clock_seconds) *
                         1000 +
                     frac_milli;
                 const uint64_t cap_milli_seconds =
@@ -3088,6 +3129,13 @@ std::string vr_run_usage_text() {
            "is 90 seconds and "
            "\"--vr-minutes=P0W0DT1M30S\" is 1.5 minutes;\n"
            "years/months and a date part on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "A clock duration may carry hours: "
+           "\"--vr-seconds=0:01:30\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=0:01:30\" is 1.5 minutes;\n"
+           "minutes past 59 and an hours clock on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
