@@ -3386,6 +3386,47 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.106 ISO 8601 date-part durations
+  (Dec 22, 2026): an ISO 8601 duration may carry
+  a date part — `--vr-seconds=P0DT1M30S` is 90
+  seconds, `--vr-minutes=P0W0DT1M30S` is 1.5
+  minutes (likewise the space/colon/slash/
+  single-dash/underscore/abbreviation forms,
+  with plus/padding) — instead of a not-a-count
+  fallback to the probe run. Weeks then days
+  before the `T`, fixed lengths only (week 7
+  days, day 24 h); years and months have no
+  fixed length, so neither is guessed (`P1Y`,
+  date-part `P1M` stay not-a-count; `M` after
+  `T` is minutes as before). Each component at
+  most once, in order, case-insensitive,
+  fraction (point/comma, at most three digits)
+  on the last component only; only the duration
+  flags convert — a date part on `--vr-frames`
+  stays not-a-count, never guessed as time.
+  `P0.001D` is 86.4 seconds and converts; the
+  smallest nonzero week fraction (`P0.001W`,
+  604.8 s) is already past either cap, so it is
+  the named over-cap error, never rounded down;
+  a fraction before a finer component
+  (`P0.001DT30S`), `T` with no time components
+  (`P0DT`), `P` alone, a repeated or
+  out-of-order component, a missing designator
+  or number, interior whitespace, and a
+  trailing point stay not-a-count, never
+  rounded. Past the cap is the named over-cap
+  error, never an overflow, however large the
+  component (`P999999W`, `P1D`, `P1W`); `P0W`
+  keeps its named zero error naming the value
+  as typed. Plain digits unchanged; after `--`
+  ignored. Usage text names it. 8 new harness
+  checks; stub and SDK counts in
+  docs/M19-CI.md. Console
+  `--vr-seconds=P0DT1M30S` exercised locally.
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).

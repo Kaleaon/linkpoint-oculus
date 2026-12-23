@@ -2896,6 +2896,39 @@ value as typed. Usage text names it. Console
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.106 ISO 8601 date-part durations
+
+An ISO 8601 duration may carry a date part:
+`--vr-seconds=P0DT1M30S` is 90 seconds and
+`--vr-minutes=P0W0DT1M30S` is 1.5 minutes,
+likewise the other flag forms and with
+plus/padding. Weeks then days before the `T`,
+fixed lengths only (week 7 days, day 24 h);
+years and months have no fixed length, so
+neither is guessed (`P1Y`, date-part `P1M`
+stay not-a-count; `M` after `T` is minutes as
+before). Each component at most once, in
+order, case-insensitive, fraction (point/comma,
+at most three digits) on the last component
+only; only the duration flags convert — a date
+part on `--vr-frames` stays not-a-count.
+`P0.001D` is 86.4 seconds and converts; the
+smallest nonzero week fraction (`P0.001W`,
+604.8 s) is already past either cap, so it is
+the named over-cap error, never rounded down;
+a fraction before a finer component and
+malformed ISO durations stay not-a-count,
+never rounded. Past the cap is the named
+over-cap error, never an overflow; `P0W` keeps
+its named zero error naming the value as
+typed. Usage text names it. Console
+`--vr-seconds=P0DT1M30S` exercised locally.
+
+8 new harness checks (stub 10589 / 0, SDK
+10586 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe

@@ -6324,7 +6324,7 @@ int main(int argc, char** argv) {
         check(falls_back(parse_vr_run_args(
                   {"--vr-frames=PT1M"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=P1D"})) &&
+                      {"--vr-seconds=P1Y"})) &&
                   falls_back(parse_vr_run_args(
                       {"--vr-seconds=PT"})) &&
                   falls_back(parse_vr_run_args(
@@ -8195,6 +8195,116 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: fortnight after --, usage names");
+        // M19.106: an ISO 8601 duration may carry a
+        // date part (weeks/days, fixed lengths only).
+        check(parse_vr_run_args(
+                  {"--vr-seconds=P0DT1M30S"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "P0W0DT0H1M30S"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=P0.001D"})
+                          .frames == 7776,
+              "vrrun: ISO date seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=P0W0DT1M30S"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:P0DT1M30S"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"-vr-minutes", "P0DT30S"})
+                          .frames == 2700 &&
+                  parse_vr_run_args(
+                      {"--vr-s=P0DT1M30S"})
+                          .frames == 8100,
+              "vrrun: ISO date minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds= +P0DT1M30S "})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=p0w0dt1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=P0DT1M30,5S"})
+                          .frames == 8145 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=P0,001D"})
+                          .frames == 7776,
+              "vrrun: ISO date plus/padded/case/frac");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=PT1M30S"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=0fn1m30s"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=1m"})
+                          .frames ==
+                      kSustainedVrDefaultFrames &&
+                  parse_vr_run_args(
+                      {"--vr-frames=60"})
+                          .frames == 60,
+              "vrrun: ISO date time/plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=P1D"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=P1D"})
+                          .error.find("'P1D'") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P1W"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P0.001W"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=P0.001W"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P999999W"})),
+              "vrrun: ISO date over-cap named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=P0W"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=P0W"})
+                          .error.find("'P0W' is zero") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-minutes=P0DT0S"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P0.000D"})),
+              "vrrun: ISO date zero named, fallback");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=P0DT1M"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P1Y"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P1M"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P0D0W"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P0W0W"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P0.001DT30S"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P0DT"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P0DT1M 30S"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=P0.D"})),
+              "vrrun: malformed ISO date refused");
+        check(!parse_vr_run_args(
+                   {"--", "--vr-seconds=P0DT1M30S"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "--vr-seconds=P0DT1M30S") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: ISO date after --, usage names");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==

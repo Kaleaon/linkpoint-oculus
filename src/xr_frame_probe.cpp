@@ -1015,6 +1015,33 @@ VrRunOptions parse_vr_run_args(
     // large the component ("999999fn", "1fn");
     // "0fn" keeps its named zero error naming the
     // value as typed.
+    // M19.106: an ISO 8601 duration may carry a
+    // date part ("--vr-seconds=P0DT1M30S" is 90
+    // seconds, "--vr-minutes=P0W0DT1M30S" is 1.5
+    // minutes) — weeks then days before the "T",
+    // fixed lengths only (week 7 days, day 24 h);
+    // years and months have no fixed length, so
+    // neither is guessed ("P1Y", date-part "P1M"
+    // stay not-a-count; "M" after "T" is minutes
+    // as before). Each component at most once, in
+    // order, case-insensitive, fraction (point or
+    // comma, at most three digits) on the last
+    // component only; only the duration flags
+    // convert — a date part on "--vr-frames" stays
+    // not-a-count. "P0.001D" is 86.4 seconds and
+    // converts; the smallest nonzero week fraction
+    // ("P0.001W", 604.8 s) is already past either
+    // cap, so it is the named over-cap error, never
+    // rounded down. A fraction before a finer
+    // component, "T" with no time components
+    // ("P0DT"), "P" alone, a repeated or
+    // out-of-order component, a missing designator
+    // or number, interior whitespace, and a
+    // trailing point stay not-a-count. Past the cap
+    // is the named over-cap error, never an
+    // overflow, however large a component
+    // ("P999999W", "P1D", "P1W"); "P0W" keeps its
+    // named zero error naming the value as typed.
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -1050,22 +1077,30 @@ VrRunOptions parse_vr_run_args(
                         ? static_cast<char>(c - 'a' + 'A')
                         : c;
                 };
-                if (iso + 1 < end &&
-                    upper(value[iso]) == 'P' &&
-                    upper(value[iso + 1]) == 'T') {
+                if (iso < end &&
+                    upper(value[iso]) == 'P') {
                     const bool minutes_flag =
                         std::string(units[0]) == "minutes";
                     if (!minutes_flag &&
                         std::string(units[0]) != "seconds")
                         return false;
-                    size_t k = iso + 2;
+                    size_t k = iso + 1;
                     if (k >= end) return false;
                     int last_order = -1;
                     bool any_component = false;
+                    bool in_time = false;
+                    bool any_time_component = false;
                     bool fraction_seen = false;
                     uint64_t total_milli_seconds = 0;
                     while (k < end) {
                         if (fraction_seen) return false;
+                        if (upper(value[k]) == 'T') {
+                            if (in_time) return false;
+                            in_time = true;
+                            ++k;
+                            if (k >= end) return false;
+                            continue;
+                        }
                         uint64_t whole = 0;
                         bool any_digit = false;
                         for (; k < end; ++k) {
@@ -1097,10 +1132,19 @@ VrRunOptions parse_vr_run_args(
                         if (k >= end) return false;
                         const char designator =
                             upper(value[k]);
+                        // Date part (before "T"): weeks
+                        // then days only — years/months
+                        // have no fixed length. Time
+                        // part: hours, minutes, seconds.
                         const int order =
-                            designator == 'H' ? 0
-                            : designator == 'M' ? 1
-                            : designator == 'S' ? 2 : -1;
+                            !in_time
+                                ? (designator == 'W' ? 0
+                                   : designator == 'D' ? 1
+                                                       : -1)
+                                : (designator == 'H' ? 2
+                                   : designator == 'M' ? 3
+                                   : designator == 'S' ? 4
+                                                       : -1);
                         if (order < 0 ||
                             order <= last_order)
                             return false;
@@ -1114,14 +1158,20 @@ VrRunOptions parse_vr_run_args(
                                 static_cast<uint64_t>(
                                     c - '0');
                         const uint64_t per_unit =
-                            order == 0 ? 3600
-                            : order == 1 ? 60 : 1;
+                            order == 0 ? 604800
+                            : order == 1 ? 86400
+                            : order == 2 ? 3600
+                            : order == 3 ? 60 : 1;
                         total_milli_seconds +=
                             (whole * 1000 + frac_milli) *
                             per_unit;
                         any_component = true;
+                        if (in_time)
+                            any_time_component = true;
                     }
                     if (!any_component) return false;
+                    if (in_time && !any_time_component)
+                        return false;
                     const uint64_t cap_milli_seconds =
                         static_cast<uint64_t>(cap) *
                         (minutes_flag ? 60000 : 1000);
@@ -2868,7 +2918,7 @@ std::string vr_run_usage_text() {
            "\"--vr-seconds=PT1M30S\"\n"
            "is 90 seconds and \"--vr-minutes=PT1M30S\" "
            "is 1.5 minutes;\n"
-           "a date part (\"P1D\") and an ISO duration "
+           "years/months (\"P1Y\") and an ISO duration "
            "on \"--vr-frames\"\n"
            "are named not-a-count.\n"
            "A duration count may be compound units: "
@@ -3031,6 +3081,13 @@ std::string vr_run_usage_text() {
            "\"--vr-minutes=0fn0w0d1m30s\" is 1.5 minutes;\n"
            "a fortnight fraction is past the cap and "
            "fortnights on "
+           "\"--vr-frames\"\n"
+           "are named not-a-count.\n"
+           "An ISO 8601 duration may carry a date "
+           "part: \"--vr-seconds=P0DT1M30S\"\n"
+           "is 90 seconds and "
+           "\"--vr-minutes=P0W0DT1M30S\" is 1.5 minutes;\n"
+           "years/months and a date part on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
 }
