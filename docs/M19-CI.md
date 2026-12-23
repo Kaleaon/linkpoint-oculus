@@ -3939,6 +3939,43 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.137 Single-quote-separated compound durations
+
+Compound components may be separated by a
+single quote: `--vr-seconds=1 minute ' 30
+seconds` is 90 seconds and
+`--vr-minutes=1m'30s` is 1.5 minutes,
+`10m'0s` is either cap, likewise the other
+flag forms and with plus/padding/unit. The
+single quote sits between components only:
+after a unit, before the next component's
+digits, spaces/tabs allowed around it. A
+leading, trailing, or doubled single quote,
+one glued inside a component, one with no
+following component, and single quote mixed
+with comma, plus, semicolon, ampersand, pipe,
+hyphen, slash, backslash, colon, underscore,
+tilde, caret, asterisk, percent, hash, at
+sign, exclamation mark, question mark, dollar
+sign, equals sign, less-than sign,
+greater-than sign, backtick, or "and" stay
+not-a-count. All compound rules stand (order,
+at most once, fraction on the last component
+only, exact to a thousandth); only the
+duration flags convert — a single-quote
+compound on `--vr-frames` stays not-a-count.
+Past the cap is the named over-cap error,
+never an overflow; `0m'0s` keeps its named
+zero error naming the value as typed. Usage
+text names it. Console
+`--vr-seconds=1 minute ' 30 seconds`
+exercised locally.
+
+8 new harness checks (stub 10832 / 0, SDK
+10834 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
