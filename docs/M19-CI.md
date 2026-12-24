@@ -6011,6 +6011,66 @@ quectoseconds` exercised locally
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.176 Quattuorvigintillion word number durations
+
+A duration component may spell its number
+with a quattuorvigintillion word, "one quattuorvigintillion"
+through "nine hundred ninety-nine
+quattuorvigintillion nine hundred ninety-nine
+trevigintillion nine hundred ninety-nine
+duovigintillion nine hundred ninety-nine
+unvigintillion nine hundred ninety-nine
+vigintillion nine hundred ninety-nine
+novemdecillion nine hundred ninety-nine
+octodecillion nine hundred ninety-nine
+septendecillion nine hundred ninety-nine
+sexdecillion nine hundred ninety-nine
+quindecillion nine hundred ninety-nine
+quattuordecillion nine hundred ninety-nine
+tredecillion nine hundred ninety-nine
+duodecillion nine hundred ninety-nine
+undecillion nine hundred ninety-nine
+decillion nine hundred ninety-nine
+nonillion nine hundred ninety-nine
+octillion nine hundred ninety-nine
+septillion nine hundred ninety-nine
+sextillion nine hundred ninety-nine
+quintillion nine hundred ninety-nine
+quadrillion nine hundred ninety-nine
+trillion nine hundred ninety-nine
+billion nine hundred ninety-nine
+million nine hundred ninety-nine
+thousand nine hundred ninety-nine",
+extending M19.175. Even a quattuorvigintillion
+quectoseconds is 1000000000000000000000000000000000000000000000 seconds, past
+either cap, so every exact quattuorvigintillion
+duration is named over-cap (`one
+quattuorvigintillion quectoseconds`) instead of a
+not-a-count fallback; malformed forms
+(no unit, glued, doubled, bare or
+mis-multiplied quattuorvigintillion, zero/bare-
+hundred/article/missing remainder,
+doubled/spaced hyphen, hyphen before
+the remainder, `one quinquavigintillion
+quectoseconds`, `half a minute`) stay
+not-a-count, as does a quattuorvigintillion form
+on `--vr-frames`. A quattuorvigintillion value
+overflows uint64_t, so it is carried
+as an exact digit string; a remainder
+breaking whole-millisecond exactness
+(`one quattuorvigintillion one quectoseconds`,
+`one quattuorvigintillion one rontoseconds`)
+stays not-a-count, never saturating
+into over-cap. Usage text names it.
+Console `--vr-seconds=one quattuorvigintillion
+quectoseconds` exercised locally
+(named over-cap).
+
+8 new harness checks (stub 11144 / 0, SDK
+11146 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
