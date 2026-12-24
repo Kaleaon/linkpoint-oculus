@@ -5099,6 +5099,93 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.160 Octillion word number durations
+
+A duration component may spell its number
+with an octillion word, "one octillion" through
+"nine hundred ninety-nine octillion nine
+hundred ninety-nine septillion nine hundred
+ninety-nine sextillion nine hundred
+ninety-nine quintillion nine hundred
+ninety-nine quadrillion nine hundred
+ninety-nine trillion nine hundred
+ninety-nine billion nine hundred
+ninety-nine million nine hundred
+ninety-nine thousand nine hundred
+ninety-nine" (a multiplier "one" through
+"nine hundred ninety-nine" or the article
+joined to "octillion" by one hyphen or
+spaces/tabs, then an optional remainder
+"one" through "nine hundred ninety-nine
+septillion nine hundred ninety-nine
+sextillion nine hundred ninety-nine
+quintillion nine hundred ninety-nine
+quadrillion nine hundred ninety-nine
+trillion nine hundred ninety-nine
+billion nine hundred ninety-nine
+million nine hundred ninety-nine
+thousand nine hundred ninety-nine" after
+spaces/tabs, with or without "and";
+case-insensitive), extending M19.159:
+`--vr-seconds=ninety octillion rontoseconds`
+is 90 seconds, `a octillion rontoseconds` is
+1 second, `six hundred octillion
+rontoseconds` is either cap, likewise the
+other flag forms and with padding/unit. The
+word stands where a component's digits
+would, spaces/tabs between it and its unit.
+A word with no unit (`one octillion`), one
+glued to its unit or itself (`oneoctillion
+rontoseconds`), a doubled word, one after a
+number, a fraction with it (`one octillion.5
+rontoseconds`), one before digits, a leading
+plus before it, a bare or mis-multiplied
+octillion (`octillion rontoseconds`, `ten
+hundred octillion rontoseconds`), an octillion
+with a zero, bare-hundred, article, or
+missing remainder (`one octillion zero
+rontoseconds`, `one octillion hundred
+rontoseconds`, `one octillion a septillion
+rontoseconds`, `one octillion and
+rontoseconds`), a doubled or spaced hyphen
+(`one--octillion rontoseconds`, `one- octillion
+rontoseconds`), a hyphen before the
+remainder (`one octillion-five hundred
+septillion rontoseconds`), and words past nine
+hundred ninety-nine octillion nine hundred
+ninety-nine septillion nine hundred
+ninety-nine sextillion nine hundred
+ninety-nine quintillion nine hundred
+ninety-nine quadrillion nine hundred
+ninety-nine trillion nine hundred
+ninety-nine billion nine hundred
+ninety-nine million nine hundred
+ninety-nine thousand nine hundred
+ninety-nine or for zero (`one nonillion rontoseconds`,
+`zero minutes`) stay not-a-count. All
+compound rules stand (order, at most once,
+exact to a thousandth); only the duration
+flags convert — an octillion form on
+`--vr-frames` stays not-a-count. Past the cap
+is the named over-cap error, never an
+overflow (`six hundred one octillion
+rontoseconds`, `one octillion yoctoseconds`).
+An octillion value overflows uint64_t,
+so it is carried as an exact digit
+string; a remainder breaking
+whole-millisecond exactness (`one
+octillion one rontoseconds`, `one
+octillion one yoctoseconds`) stays
+not-a-count, never saturating into
+over-cap. Usage text names it. Console
+`--vr-seconds=ninety octillion rontoseconds`
+exercised locally.
+
+8 new harness checks (stub 11016 / 0, SDK
+11018 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
