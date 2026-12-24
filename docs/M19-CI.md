@@ -5015,6 +5015,90 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.159 Septillion word number durations
+
+A duration component may spell its number
+with a septillion word, "one septillion" through
+"nine hundred ninety-nine septillion nine
+hundred ninety-nine sextillion nine hundred
+ninety-nine quintillion nine hundred
+ninety-nine quadrillion nine hundred
+ninety-nine trillion nine hundred
+ninety-nine billion nine hundred
+ninety-nine million nine hundred
+ninety-nine thousand nine hundred
+ninety-nine" (a multiplier "one" through
+"nine hundred ninety-nine" or the article
+joined to "septillion" by one hyphen or
+spaces/tabs, then an optional remainder
+"one" through "nine hundred ninety-nine
+sextillion nine hundred ninety-nine
+quintillion nine hundred ninety-nine
+quadrillion nine hundred ninety-nine
+trillion nine hundred ninety-nine
+billion nine hundred ninety-nine
+million nine hundred ninety-nine
+thousand nine hundred ninety-nine" after
+spaces/tabs, with or without "and";
+case-insensitive), extending M19.158:
+`--vr-seconds=ninety septillion yoctoseconds`
+is 90 seconds, `a septillion yoctoseconds` is
+1 second, `six hundred septillion
+yoctoseconds` is either cap, likewise the
+other flag forms and with padding/unit. The
+word stands where a component's digits
+would, spaces/tabs between it and its unit.
+A word with no unit (`one septillion`), one
+glued to its unit or itself (`oneseptillion
+yoctoseconds`), a doubled word, one after a
+number, a fraction with it (`one septillion.5
+yoctoseconds`), one before digits, a leading
+plus before it, a bare or mis-multiplied
+septillion (`septillion yoctoseconds`, `ten
+hundred septillion yoctoseconds`), a septillion
+with a zero, bare-hundred, article, or
+missing remainder (`one septillion zero
+yoctoseconds`, `one septillion hundred
+yoctoseconds`, `one septillion a sextillion
+yoctoseconds`, `one septillion and
+yoctoseconds`), a doubled or spaced hyphen
+(`one--septillion yoctoseconds`, `one- septillion
+yoctoseconds`), a hyphen before the
+remainder (`one septillion-five hundred
+sextillion yoctoseconds`), and words past nine
+hundred ninety-nine septillion nine hundred
+ninety-nine sextillion nine hundred
+ninety-nine quintillion nine hundred
+ninety-nine quadrillion nine hundred
+ninety-nine trillion nine hundred
+ninety-nine billion nine hundred
+ninety-nine million nine hundred
+ninety-nine thousand nine hundred
+ninety-nine or for zero (`one octillion yoctoseconds`,
+`zero minutes`) stay not-a-count. All
+compound rules stand (order, at most once,
+exact to a thousandth); only the duration
+flags convert — a septillion form on
+`--vr-frames` stays not-a-count. Past the cap
+is the named over-cap error, never an
+overflow (`six hundred one septillion
+yoctoseconds`, `one septillion zeptoseconds`).
+A septillion value overflows uint64_t,
+so it is carried as an exact digit
+string; a remainder breaking
+whole-millisecond exactness (`one
+septillion one yoctoseconds`, `one
+septillion one zeptoseconds`) stays
+not-a-count, never saturating into
+over-cap. Usage text names it. Console
+`--vr-seconds=ninety septillion yoctoseconds`
+exercised locally.
+
+8 new harness checks (stub 11008 / 0, SDK
+11010 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
