@@ -5516,6 +5516,57 @@ quectoseconds` exercised locally
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.167 Quindecillion word number durations
+
+A duration component may spell its number
+with a quindecillion word, "one quindecillion"
+through "nine hundred ninety-nine
+quindecillion nine hundred ninety-nine
+quattuordecillion nine hundred ninety-nine
+tredecillion nine hundred ninety-nine
+duodecillion nine hundred ninety-nine
+undecillion nine hundred ninety-nine
+decillion nine hundred ninety-nine
+nonillion nine hundred ninety-nine
+octillion nine hundred ninety-nine
+septillion nine hundred ninety-nine
+sextillion nine hundred ninety-nine
+quintillion nine hundred ninety-nine
+quadrillion nine hundred ninety-nine
+trillion nine hundred ninety-nine
+billion nine hundred ninety-nine
+million nine hundred ninety-nine
+thousand nine hundred ninety-nine",
+extending M19.166. Even a quindecillion
+quectoseconds is 1000000000000000000 seconds, past
+either cap, so every exact quindecillion
+duration is named over-cap (`one
+quindecillion quectoseconds`) instead of a
+not-a-count fallback; malformed forms
+(no unit, glued, doubled, bare or
+mis-multiplied quindecillion, zero/bare-
+hundred/article/missing remainder,
+doubled/spaced hyphen, hyphen before
+the remainder, `one sexdecillion
+quectoseconds`, `half a minute`) stay
+not-a-count, as does a quindecillion form
+on `--vr-frames`. A quindecillion value
+overflows uint64_t, so it is carried
+as an exact digit string; a remainder
+breaking whole-millisecond exactness
+(`one quindecillion one quectoseconds`,
+`one quindecillion one rontoseconds`)
+stays not-a-count, never saturating
+into over-cap. Usage text names it.
+Console `--vr-seconds=one quindecillion
+quectoseconds` exercised locally
+(named over-cap).
+
+8 new harness checks (stub 11072 / 0, SDK
+11074 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
