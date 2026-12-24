@@ -6511,6 +6511,123 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.164 Duodecillion word number durations
+  (Dec 24, 2026): a duration component may
+  spell its number with a duodecillion word,
+  "one duodecillion" through "nine hundred
+  ninety-nine duodecillion nine hundred
+  ninety-nine undecillion nine hundred
+  ninety-nine decillion nine hundred
+  ninety-nine nonillion nine hundred
+  ninety-nine octillion nine hundred
+  ninety-nine septillion nine hundred
+  ninety-nine sextillion nine hundred
+  ninety-nine quintillion nine hundred
+  ninety-nine quadrillion nine hundred
+  ninety-nine trillion nine hundred
+  ninety-nine billion nine hundred
+  ninety-nine million nine hundred
+  ninety-nine thousand nine hundred
+  ninety-nine" (a multiplier "one" through
+  "nine hundred ninety-nine" or the article
+  joined to "duodecillion" by one hyphen or
+  spaces/tabs, then an optional remainder
+  "one" through "nine hundred ninety-nine
+  undecillion nine hundred ninety-nine
+  decillion nine hundred ninety-nine
+  nonillion nine hundred ninety-nine
+  octillion nine hundred ninety-nine
+  septillion nine hundred ninety-nine
+  sextillion nine hundred ninety-nine
+  quintillion nine hundred ninety-nine
+  quadrillion nine hundred ninety-nine
+  trillion nine hundred ninety-nine
+  billion nine hundred ninety-nine
+  million nine hundred ninety-nine
+  thousand nine hundred ninety-nine" after
+  spaces/tabs, with or without "and";
+  case-insensitive), extending M19.163.
+  Even the smallest exact duodecillion
+  duration, `a duodecillion quectoseconds`,
+  is 1000000000 seconds — past either cap — so
+  every exact duodecillion form is the named
+  over-cap error instead of a not-a-count
+  fallback (`one duodecillion
+  quectoseconds`, `ninety duodecillion
+  quectoseconds`, compounds likewise;
+  likewise the
+  space/colon/slash/single-dash/underscore/abbreviation
+  forms, with padding/unit); `half a
+  minute` stays not-a-count. The word
+  stands where a component's digits
+  would, spaces/tabs between it and its
+  unit. A word with no unit (`one
+  duodecillion`), one glued to its unit or
+  itself (`oneduodecillion quectoseconds`),
+  a doubled word, one after a number, a
+  fraction with it (`one duodecillion.5
+  quectoseconds`), one before digits, a
+  leading plus before it, a bare or
+  mis-multiplied duodecillion (`duodecillion
+  quectoseconds`, `ten hundred duodecillion
+  quectoseconds`), a duodecillion with a
+  zero, bare-hundred, article, or missing
+  remainder (`one duodecillion zero
+  quectoseconds`, `one duodecillion hundred
+  quectoseconds`, `one duodecillion a
+  undecillion quectoseconds`, `one
+  duodecillion and quectoseconds`), a
+  doubled or spaced hyphen
+  (`one--duodecillion quectoseconds`,
+  `one- duodecillion quectoseconds`), a
+  hyphen before the remainder (`one
+  duodecillion-five hundred undecillion
+  quectoseconds`), and words past nine
+  hundred ninety-nine duodecillion nine
+  hundred ninety-nine undecillion nine
+  hundred ninety-nine decillion nine
+  hundred ninety-nine nonillion nine
+  hundred ninety-nine octillion nine
+  hundred ninety-nine septillion nine
+  hundred ninety-nine sextillion nine
+  hundred ninety-nine quintillion nine
+  hundred ninety-nine quadrillion nine
+  hundred ninety-nine trillion nine
+  hundred ninety-nine billion nine
+  hundred ninety-nine million nine
+  hundred ninety-nine thousand nine
+  hundred ninety-nine or for zero (`one
+  duoundecillion quectoseconds`, `zero
+  minutes`) stay not-a-count. All
+  compound rules stand (order, at most
+  once, exact to a thousandth); only the
+  duration flags convert — a duodecillion
+  form on `--vr-frames` stays
+  not-a-count, never guessed as time.
+  Past the cap is the named over-cap
+  error, never an overflow (`one
+  duodecillion quectoseconds`, `one
+  duodecillion rontoseconds`). Plain digits
+  and the
+  article/one-to-nine-hundred-ninety-nine-duodecillion/joined/spaced/conjoined/punctuated
+  compounds unchanged; after `--`
+  ignored. A duodecillion value overflows
+  uint64_t, so it is carried as an exact
+  digit string; a remainder breaking
+  whole-millisecond exactness (`one
+  duodecillion one quectoseconds`, `one
+  duodecillion one rontoseconds`) stays
+  not-a-count, never saturating into
+  over-cap. Usage text names it. 8 new
+  harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console
+  `--vr-seconds=one duodecillion
+  quectoseconds` exercised locally
+  (named over-cap).
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
