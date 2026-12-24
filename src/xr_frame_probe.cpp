@@ -2235,9 +2235,10 @@ VrRunOptions parse_vr_run_args(
     // not-a-count. Past the cap is the named
     // over-cap error, never an overflow
     // ("an hour" on either duration flag).
-    // M19.147-M19.154: a duration component
+    // M19.147-M19.155: a duration component
     // may spell its number as a word, "one"
     // through "nine hundred ninety-nine
+    // trillion nine hundred ninety-nine
     // billion nine hundred ninety-nine
     // million nine hundred ninety-nine
     // thousand nine hundred ninety-nine"
@@ -2259,6 +2260,13 @@ VrRunOptions parse_vr_run_args(
     // same multiplier or article before
     // "billion", with an optional remainder
     // one through nine hundred ninety-nine
+    // million nine hundred ninety-nine
+    // thousand nine hundred ninety-nine
+    // after spaces/tabs or after "and"; the
+    // same multiplier or article before
+    // "trillion", with an optional remainder
+    // one through nine hundred ninety-nine
+    // billion nine hundred ninety-nine
     // million nine hundred ninety-nine
     // thousand nine hundred ninety-nine
     // after spaces/tabs or after "and";
@@ -2317,19 +2325,30 @@ VrRunOptions parse_vr_run_args(
     // nanoseconds", "one billion hundred
     // nanoseconds", "one billion a million
     // nanoseconds", "one billion and
-    // nanoseconds"), and words past nine
+    // nanoseconds"), a bare or
+    // mis-multiplied trillion ("trillion
+    // picoseconds", "ten hundred trillion
+    // picoseconds"), a trillion with a zero,
+    // bare-hundred, article, or missing
+    // remainder ("one trillion zero
+    // picoseconds", "one trillion hundred
+    // picoseconds", "one trillion a billion
+    // picoseconds", "one trillion and
+    // picoseconds"), and words past nine
+    // hundred ninety-nine trillion nine
     // hundred ninety-nine billion nine
     // hundred ninety-nine million nine
     // hundred ninety-nine thousand nine
     // hundred ninety-nine or for zero ("one
-    // trillion nanoseconds", "zero minutes")
+    // quadrillion picoseconds", "zero minutes")
     // stay not-a-count. Past the cap is the
     // named over-cap error, never an
     // overflow ("twenty-one minutes", "one
     // hour", "six hundred one seconds", "one
     // thousand seconds", "six hundred one
     // million microseconds", "six hundred
-    // one billion nanoseconds").
+    // one billion nanoseconds", "six
+    // hundred one trillion picoseconds").
     static const char* const kFrameUnits[] = {
         "frames", "frame", "f"};
     static const char* const kSecondUnits[] = {
@@ -2491,11 +2510,12 @@ VrRunOptions parse_vr_run_args(
                 // grouped, radix, ratio, percent, clock,
                 // and own-unit-suffix counts keep their
                 // exact prior behaviour.
-                // M19.146-M19.154: a word number
+                // M19.146-M19.155: a word number
                 // at a component's start, followed
                 // by spaces/tabs — the article
                 // "a"/"an" or "one".."nine hundred
-                // ninety-nine billion nine
+                // ninety-nine trillion nine
+                // hundred ninety-nine billion nine
                 // hundred ninety-nine million
                 // nine hundred ninety-nine
                 // thousand nine hundred
@@ -2531,19 +2551,30 @@ VrRunOptions parse_vr_run_args(
                 // ninety-nine million nine
                 // hundred ninety-nine thousand
                 // nine hundred ninety-nine" after
+                // spaces/tabs or after "and"; the
+                // same multiplier or article
+                // joined to "trillion" by one
+                // hyphen or by spaces/tabs, then
+                // an optional remainder
+                // "one".."nine hundred
+                // ninety-nine billion nine
+                // hundred ninety-nine million nine
+                // hundred ninety-nine thousand
+                // nine hundred ninety-nine" after
                 // spaces/tabs or after "and") —
                 // as (length,
                 // value), or (0, 0) when there is
                 // none. A glued word ("aminute",
                 // "oneminute", "twentyone",
                 // "onehundred", "onethousand",
-                // "onemillion", "onebillion") is
+                // "onemillion", "onebillion",
+                // "onetrillion") is
                 // one word and
                 // never matches, nor does a
                 // longer word it prefixes
                 // ("ones", "tenfold", "hundreds",
                 // "thousands", "millions",
-                // "billions").
+                // "billions", "trillions").
                 const auto word_number_at =
                     [&value, end](size_t at)
                     -> std::pair<size_t, uint64_t> {
@@ -3226,7 +3257,14 @@ VrRunOptions parse_vr_run_args(
                         }
                         return {0, 0};
                     };
-                    {
+                    const auto under_trillion_at =
+                        [&value, end, &match_word,
+                         &under_billion_at,
+                         &under_thousand_at](
+                            size_t at,
+                            bool hyphen_terminator =
+                                false)
+                        -> std::pair<size_t, uint64_t> {
                         // M19.154: a billion word
                         // number — a multiplier one
                         // through nine hundred
@@ -3328,7 +3366,10 @@ VrRunOptions parse_vr_run_args(
                                     (value[billion_end] ==
                                          ' ' ||
                                      value[billion_end] ==
-                                         '\t')) {
+                                         '\t' ||
+                                     (hyphen_terminator &&
+                                      value[billion_end] ==
+                                          '-'))) {
                                     size_t remainder_at =
                                         billion_end;
                                     while (
@@ -3400,7 +3441,8 @@ VrRunOptions parse_vr_run_args(
                                                   uint64_t>{
                                                   0, 0}
                                             : under_billion_at(
-                                                  number_at);
+                                                  number_at,
+                                                  hyphen_terminator);
                                     if (remainder.first >
                                         0)
                                         return {
@@ -3420,7 +3462,207 @@ VrRunOptions parse_vr_run_args(
                                             1000000000};
                                 }
                             }
-                            return under_billion_at(at);
+                            return under_billion_at(
+                                at, hyphen_terminator);
+                        }
+                        return {0, 0};
+                    };
+                    {
+                        // M19.155: a trillion word
+                        // number — a multiplier one
+                        // through nine hundred
+                        // ninety-nine or the article
+                        // ("a trillion", "ninety
+                        // trillion", "six hundred
+                        // trillion") joined to
+                        // "trillion" by one hyphen
+                        // or by spaces/tabs, then an
+                        // optional remainder one
+                        // through nine hundred
+                        // ninety-nine billion nine
+                        // hundred ninety-nine
+                        // million nine hundred
+                        // ninety-nine thousand nine
+                        // hundred ninety-nine after
+                        // spaces/tabs, with or
+                        // without "and" ("one
+                        // trillion five hundred
+                        // billion", "one trillion
+                        // and five"). The whole form
+                        // must be followed by
+                        // spaces/tabs (its unit). A
+                        // bare "trillion", a zero or
+                        // mis-formed multiplier, and
+                        // a zero, bare-hundred,
+                        // article, or missing
+                        // remainder never match
+                        // here; the billion form
+                        // then fails on what follows
+                        // it. A hyphen may terminate
+                        // the multiplier only as
+                        // the join to "trillion"
+                        // ("one-trillion",
+                        // "twenty-one-trillion"); any
+                        // other hyphen then fails
+                        // at the unit.
+                        auto multiplier =
+                            under_thousand_at(at,
+                                              true);
+                        if (multiplier.first == 0) {
+                            static const char* const
+                                kArticles[] = {"an",
+                                               "a"};
+                            for (const char* article :
+                                 kArticles) {
+                                const std::string word =
+                                    article;
+                                if (match_word(at,
+                                               article) &&
+                                    at + word.size() <
+                                        end &&
+                                    (value[at +
+                                           word.size()] ==
+                                         ' ' ||
+                                     value[at +
+                                           word.size()] ==
+                                         '\t' ||
+                                     value[at +
+                                           word.size()] ==
+                                         '-')) {
+                                    multiplier = {
+                                        word.size(), 1};
+                                    break;
+                                }
+                            }
+                        }
+                        if (multiplier.first > 0) {
+                            size_t trillion_at =
+                                at + multiplier.first;
+                            bool joined = false;
+                            if (trillion_at < end &&
+                                value[trillion_at] ==
+                                    '-') {
+                                ++trillion_at;
+                                joined = true;
+                            } else if (
+                                trillion_at < end &&
+                                (value[trillion_at] ==
+                                     ' ' ||
+                                 value[trillion_at] ==
+                                     '\t')) {
+                                while (
+                                    trillion_at < end &&
+                                    (value[trillion_at] ==
+                                         ' ' ||
+                                     value[trillion_at] ==
+                                         '\t'))
+                                    ++trillion_at;
+                                joined = true;
+                            }
+                            if (joined &&
+                                match_word(trillion_at,
+                                           "trillion")) {
+                                const size_t
+                                    trillion_end =
+                                        trillion_at + 8;
+                                if (trillion_end <
+                                        end &&
+                                    (value[trillion_end] ==
+                                         ' ' ||
+                                     value[trillion_end] ==
+                                         '\t')) {
+                                    size_t remainder_at =
+                                        trillion_end;
+                                    while (
+                                        remainder_at <
+                                            end &&
+                                        (value[remainder_at] ==
+                                             ' ' ||
+                                         value[remainder_at] ==
+                                             '\t'))
+                                        ++remainder_at;
+                                    size_t number_at =
+                                        remainder_at;
+                                    if (match_word(
+                                            remainder_at,
+                                            "and") &&
+                                        remainder_at + 3 <
+                                            end &&
+                                        (value[remainder_at +
+                                               3] == ' ' ||
+                                         value[remainder_at +
+                                               3] ==
+                                             '\t')) {
+                                        number_at =
+                                            remainder_at +
+                                            3;
+                                        while (
+                                            number_at <
+                                                end &&
+                                            (value[number_at] ==
+                                                 ' ' ||
+                                             value[number_at] ==
+                                                 '\t'))
+                                            ++number_at;
+                                    }
+                                    const bool
+                                        article_remainder =
+                                            (match_word(
+                                                 number_at,
+                                                 "an") &&
+                                             number_at + 2 <
+                                                 end &&
+                                             (value[number_at +
+                                                    2] ==
+                                                  ' ' ||
+                                              value[number_at +
+                                                    2] ==
+                                                  '\t' ||
+                                              value[number_at +
+                                                    2] ==
+                                                  '-')) ||
+                                            (match_word(
+                                                 number_at,
+                                                 "a") &&
+                                             number_at + 1 <
+                                                 end &&
+                                             (value[number_at +
+                                                    1] ==
+                                                  ' ' ||
+                                              value[number_at +
+                                                    1] ==
+                                                  '\t' ||
+                                              value[number_at +
+                                                    1] ==
+                                                  '-'));
+                                    const auto remainder =
+                                        article_remainder
+                                            ? std::pair<
+                                                  size_t,
+                                                  uint64_t>{
+                                                  0, 0}
+                                            : under_trillion_at(
+                                                  number_at);
+                                    if (remainder.first >
+                                        0)
+                                        return {
+                                            number_at -
+                                                    at +
+                                                remainder
+                                                    .first,
+                                            multiplier
+                                                    .second *
+                                                1000000000000 +
+                                                remainder
+                                                    .second};
+                                    return {
+                                        trillion_end -
+                                            at,
+                                        multiplier.second *
+                                            1000000000000};
+                                }
+                            }
+                            return under_trillion_at(at);
                         }
                     }
                     for (size_t w = 0;
@@ -7184,6 +7426,7 @@ std::string vr_run_usage_text() {
            "are named not-a-count.\n"
            "A duration component may spell its "
            "number one to nine hundred "
+           "ninety-nine trillion nine hundred "
            "ninety-nine billion nine hundred "
            "ninety-nine million nine hundred "
            "ninety-nine thousand nine hundred "
@@ -7191,11 +7434,11 @@ std::string vr_run_usage_text() {
            "\"--vr-seconds=one minute and "
            "thirty-one seconds\"\n"
            "is 91 seconds, "
-           "\"--vr-seconds=ninety billion "
-           "nanoseconds\" is 90 seconds and "
+           "\"--vr-seconds=ninety trillion "
+           "picoseconds\" is 90 seconds and "
            "\"--vr-minutes=two minutes\" is 2 "
            "minutes;\n"
-           "a word with no unit, bare billion, "
+           "a word with no unit, bare trillion, "
            "and a word form on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
