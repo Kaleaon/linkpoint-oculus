@@ -16611,7 +16611,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one thousands "
                        "milliseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one quadrillion "
+                      {"--vr-seconds=one quintillion "
                        "milliseconds"})),
               "vrrun: malformed thousand word "
               "refused");
@@ -17052,7 +17052,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one billions "
                        "nanoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one quadrillion "
+                      {"--vr-seconds=one quintillion "
                        "nanoseconds"})),
               "vrrun: malformed billion word "
               "refused");
@@ -17274,7 +17274,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one trillions "
                        "picoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one quadrillion "
+                      {"--vr-seconds=one quintillion "
                        "picoseconds"})),
               "vrrun: malformed trillion word "
               "refused");
@@ -17291,6 +17291,230 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: trillion word after --, "
+              "usage");
+        // M19.156: quadrillion words
+        // 1000000000000000..999999999999999999.
+        check(parse_vr_run_args(
+                  {"--vr-seconds=one quadrillion "
+                   "femtoseconds"})
+                          .frames == 90 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "ninety quadrillion "
+                       "femtoseconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=Two Hundred "
+                       "Thirty-One Quadrillion "
+                       "Femtoseconds"})
+                          .frames == 20790 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a quadrillion "
+                       "femtoseconds"})
+                          .frames == 90 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one-quadrillion "
+                       "five hundred trillion "
+                       "femtoseconds"})
+                          .frames == 135,
+              "vrrun: quadrillion word duration "
+              "seconds");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=ninety quadrillion "
+                   "femtoseconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:one quadrillion "
+                       "five hundred trillion "
+                       "femtoseconds"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"-vr-seconds",
+                       "ninety-one quadrillion "
+                       "femtoseconds"})
+                          .frames == 8190 &&
+                  parse_vr_run_args(
+                      {"--vr-s=one quadrillion and "
+                       "five hundred trillion "
+                       "femtoseconds"})
+                          .frames == 135 &&
+                  parse_vr_run_args(
+                      {"--vr_seconds=one\tquadrillion"
+                       "\tfive\thundred\ttrillion"
+                       "\tfemtoseconds"})
+                          .frames == 135,
+              "vrrun: quadrillion word duration "
+              "minutes/forms");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=one minute and "
+                   "thirty quadrillion femtoseconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=five minutes "
+                       "and sixty quadrillion "
+                       "femtoseconds"})
+                          .frames == 32400 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one minute, "
+                       "and thirty quadrillion "
+                       "femtoseconds"})
+                          .frames == 8100 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a minute and "
+                       "thirty quadrillion five "
+                       "hundred trillion "
+                       "femtoseconds"})
+                          .frames == 8145 &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=two minutes "
+                       "and thirty quadrillion "
+                       "femtoseconds"})
+                          .frames == 13500,
+              "vrrun: quadrillion word compound");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=six hundred "
+                   "quadrillion femtoseconds"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-minutes=six hundred "
+                       "quadrillion femtoseconds"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=ten minutes"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=ninety-nine "
+                       "quadrillion femtoseconds"})
+                          .frames == 8910 &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=6_0"})),
+              "vrrun: quadrillion word cap/"
+              "plain unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=six hundred one "
+                   "quadrillion femtoseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=six hundred "
+                       "one quadrillion femtoseconds"})
+                          .error.find(
+                              "'six hundred one "
+                              "quadrillion femtoseconds' "
+                              "exceeds") !=
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=nine hundred "
+                       "ninety-nine quadrillion nine "
+                       "hundred ninety-nine "
+                       "trillion nine hundred "
+                       "ninety-nine billion nine "
+                       "hundred ninety-nine "
+                       "million nine hundred "
+                       "ninety-nine thousand nine "
+                       "hundred ninety-nine "
+                       "femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one quadrillion "
+                       "picoseconds"})),
+              "vrrun: quadrillion word over-cap "
+              "named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-minutes=one hundred one "
+                   "quadrillion femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=half a "
+                       "minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=zero "
+                       "minutes"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=quadrillion "
+                       "femtoseconds"})),
+              "vrrun: quadrillion word exactness/"
+              "half/zero/bare refused");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=one quadrillion "
+                   "femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=onequadrillion "
+                       "femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "quadrillion"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one quadrillion "
+                       "one quadrillion "
+                       "femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1 one "
+                       "quadrillion femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "quadrillion.5 femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one quadrillion "
+                       "30 femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=+one quadrillion "
+                       "femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=zero quadrillion "
+                       "femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=ten hundred "
+                       "quadrillion femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one quadrillion "
+                       "zero femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one quadrillion "
+                       "and zero femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one quadrillion "
+                       "hundred femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one quadrillion "
+                       "a trillion "
+                       "femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one quadrillion "
+                       "and femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one--quadrillion "
+                       "femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one- quadrillion "
+                       "femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one -quadrillion "
+                       "femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "quadrillion-five hundred "
+                       "trillion femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one quadrillions "
+                       "femtoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one quintillion "
+                       "femtoseconds"})),
+              "vrrun: malformed quadrillion word "
+              "refused");
+        check(!parse_vr_run_args(
+                   {"--",
+                    "--vr-seconds=ninety quadrillion "
+                    "femtoseconds"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "nine hundred ninety-nine "
+                      "quadrillion") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: quadrillion word after --, "
               "usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
