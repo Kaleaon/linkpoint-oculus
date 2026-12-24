@@ -5186,6 +5186,96 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.161 Nonillion word number durations
+
+A duration component may spell its number
+with a nonillion word, "one nonillion" through
+"nine hundred ninety-nine nonillion nine
+hundred ninety-nine octillion nine hundred
+ninety-nine septillion nine hundred
+ninety-nine sextillion nine hundred
+ninety-nine quintillion nine hundred
+ninety-nine quadrillion nine hundred
+ninety-nine trillion nine hundred
+ninety-nine billion nine hundred
+ninety-nine million nine hundred
+ninety-nine thousand nine hundred
+ninety-nine" (a multiplier "one" through
+"nine hundred ninety-nine" or the article
+joined to "nonillion" by one hyphen or
+spaces/tabs, then an optional remainder
+"one" through "nine hundred ninety-nine
+octillion nine hundred ninety-nine
+septillion nine hundred ninety-nine
+sextillion nine hundred ninety-nine
+quintillion nine hundred ninety-nine
+quadrillion nine hundred ninety-nine
+trillion nine hundred ninety-nine
+billion nine hundred ninety-nine
+million nine hundred ninety-nine
+thousand nine hundred ninety-nine" after
+spaces/tabs, with or without "and";
+case-insensitive), extending M19.160:
+`--vr-seconds=ninety nonillion quectoseconds`
+is 90 seconds, `a nonillion quectoseconds` is
+1 second, `six hundred nonillion
+quectoseconds` is either cap, likewise the
+other flag forms and with padding/unit. The
+word stands where a component's digits
+would, spaces/tabs between it and its unit.
+A word with no unit (`one nonillion`), one
+glued to its unit or itself (`onenonillion
+quectoseconds`), a doubled word, one after a
+number, a fraction with it (`one nonillion.5
+quectoseconds`), one before digits, a leading
+plus before it, a bare or mis-multiplied
+nonillion (`nonillion quectoseconds`, `ten
+hundred nonillion quectoseconds`), a nonillion
+with a zero, bare-hundred, article, or
+missing remainder (`one nonillion zero
+quectoseconds`, `one nonillion hundred
+quectoseconds`, `one nonillion an octillion
+quectoseconds`, `one nonillion and
+quectoseconds`), a doubled or spaced hyphen
+(`one--nonillion quectoseconds`, `one- nonillion
+quectoseconds`), a hyphen before the
+remainder (`one nonillion-five hundred
+octillion quectoseconds`), and words past nine
+hundred ninety-nine nonillion nine hundred
+ninety-nine octillion nine hundred
+ninety-nine septillion nine hundred
+ninety-nine sextillion nine hundred
+ninety-nine quintillion nine hundred
+ninety-nine quadrillion nine hundred
+ninety-nine trillion nine hundred
+ninety-nine billion nine hundred
+ninety-nine million nine hundred
+ninety-nine thousand nine hundred
+ninety-nine or for zero (`one decillion quectoseconds`,
+`zero minutes`) stay not-a-count. All
+compound rules stand (order, at most once,
+exact to a thousandth); only the duration
+flags convert — a nonillion form on
+`--vr-frames` stays not-a-count. Past the cap
+is the named over-cap error, never an
+overflow (`six hundred one nonillion
+quectoseconds`, `one nonillion rontoseconds`).
+A nonillion value overflows uint64_t,
+so it is carried as an exact digit
+string; a remainder breaking
+whole-millisecond exactness (`one
+nonillion one quectoseconds`, `one
+nonillion one rontoseconds`) stays
+not-a-count, never saturating into
+over-cap. Usage text names it. Console
+`--vr-seconds=ninety nonillion quectoseconds`
+exercised locally.
+
+8 new harness checks (stub 11024 / 0, SDK
+11026 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
