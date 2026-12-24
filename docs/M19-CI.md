@@ -4856,6 +4856,84 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.157 Quintillion word number durations
+
+A duration component may spell its number
+with a quintillion word, "one quintillion" through
+"nine hundred ninety-nine quintillion nine
+hundred ninety-nine quadrillion nine hundred
+ninety-nine trillion nine hundred
+ninety-nine billion nine hundred
+ninety-nine million nine hundred
+ninety-nine thousand nine hundred
+ninety-nine" (a multiplier "one" through
+"nine hundred ninety-nine" or the article
+joined to "quintillion" by one hyphen or
+spaces/tabs, then an optional remainder
+"one" through "nine hundred ninety-nine
+quadrillion nine hundred ninety-nine
+trillion nine hundred ninety-nine
+billion nine hundred ninety-nine
+million nine hundred ninety-nine
+thousand nine hundred ninety-nine" after
+spaces/tabs, with or without "and";
+case-insensitive), extending M19.156:
+`--vr-seconds=ninety quintillion attoseconds`
+is 90 seconds, `a quintillion attoseconds` is
+1 second, `six hundred quintillion
+attoseconds` is either cap, likewise the
+other flag forms and with padding/unit. The
+word stands where a component's digits
+would, spaces/tabs between it and its unit.
+A word with no unit (`one quintillion`), one
+glued to its unit or itself (`onequintillion
+attoseconds`), a doubled word, one after a
+number, a fraction with it (`one quintillion.5
+attoseconds`), one before digits, a leading
+plus before it, a bare or mis-multiplied
+quintillion (`quintillion attoseconds`, `ten
+hundred quintillion attoseconds`), a quintillion
+with a zero, bare-hundred, article, or
+missing remainder (`one quintillion zero
+attoseconds`, `one quintillion hundred
+attoseconds`, `one quintillion a quadrillion
+attoseconds`, `one quintillion and
+attoseconds`), a doubled or spaced hyphen
+(`one--quintillion attoseconds`, `one- quintillion
+attoseconds`), a hyphen before the
+remainder (`one quintillion-five hundred
+quadrillion attoseconds`), and words past nine
+hundred ninety-nine quintillion nine hundred
+ninety-nine quadrillion nine hundred
+ninety-nine trillion nine hundred
+ninety-nine billion nine hundred
+ninety-nine million nine hundred
+ninety-nine thousand nine hundred
+ninety-nine or for zero (`one sextillion attoseconds`,
+`zero minutes`) stay not-a-count. All
+compound rules stand (order, at most once,
+exact to a thousandth); only the duration
+flags convert — a quintillion form on
+`--vr-frames` stays not-a-count. Past the cap
+is the named over-cap error, never an
+overflow (`six hundred one quintillion
+attoseconds`, `one quintillion femtoseconds`).
+A quintillion value overflows uint64_t,
+so it is carried as an exact digit
+string; a remainder breaking
+whole-millisecond exactness (`one
+quintillion one attoseconds`, `one
+quintillion one femtoseconds`) stays
+not-a-count, never saturating into
+over-cap. Usage text names it. Console
+`--vr-seconds=ninety quintillion attoseconds`
+exercised locally.
+
+8 new harness checks (stub 10992 / 0, SDK
+10994 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
