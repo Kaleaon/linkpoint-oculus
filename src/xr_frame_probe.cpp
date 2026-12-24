@@ -2235,9 +2235,10 @@ VrRunOptions parse_vr_run_args(
     // not-a-count. Past the cap is the named
     // over-cap error, never an overflow
     // ("an hour" on either duration flag).
-    // M19.147-M19.157: a duration component
+    // M19.147-M19.158: a duration component
     // may spell its number as a word, "one"
     // through "nine hundred ninety-nine
+    // sextillion nine hundred ninety-nine
     // quintillion nine hundred ninety-nine
     // quadrillion nine hundred ninety-nine
     // trillion nine hundred ninety-nine
@@ -2283,6 +2284,16 @@ VrRunOptions parse_vr_run_args(
     // "and"; the same multiplier or article
     // before "quintillion", with an optional
     // remainder one through nine hundred
+    // ninety-nine quadrillion nine hundred
+    // ninety-nine trillion nine hundred
+    // ninety-nine billion nine hundred
+    // ninety-nine million nine hundred
+    // ninety-nine thousand nine hundred
+    // ninety-nine after spaces/tabs or after
+    // "and"; the same multiplier or article
+    // before "sextillion", with an optional
+    // remainder one through nine hundred
+    // ninety-nine quintillion nine hundred
     // ninety-nine quadrillion nine hundred
     // ninety-nine trillion nine hundred
     // ninety-nine billion nine hundred
@@ -2373,7 +2384,18 @@ VrRunOptions parse_vr_run_args(
     // quintillion hundred attoseconds", "one
     // quintillion a quadrillion
     // attoseconds", "one quintillion and
-    // attoseconds"), and words past nine
+    // attoseconds"), a bare or
+    // mis-multiplied sextillion
+    // ("sextillion zeptoseconds", "ten
+    // hundred sextillion zeptoseconds"), a
+    // sextillion with a zero, bare-hundred,
+    // article, or missing remainder ("one
+    // sextillion zero zeptoseconds", "one
+    // sextillion hundred zeptoseconds", "one
+    // sextillion a quintillion
+    // zeptoseconds", "one sextillion and
+    // zeptoseconds"), and words past nine
+    // hundred ninety-nine sextillion nine
     // hundred ninety-nine quintillion nine
     // hundred ninety-nine quadrillion nine
     // hundred ninety-nine trillion nine
@@ -2381,7 +2403,7 @@ VrRunOptions parse_vr_run_args(
     // hundred ninety-nine million nine
     // hundred ninety-nine thousand nine
     // hundred ninety-nine or for zero ("one
-    // sextillion attoseconds", "zero
+    // septillion zeptoseconds", "zero
     // minutes")
     // stay not-a-count. Past the cap is the
     // named over-cap error, never an
@@ -2393,12 +2415,16 @@ VrRunOptions parse_vr_run_args(
     // hundred one trillion picoseconds", "six
     // hundred one quadrillion femtoseconds",
     // "six hundred one quintillion
-    // attoseconds"). A quintillion value
+    // attoseconds", "six hundred one
+    // sextillion zeptoseconds"). A
+    // quintillion or sextillion value
     // overflows uint64_t, so it is carried
     // as an exact digit string; a remainder
     // breaking whole-millisecond exactness
     // ("one quintillion one attoseconds",
-    // "one quintillion one femtoseconds")
+    // "one quintillion one femtoseconds",
+    // "one sextillion one zeptoseconds",
+    // "one sextillion one attoseconds")
     // stays not-a-count, never saturating
     // into over-cap.
     static const char* const kFrameUnits[] = {
@@ -2562,13 +2588,14 @@ VrRunOptions parse_vr_run_args(
                 // grouped, radix, ratio, percent, clock,
                 // and own-unit-suffix counts keep their
                 // exact prior behaviour.
-                // M19.146-M19.157: a word number
+                // M19.146-M19.158: a word number
                 // at a component's start, followed
                 // by spaces/tabs — the article
                 // "a"/"an" or "one".."nine hundred
-                // ninety-nine quintillion nine
-                // hundred ninety-nine quadrillion
-                // nine
+                // ninety-nine sextillion nine
+                // hundred ninety-nine quintillion
+                // nine hundred ninety-nine
+                // quadrillion nine
                 // hundred ninety-nine trillion nine
                 // hundred ninety-nine billion nine
                 // hundred ninety-nine million
@@ -2641,6 +2668,21 @@ VrRunOptions parse_vr_run_args(
                 // ninety-nine million nine
                 // hundred ninety-nine thousand
                 // nine hundred ninety-nine" after
+                // spaces/tabs or after "and"; the
+                // same multiplier or article
+                // joined to "sextillion" by one
+                // hyphen or by spaces/tabs, then
+                // an optional remainder
+                // "one".."nine hundred
+                // ninety-nine quintillion nine
+                // hundred ninety-nine
+                // quadrillion nine hundred
+                // ninety-nine trillion nine
+                // hundred ninety-nine billion
+                // nine hundred ninety-nine
+                // million nine hundred
+                // ninety-nine thousand nine
+                // hundred ninety-nine" after
                 // spaces/tabs or after "and") —
                 // as (length,
                 // value), or (0, 0) when there is
@@ -2650,7 +2692,8 @@ VrRunOptions parse_vr_run_args(
                 // "onemillion", "onebillion",
                 // "onetrillion",
                 // "onequadrillion",
-                // "onequintillion") is
+                // "onequintillion",
+                // "onesextillion") is
                 // one word and
                 // never matches, nor does a
                 // longer word it prefixes
@@ -2658,8 +2701,10 @@ VrRunOptions parse_vr_run_args(
                 // "thousands", "millions",
                 // "billions", "trillions",
                 // "quadrillions",
-                // "quintillions"). A quintillion
-                // form also sets word_number_digits
+                // "quintillions",
+                // "sextillions"). A quintillion
+                // or sextillion form also sets
+                // word_number_digits
                 // to its exact digit string (its
                 // value overflows uint64_t, so the
                 // returned value saturates);
@@ -3982,7 +4027,15 @@ VrRunOptions parse_vr_run_args(
                         }
                         return {0, 0};
                     };
-                    {
+                    const auto under_sextillion_at =
+                        [&value, end, &match_word,
+                         &under_quintillion_at,
+                         &under_thousand_at,
+                         &word_number_digits](
+                            size_t at,
+                            bool hyphen_terminator =
+                                false)
+                        -> std::pair<size_t, uint64_t> {
                         // M19.157: a quintillion word
                         // number — a multiplier one
                         // through nine hundred
@@ -4105,7 +4158,10 @@ VrRunOptions parse_vr_run_args(
                                     (value[quintillion_end] ==
                                          ' ' ||
                                      value[quintillion_end] ==
-                                         '\t')) {
+                                         '\t' ||
+                                     (hyphen_terminator &&
+                                      value[quintillion_end] ==
+                                          '-'))) {
                                     size_t remainder_at =
                                         quintillion_end;
                                     while (
@@ -4177,7 +4233,8 @@ VrRunOptions parse_vr_run_args(
                                                   uint64_t>{
                                                   0, 0}
                                             : under_quintillion_at(
-                                                  number_at);
+                                                  number_at,
+                                                  hyphen_terminator);
                                     if (remainder.first >
                                         0) {
                                         const std::string
@@ -4214,7 +4271,249 @@ VrRunOptions parse_vr_run_args(
                                         1000000000000000000ULL};
                                 }
                             }
-                            return under_quintillion_at(at);
+                            return under_quintillion_at(
+                                at, hyphen_terminator);
+                        }
+                        return {0, 0};
+                    };
+                    {
+                        // M19.158: a sextillion word
+                        // number — a multiplier one
+                        // through nine hundred
+                        // ninety-nine or the article
+                        // ("a sextillion", "ninety
+                        // sextillion", "six hundred
+                        // sextillion") joined to
+                        // "sextillion" by one hyphen
+                        // or by spaces/tabs, then an
+                        // optional remainder one
+                        // through nine hundred
+                        // ninety-nine quintillion nine
+                        // hundred ninety-nine
+                        // quadrillion nine hundred
+                        // ninety-nine trillion nine
+                        // hundred
+                        // ninety-nine billion nine
+                        // hundred ninety-nine
+                        // million nine hundred
+                        // ninety-nine thousand nine
+                        // hundred ninety-nine after
+                        // spaces/tabs, with or
+                        // without "and" ("one
+                        // sextillion five hundred
+                        // quintillion", "one
+                        // sextillion and five"). The
+                        // whole form must be
+                        // followed by spaces/tabs
+                        // (its unit). A bare
+                        // "sextillion", a zero or
+                        // mis-formed multiplier, and
+                        // a zero, bare-hundred,
+                        // article, or missing
+                        // remainder never match
+                        // here; the quintillion form
+                        // then fails on what follows
+                        // it. A hyphen may terminate
+                        // the multiplier only as
+                        // the join to "sextillion"
+                        // ("one-sextillion",
+                        // "twenty-one-sextillion");
+                        // any other hyphen then
+                        // fails at the unit. The
+                        // value (up to ~9.99e23)
+                        // overflows uint64_t, so the
+                        // exact digit string —
+                        // multiplier digits plus the
+                        // remainder zero-padded to
+                        // twenty-one digits — is
+                        // carried in
+                        // word_number_digits and the
+                        // returned value saturates
+                        // at 1e18, divisible by
+                        // every sub-millisecond
+                        // scale; exactness is judged
+                        // from the digit string at
+                        // the component, so an
+                        // inexact remainder stays
+                        // not-a-count.
+                        auto multiplier =
+                            under_thousand_at(at,
+                                              true);
+                        if (multiplier.first == 0) {
+                            static const char* const
+                                kArticles[] = {"an",
+                                               "a"};
+                            for (const char* article :
+                                 kArticles) {
+                                const std::string word =
+                                    article;
+                                if (match_word(at,
+                                               article) &&
+                                    at + word.size() <
+                                        end &&
+                                    (value[at +
+                                           word.size()] ==
+                                         ' ' ||
+                                     value[at +
+                                           word.size()] ==
+                                         '\t' ||
+                                     value[at +
+                                           word.size()] ==
+                                         '-')) {
+                                    multiplier = {
+                                        word.size(), 1};
+                                    break;
+                                }
+                            }
+                        }
+                        if (multiplier.first > 0) {
+                            size_t sextillion_at =
+                                at + multiplier.first;
+                            bool joined = false;
+                            if (sextillion_at < end &&
+                                value[sextillion_at] ==
+                                    '-') {
+                                ++sextillion_at;
+                                joined = true;
+                            } else if (
+                                sextillion_at < end &&
+                                (value[sextillion_at] ==
+                                     ' ' ||
+                                 value[sextillion_at] ==
+                                     '\t')) {
+                                while (
+                                    sextillion_at < end &&
+                                    (value[sextillion_at] ==
+                                         ' ' ||
+                                     value[sextillion_at] ==
+                                         '\t'))
+                                    ++sextillion_at;
+                                joined = true;
+                            }
+                            if (joined &&
+                                match_word(sextillion_at,
+                                           "sextillion")) {
+                                const size_t
+                                    sextillion_end =
+                                        sextillion_at + 10;
+                                if (sextillion_end <
+                                        end &&
+                                    (value[sextillion_end] ==
+                                         ' ' ||
+                                     value[sextillion_end] ==
+                                         '\t')) {
+                                    size_t remainder_at =
+                                        sextillion_end;
+                                    while (
+                                        remainder_at <
+                                            end &&
+                                        (value[remainder_at] ==
+                                             ' ' ||
+                                         value[remainder_at] ==
+                                             '\t'))
+                                        ++remainder_at;
+                                    size_t number_at =
+                                        remainder_at;
+                                    if (match_word(
+                                            remainder_at,
+                                            "and") &&
+                                        remainder_at + 3 <
+                                            end &&
+                                        (value[remainder_at +
+                                               3] == ' ' ||
+                                         value[remainder_at +
+                                               3] ==
+                                             '\t')) {
+                                        number_at =
+                                            remainder_at +
+                                            3;
+                                        while (
+                                            number_at <
+                                                end &&
+                                            (value[number_at] ==
+                                                 ' ' ||
+                                             value[number_at] ==
+                                                 '\t'))
+                                            ++number_at;
+                                    }
+                                    const bool
+                                        article_remainder =
+                                            (match_word(
+                                                 number_at,
+                                                 "an") &&
+                                             number_at + 2 <
+                                                 end &&
+                                             (value[number_at +
+                                                    2] ==
+                                                  ' ' ||
+                                              value[number_at +
+                                                    2] ==
+                                                  '\t' ||
+                                              value[number_at +
+                                                    2] ==
+                                                  '-')) ||
+                                            (match_word(
+                                                 number_at,
+                                                 "a") &&
+                                             number_at + 1 <
+                                                 end &&
+                                             (value[number_at +
+                                                    1] ==
+                                                  ' ' ||
+                                              value[number_at +
+                                                    1] ==
+                                                  '\t' ||
+                                              value[number_at +
+                                                    1] ==
+                                                  '-'));
+                                    const auto remainder =
+                                        article_remainder
+                                            ? std::pair<
+                                                  size_t,
+                                                  uint64_t>{
+                                                  0, 0}
+                                            : under_sextillion_at(
+                                                  number_at);
+                                    if (remainder.first >
+                                        0) {
+                                        const std::string
+                                            remainder_digits =
+                                                word_number_digits
+                                                        .empty()
+                                                    ? std::to_string(
+                                                          remainder
+                                                              .second)
+                                                    : word_number_digits;
+                                        word_number_digits =
+                                            std::to_string(
+                                                multiplier
+                                                    .second) +
+                                            std::string(
+                                                21 -
+                                                    remainder_digits
+                                                        .size(),
+                                                '0') +
+                                            remainder_digits;
+                                        return {
+                                            number_at -
+                                                    at +
+                                                remainder
+                                                    .first,
+                                            1000000000000000000ULL};
+                                    }
+                                    word_number_digits =
+                                        std::to_string(
+                                            multiplier
+                                                .second) +
+                                        std::string(21,
+                                                    '0');
+                                    return {
+                                        sextillion_end -
+                                            at,
+                                        1000000000000000000ULL};
+                                }
+                            }
+                            return under_sextillion_at(at);
                         }
                     }
                     for (size_t w = 0;
@@ -8011,10 +8310,11 @@ std::string vr_run_usage_text() {
            "are named not-a-count.\n"
            "A duration component may spell its "
            "number one to nine hundred "
-           "ninety-nine quintillion nine "
-           "hundred ninety-nine quadrillion "
-           "nine hundred ninety-nine trillion "
-           "nine hundred "
+           "ninety-nine sextillion nine "
+           "hundred ninety-nine quintillion "
+           "nine hundred ninety-nine "
+           "quadrillion nine hundred "
+           "ninety-nine trillion nine hundred "
            "ninety-nine billion nine hundred "
            "ninety-nine million nine hundred "
            "ninety-nine thousand nine hundred "
@@ -8022,12 +8322,12 @@ std::string vr_run_usage_text() {
            "\"--vr-seconds=one minute and "
            "thirty-one seconds\"\n"
            "is 91 seconds, "
-           "\"--vr-seconds=ninety quintillion "
-           "attoseconds\" is 90 seconds and "
+           "\"--vr-seconds=ninety sextillion "
+           "zeptoseconds\" is 90 seconds and "
            "\"--vr-minutes=two minutes\" is 2 "
            "minutes;\n"
            "a word with no unit, bare "
-           "quintillion, "
+           "sextillion, "
            "and a word form on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";

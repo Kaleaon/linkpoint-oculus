@@ -4934,6 +4934,87 @@ exercised locally.
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.158 Sextillion word number durations
+
+A duration component may spell its number
+with a sextillion word, "one sextillion" through
+"nine hundred ninety-nine sextillion nine
+hundred ninety-nine quintillion nine hundred
+ninety-nine quadrillion nine hundred
+ninety-nine trillion nine hundred
+ninety-nine billion nine hundred
+ninety-nine million nine hundred
+ninety-nine thousand nine hundred
+ninety-nine" (a multiplier "one" through
+"nine hundred ninety-nine" or the article
+joined to "sextillion" by one hyphen or
+spaces/tabs, then an optional remainder
+"one" through "nine hundred ninety-nine
+quintillion nine hundred ninety-nine
+quadrillion nine hundred ninety-nine
+trillion nine hundred ninety-nine
+billion nine hundred ninety-nine
+million nine hundred ninety-nine
+thousand nine hundred ninety-nine" after
+spaces/tabs, with or without "and";
+case-insensitive), extending M19.157:
+`--vr-seconds=ninety sextillion zeptoseconds`
+is 90 seconds, `a sextillion zeptoseconds` is
+1 second, `six hundred sextillion
+zeptoseconds` is either cap, likewise the
+other flag forms and with padding/unit. The
+word stands where a component's digits
+would, spaces/tabs between it and its unit.
+A word with no unit (`one sextillion`), one
+glued to its unit or itself (`onesextillion
+zeptoseconds`), a doubled word, one after a
+number, a fraction with it (`one sextillion.5
+zeptoseconds`), one before digits, a leading
+plus before it, a bare or mis-multiplied
+sextillion (`sextillion zeptoseconds`, `ten
+hundred sextillion zeptoseconds`), a sextillion
+with a zero, bare-hundred, article, or
+missing remainder (`one sextillion zero
+zeptoseconds`, `one sextillion hundred
+zeptoseconds`, `one sextillion a quintillion
+zeptoseconds`, `one sextillion and
+zeptoseconds`), a doubled or spaced hyphen
+(`one--sextillion zeptoseconds`, `one- sextillion
+zeptoseconds`), a hyphen before the
+remainder (`one sextillion-five hundred
+quintillion zeptoseconds`), and words past nine
+hundred ninety-nine sextillion nine hundred
+ninety-nine quintillion nine hundred
+ninety-nine quadrillion nine hundred
+ninety-nine trillion nine hundred
+ninety-nine billion nine hundred
+ninety-nine million nine hundred
+ninety-nine thousand nine hundred
+ninety-nine or for zero (`one septillion zeptoseconds`,
+`zero minutes`) stay not-a-count. All
+compound rules stand (order, at most once,
+exact to a thousandth); only the duration
+flags convert — a sextillion form on
+`--vr-frames` stays not-a-count. Past the cap
+is the named over-cap error, never an
+overflow (`six hundred one sextillion
+zeptoseconds`, `one sextillion attoseconds`).
+A sextillion value overflows uint64_t,
+so it is carried as an exact digit
+string; a remainder breaking
+whole-millisecond exactness (`one
+sextillion one zeptoseconds`, `one
+sextillion one attoseconds`) stays
+not-a-count, never saturating into
+over-cap. Usage text names it. Console
+`--vr-seconds=ninety sextillion zeptoseconds`
+exercised locally.
+
+8 new harness checks (stub 11000 / 0, SDK
+11002 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
