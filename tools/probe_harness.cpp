@@ -16611,7 +16611,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one thousands "
                        "milliseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "milliseconds"})),
               "vrrun: malformed thousand word "
               "refused");
@@ -17052,7 +17052,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one billions "
                        "nanoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "nanoseconds"})),
               "vrrun: malformed billion word "
               "refused");
@@ -17274,7 +17274,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one trillions "
                        "picoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "picoseconds"})),
               "vrrun: malformed trillion word "
               "refused");
@@ -17498,7 +17498,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one quadrillions "
                        "femtoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "femtoseconds"})),
               "vrrun: malformed quadrillion word "
               "refused");
@@ -17748,7 +17748,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one quintillions "
                        "attoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "attoseconds"})),
               "vrrun: malformed quintillion word "
               "refused");
@@ -18000,7 +18000,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one sextillions "
                        "zeptoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "zeptoseconds"})),
               "vrrun: malformed sextillion word "
               "refused");
@@ -18254,7 +18254,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one septillions "
                        "yoctoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "yoctoseconds"})),
               "vrrun: malformed septillion word "
               "refused");
@@ -18509,7 +18509,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one octillions "
                        "rontoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "rontoseconds"})),
               "vrrun: malformed octillion word "
               "refused");
@@ -18766,7 +18766,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one nonillions "
                        "quectoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "quectoseconds"})),
               "vrrun: malformed nonillion word "
               "refused");
@@ -19021,7 +19021,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one decillions "
                        "quectoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "quectoseconds"})),
               "vrrun: malformed decillion word "
               "refused");
@@ -19278,7 +19278,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one undecillions "
                        "quectoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "quectoseconds"})),
               "vrrun: malformed undecillion word "
               "refused");
@@ -19537,7 +19537,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one duodecillions "
                        "quectoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "quectoseconds"})),
               "vrrun: malformed duodecillion word "
               "refused");
@@ -19798,7 +19798,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one tredecillions "
                        "quectoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "quectoseconds"})),
               "vrrun: malformed tredecillion word "
               "refused");
@@ -20061,7 +20061,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one quattuordecillions "
                        "quectoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "quectoseconds"})),
               "vrrun: malformed quattuordecillion word "
               "refused");
@@ -20326,7 +20326,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one quindecillions "
                        "quectoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "quectoseconds"})),
               "vrrun: malformed quindecillion word "
               "refused");
@@ -20593,7 +20593,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one sexdecillions "
                        "quectoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "quectoseconds"})),
               "vrrun: malformed sexdecillion word "
               "refused");
@@ -20861,7 +20861,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one septendecillions "
                        "quectoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "quectoseconds"})),
               "vrrun: malformed septendecillion word "
               "refused");
@@ -21131,7 +21131,7 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=one octodecillions "
                        "quectoseconds"})) &&
                   falls_back(parse_vr_run_args(
-                      {"--vr-seconds=one novemdecillion "
+                      {"--vr-seconds=one vigintillion "
                        "quectoseconds"})),
               "vrrun: malformed octodecillion word "
               "refused");
@@ -21148,6 +21148,278 @@ int main(int argc, char** argv) {
                       {"--vr-seconds=60"})
                           .frames == 5400,
               "vrrun: octodecillion word after --, "
+              "usage");
+        // M19.171: novemdecillion words
+        // 1000000000000000000000000000000000000000000000000000000000000..999999999999999999999999999999999999999999999999999999999999999.
+        // Even a novemdecillion quectoseconds is 1000000000000000000000000000000
+        // seconds, past either cap, so every exact
+        // novemdecillion duration is named over-cap.
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=one novemdecillion "
+                   "quectoseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "ninety novemdecillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a novemdecillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one-novemdecillion "
+                       "five hundred octodecillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos,
+              "vrrun: novemdecillion word over-cap "
+              "named");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=one novemdecillion "
+                   "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:one novemdecillion "
+                       "five hundred octodecillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"-vr-seconds",
+                       "ninety-one novemdecillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-s=one novemdecillion and "
+                       "five hundred octodecillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr_seconds=one\tnovemdecillion"
+                       "\tfive\thundred\toctodecillion"
+                       "\tquectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos,
+              "vrrun: novemdecillion word minutes/forms "
+              "over-cap");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=one minute and "
+                   "thirty novemdecillion quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=five minutes "
+                       "and sixty novemdecillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one minute, "
+                       "and thirty novemdecillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a minute and "
+                       "thirty novemdecillion five "
+                       "hundred octodecillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos,
+              "vrrun: novemdecillion word compound "
+              "over-cap");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=six hundred "
+                   "nonillion quectoseconds"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=ten minutes"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=ninety-nine "
+                       "nonillion quectoseconds"})
+                          .frames == 8910 &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=6_0"})),
+              "vrrun: novemdecillion word cap/plain "
+              "unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=nine hundred "
+                   "ninety-nine novemdecillion nine "
+                   "hundred ninety-nine "
+                   "octodecillion nine hundred "
+                   "ninety-nine septendecillion nine "
+                   "hundred "
+                   "ninety-nine sexdecillion nine "
+                   "hundred ninety-nine "
+                   "quindecillion nine hundred "
+                   "ninety-nine quattuordecillion "
+                   "nine hundred ninety-nine "
+                   "tredecillion nine "
+                   "hundred ninety-nine "
+                   "duodecillion nine "
+                   "hundred ninety-nine "
+                   "undecillion nine "
+                   "hundred ninety-nine "
+                   "decillion nine "
+                   "hundred ninety-nine "
+                   "nonillion nine "
+                   "hundred ninety-nine "
+                   "octillion nine hundred "
+                   "ninety-nine septillion "
+                   "nine hundred ninety-nine "
+                   "sextillion nine hundred "
+                   "ninety-nine quintillion "
+                   "nine hundred ninety-nine "
+                   "quadrillion nine hundred "
+                   "ninety-nine trillion nine "
+                   "hundred ninety-nine "
+                   "billion nine hundred "
+                   "ninety-nine million nine "
+                   "hundred ninety-nine "
+                   "thousand nine hundred "
+                   "ninety-nine "
+                   "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "rontoseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "rontoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos,
+              "vrrun: novemdecillion word max over-cap "
+              "named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=half a "
+                   "minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=zero "
+                       "minutes"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=novemdecillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "one quectoseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "one quectoseconds"})
+                          .error.find("exceeds") ==
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "one rontoseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "one rontoseconds"})
+                          .error.find("exceeds") ==
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "one octodecillion "
+                       "quectoseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "one octodecillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos,
+              "vrrun: novemdecillion word exactness/"
+              "half/zero/bare refused");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=one novemdecillion "
+                   "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=onenovemdecillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "novemdecillion"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "one novemdecillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1 one "
+                       "novemdecillion quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "novemdecillion.5 quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "30 quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=+one novemdecillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=zero novemdecillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=ten hundred "
+                       "novemdecillion quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "zero quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "and zero quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "hundred quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "a octodecillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillion "
+                       "and quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one--novemdecillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one- novemdecillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one -novemdecillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "novemdecillion-five hundred "
+                       "octodecillion quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one novemdecillions "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one vigintillion "
+                       "quectoseconds"})),
+              "vrrun: malformed novemdecillion word "
+              "refused");
+        check(!parse_vr_run_args(
+                   {"--",
+                    "--vr-seconds=one novemdecillion "
+                    "quectoseconds"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "nine hundred ninety-nine "
+                      "novemdecillion") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: novemdecillion word after --, "
               "usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.

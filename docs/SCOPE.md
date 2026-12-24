@@ -7393,6 +7393,144 @@ for it. Full queue in docs/M19-CI.md.
   UNVERIFIED-AGAINST-REAL-DLL stand — see
   docs/M19-CI.md.
 
+- [x] M19.171 Novemdecillion word number durations
+  (Dec 24, 2026): a duration component may
+  spell its number with a novemdecillion word,
+  "one novemdecillion" through "nine hundred
+  ninety-nine novemdecillion nine hundred
+  ninety-nine octodecillion nine hundred
+  ninety-nine septendecillion nine hundred
+  ninety-nine sexdecillion nine hundred
+  ninety-nine quindecillion nine hundred
+  ninety-nine quattuordecillion nine hundred
+  ninety-nine tredecillion nine hundred
+  ninety-nine duodecillion nine hundred
+  ninety-nine undecillion nine hundred
+  ninety-nine decillion nine hundred
+  ninety-nine nonillion nine hundred
+  ninety-nine octillion nine hundred
+  ninety-nine septillion nine hundred
+  ninety-nine sextillion nine hundred
+  ninety-nine quintillion nine hundred
+  ninety-nine quadrillion nine hundred
+  ninety-nine trillion nine hundred
+  ninety-nine billion nine hundred
+  ninety-nine million nine hundred
+  ninety-nine thousand nine hundred
+  ninety-nine" (a multiplier "one" through
+  "nine hundred ninety-nine" or the article
+  joined to "novemdecillion" by one hyphen or
+  spaces/tabs, then an optional remainder
+  "one" through "nine hundred ninety-nine
+  octodecillion nine hundred ninety-nine
+  septendecillion nine hundred ninety-nine
+  sexdecillion nine hundred ninety-nine
+  quindecillion nine hundred ninety-nine
+  quattuordecillion nine hundred ninety-nine
+  tredecillion nine hundred ninety-nine
+  duodecillion nine hundred ninety-nine
+  undecillion nine hundred ninety-nine
+  decillion nine hundred ninety-nine
+  nonillion nine hundred ninety-nine
+  octillion nine hundred ninety-nine
+  septillion nine hundred ninety-nine
+  sextillion nine hundred ninety-nine
+  quintillion nine hundred ninety-nine
+  quadrillion nine hundred ninety-nine
+  trillion nine hundred ninety-nine
+  billion nine hundred ninety-nine
+  million nine hundred ninety-nine
+  thousand nine hundred ninety-nine" after
+  spaces/tabs, with or without "and";
+  case-insensitive), extending M19.170.
+  Even the smallest exact novemdecillion
+  duration, `a novemdecillion quectoseconds`,
+  is 1000000000000000000000000000000 seconds — past either cap — so
+  every exact novemdecillion form is the named
+  over-cap error instead of a not-a-count
+  fallback (`one novemdecillion
+  quectoseconds`, `ninety novemdecillion
+  quectoseconds`, compounds likewise;
+  likewise the
+  space/colon/slash/single-dash/underscore/abbreviation
+  forms, with padding/unit); `half a
+  minute` stays not-a-count. The word
+  stands where a component's digits
+  would, spaces/tabs between it and its
+  unit. A word with no unit (`one
+  novemdecillion`), one glued to its unit or
+  itself (`onenovemdecillion quectoseconds`),
+  a doubled word, one after a number, a
+  fraction with it (`one novemdecillion.5
+  quectoseconds`), one before digits, a
+  leading plus before it, a bare or
+  mis-multiplied novemdecillion (`novemdecillion
+  quectoseconds`, `ten hundred novemdecillion
+  quectoseconds`), a novemdecillion with a
+  zero, bare-hundred, article, or missing
+  remainder (`one novemdecillion zero
+  quectoseconds`, `one novemdecillion hundred
+  quectoseconds`, `one novemdecillion a
+  octodecillion quectoseconds`, `one
+  novemdecillion and quectoseconds`), a
+  doubled or spaced hyphen
+  (`one--novemdecillion quectoseconds`,
+  `one- novemdecillion quectoseconds`), a
+  hyphen before the remainder (`one
+  novemdecillion-five hundred octodecillion
+  quectoseconds`), and words past nine
+  hundred ninety-nine novemdecillion nine
+  hundred ninety-nine octodecillion nine
+  hundred ninety-nine septendecillion nine
+  hundred ninety-nine sexdecillion nine
+  hundred ninety-nine quindecillion nine
+  hundred ninety-nine quattuordecillion nine
+  hundred ninety-nine tredecillion nine
+  hundred ninety-nine duodecillion nine
+  hundred ninety-nine undecillion nine
+  hundred ninety-nine decillion nine
+  hundred ninety-nine nonillion nine
+  hundred ninety-nine octillion nine
+  hundred ninety-nine septillion nine
+  hundred ninety-nine sextillion nine
+  hundred ninety-nine quintillion nine
+  hundred ninety-nine quadrillion nine
+  hundred ninety-nine trillion nine
+  hundred ninety-nine billion nine
+  hundred ninety-nine million nine
+  hundred ninety-nine thousand nine
+  hundred ninety-nine or for zero (`one
+  vigintillion quectoseconds`, `zero
+  minutes`) stay not-a-count. All
+  compound rules stand (order, at most
+  once, exact to a thousandth); only the
+  duration flags convert — a novemdecillion
+  form on `--vr-frames` stays
+  not-a-count, never guessed as time.
+  Past the cap is the named over-cap
+  error, never an overflow (`one
+  novemdecillion quectoseconds`, `one
+  novemdecillion rontoseconds`). Plain digits
+  and the
+  article/one-to-nine-hundred-ninety-nine-novemdecillion/joined/spaced/conjoined/punctuated
+  compounds unchanged; after `--`
+  ignored. A novemdecillion value overflows
+  uint64_t, so it is carried as an exact
+  digit string; a remainder breaking
+  whole-millisecond exactness (`one
+  novemdecillion one quectoseconds`, `one
+  novemdecillion one rontoseconds`) stays
+  not-a-count, never saturating into
+  over-cap. Usage text names it. 8 new
+  harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console
+  `--vr-seconds=one novemdecillion
+  quectoseconds` exercised locally
+  (named over-cap).
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
 ## Explicitly NOT in M1
 
 - Stereo scene rendering (M2), Touch locomotion (M3), in-VR text entry, SteamVR-specific tuning, Quest standalone (this is a PC VR / Rift viewer — Quest via Link is the same PC runtime path, but standalone Android VR is a different model and a different repo if Joe ever wants it).
