@@ -5417,6 +5417,55 @@ quectoseconds` exercised locally
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.165 Tredecillion word number durations
+
+A duration component may spell its number
+with a tredecillion word, "one tredecillion"
+through "nine hundred ninety-nine
+tredecillion nine hundred ninety-nine
+duodecillion nine hundred ninety-nine
+undecillion nine hundred ninety-nine
+decillion nine hundred ninety-nine
+nonillion nine hundred ninety-nine
+octillion nine hundred ninety-nine
+septillion nine hundred ninety-nine
+sextillion nine hundred ninety-nine
+quintillion nine hundred ninety-nine
+quadrillion nine hundred ninety-nine
+trillion nine hundred ninety-nine
+billion nine hundred ninety-nine
+million nine hundred ninety-nine
+thousand nine hundred ninety-nine",
+extending M19.164. Even a tredecillion
+quectoseconds is 1000000000000 seconds, past
+either cap, so every exact tredecillion
+duration is named over-cap (`one
+tredecillion quectoseconds`) instead of a
+not-a-count fallback; malformed forms
+(no unit, glued, doubled, bare or
+mis-multiplied tredecillion, zero/bare-
+hundred/article/missing remainder,
+doubled/spaced hyphen, hyphen before
+the remainder, `one quattuordecillion
+quectoseconds`, `half a minute`) stay
+not-a-count, as does a tredecillion form
+on `--vr-frames`. A tredecillion value
+overflows uint64_t, so it is carried
+as an exact digit string; a remainder
+breaking whole-millisecond exactness
+(`one tredecillion one quectoseconds`,
+`one tredecillion one rontoseconds`)
+stays not-a-count, never saturating
+into over-cap. Usage text names it.
+Console `--vr-seconds=one tredecillion
+quectoseconds` exercised locally
+(named over-cap).
+
+8 new harness checks (stub 11056 / 0, SDK
+11058 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
