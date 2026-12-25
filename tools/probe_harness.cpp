@@ -37521,6 +37521,337 @@ int main(int argc, char** argv) {
                           .frames == 5400,
               "vrrun: duoseptuagintillion word after --, "
               "usage");
+        // M19.225: treseptuagintillion words
+        // 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000..999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999.
+        // Even a treseptuagintillion quectoseconds is 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+        // seconds, past either cap, so every exact
+        // treseptuagintillion duration is named over-cap.
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=one treseptuagintillion "
+                   "quectoseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds",
+                       "ninety treseptuagintillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a treseptuagintillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one-treseptuagintillion "
+                       "five hundred duoseptuagintillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos,
+              "vrrun: treseptuagintillion word over-cap "
+              "named");
+        check(parse_vr_run_args(
+                  {"--vr-minutes=one treseptuagintillion "
+                   "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"/vr_seconds:one treseptuagintillion "
+                       "five hundred duoseptuagintillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"-vr-seconds",
+                       "ninety-one treseptuagintillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-s=one treseptuagintillion and "
+                       "five hundred duoseptuagintillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr_seconds=one\ttreseptuagintillion"
+                       "\tfive\thundred\tduoseptuagintillion"
+                       "\tquectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos,
+              "vrrun: treseptuagintillion word minutes/forms "
+              "over-cap");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=one minute and "
+                   "thirty treseptuagintillion quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=five minutes "
+                       "and sixty treseptuagintillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one minute, "
+                       "and thirty treseptuagintillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=a minute and "
+                       "thirty treseptuagintillion five "
+                       "hundred duoseptuagintillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos,
+              "vrrun: treseptuagintillion word compound "
+              "over-cap");
+        check(parse_vr_run_args(
+                  {"--vr-seconds=six hundred "
+                   "nonillion quectoseconds"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=ten minutes"})
+                          .frames ==
+                      kSustainedVrMaxFrames &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=ninety-nine "
+                       "nonillion quectoseconds"})
+                          .frames == 8910 &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=6_0"})),
+              "vrrun: treseptuagintillion word cap/plain "
+              "unchanged");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=nine hundred "
+                   "ninety-nine treseptuagintillion nine "
+                   "hundred ninety-nine "
+                   "duoseptuagintillion nine hundred "
+                   "ninety-nine unseptuagintillion nine "
+                   "hundred ninety-nine "
+                   "septuagintillion nine hundred "
+                   "ninety-nine novemsexagintillion nine "
+                   "hundred ninety-nine "
+                   "octosexagintillion nine hundred "
+                   "ninety-nine septensexagintillion nine "
+                   "hundred ninety-nine sexsexagintillion nine "
+                   "hundred ninety-nine quinquesexagintillion nine "
+                   "hundred ninety-nine quattuorsexagintillion nine "
+                   "hundred ninety-nine tresexagintillion nine "
+                   "hundred ninety-nine duosexagintillion nine "
+                   "hundred ninety-nine unsexagintillion nine "
+                   "hundred ninety-nine sexagintillion nine "
+                   "hundred ninety-nine novemquinquagintillion nine "
+                   "hundred ninety-nine octoquinquagintillion nine "
+                   "hundred ninety-nine septenquinquagintillion nine "
+                   "hundred ninety-nine sexquinquagintillion nine "
+                   "hundred ninety-nine quinquequinquagintillion nine "
+                   "hundred ninety-nine quattuorquinquagintillion nine "
+                   "hundred ninety-nine trequinquagintillion nine "
+                   "hundred ninety-nine duoquinquagintillion nine "
+                   "hundred ninety-nine unquinquagintillion nine "
+                   "hundred ninety-nine quinquagintillion nine "
+                   "hundred ninety-nine novemquadragintillion nine "
+                   "hundred ninety-nine octoquadragintillion nine "
+                   "hundred ninety-nine septenquadragintillion nine "
+                   "hundred ninety-nine sexquadragintillion nine "
+                   "hundred ninety-nine quinquequadragintillion nine "
+                   "hundred ninety-nine quattuorquadragintillion nine "
+                   "hundred ninety-nine trequadragintillion nine "
+                   "hundred ninety-nine duoquadragintillion nine "
+                   "hundred ninety-nine unquadragintillion nine "
+                   "hundred ninety-nine quadragintillion nine "
+                   "hundred ninety-nine novemtrigintillion nine "
+                   "hundred ninety-nine octotrigintillion nine "
+                   "hundred ninety-nine septentrigintillion nine "
+                   "hundred ninety-nine sextrigintillion nine "
+                   "hundred ninety-nine quinquetrigintillion nine "
+                   "hundred ninety-nine quattuortrigintillion nine "
+                   "hundred ninety-nine tretrigintillion nine "
+                   "hundred ninety-nine duotrigintillion nine "
+                   "hundred ninety-nine untrigintillion nine "
+                   "hundred ninety-nine trigintillion nine "
+                   "hundred ninety-nine novemvigintillion nine "
+                   "hundred ninety-nine octovigintillion nine "
+                   "hundred ninety-nine septenvigintillion nine "
+                   "hundred ninety-nine sexvigintillion nine "
+                   "hundred ninety-nine quinquavigintillion nine "
+                   "hundred ninety-nine quattuorvigintillion nine "
+                   "hundred ninety-nine trevigintillion nine "
+                   "hundred ninety-nine duovigintillion nine "
+                   "hundred ninety-nine unvigintillion nine "
+                   "hundred ninety-nine vigintillion nine "
+                   "hundred "
+                   "ninety-nine novemdecillion nine "
+                   "hundred "
+                   "ninety-nine octodecillion nine "
+                   "hundred "
+                   "ninety-nine septendecillion nine "
+                   "hundred "
+                   "ninety-nine sexdecillion nine "
+                   "hundred ninety-nine "
+                   "quindecillion nine hundred "
+                   "ninety-nine quattuordecillion "
+                   "nine hundred ninety-nine "
+                   "tredecillion nine "
+                   "hundred ninety-nine "
+                   "duodecillion nine "
+                   "hundred ninety-nine "
+                   "undecillion nine "
+                   "hundred ninety-nine "
+                   "decillion nine "
+                   "hundred ninety-nine "
+                   "nonillion nine "
+                   "hundred ninety-nine "
+                   "octillion nine hundred "
+                   "ninety-nine septillion "
+                   "nine hundred ninety-nine "
+                   "sextillion nine hundred "
+                   "ninety-nine quintillion "
+                   "nine hundred ninety-nine "
+                   "quadrillion nine hundred "
+                   "ninety-nine trillion nine "
+                   "hundred ninety-nine "
+                   "billion nine hundred "
+                   "ninety-nine million nine "
+                   "hundred ninety-nine "
+                   "thousand nine hundred "
+                   "ninety-nine "
+                   "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "rontoseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "rontoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos,
+              "vrrun: treseptuagintillion word max over-cap "
+              "named");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-seconds=half a "
+                   "minute"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=zero "
+                       "minutes"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=treseptuagintillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "one quectoseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "one quectoseconds"})
+                          .error.find("exceeds") ==
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "one rontoseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "one rontoseconds"})
+                          .error.find("exceeds") ==
+                      std::string::npos &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "one duoseptuagintillion "
+                       "quectoseconds"})) &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "one duoseptuagintillion "
+                       "quectoseconds"})
+                          .error.find("exceeds") !=
+                      std::string::npos,
+              "vrrun: treseptuagintillion word exactness/"
+              "half/zero/bare refused");
+        check(falls_back(parse_vr_run_args(
+                  {"--vr-frames=one treseptuagintillion "
+                   "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=onetreseptuagintillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "treseptuagintillion"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "one treseptuagintillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=1 one "
+                       "treseptuagintillion quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "treseptuagintillion.5 quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "30 quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=+one treseptuagintillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=zero treseptuagintillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=ten hundred "
+                       "treseptuagintillion quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "zero quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "and zero quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "hundred quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "a duoseptuagintillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillion "
+                       "and quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one--treseptuagintillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one- treseptuagintillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one -treseptuagintillion "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one "
+                       "treseptuagintillion-five hundred "
+                       "duoseptuagintillion quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one treseptuagintillions "
+                       "quectoseconds"})) &&
+                  falls_back(parse_vr_run_args(
+                      {"--vr-seconds=one quattuorseptuagintillion "
+                       "quectoseconds"})),
+              "vrrun: malformed treseptuagintillion word "
+              "refused");
+        check(!parse_vr_run_args(
+                   {"--",
+                    "--vr-seconds=one treseptuagintillion "
+                    "quectoseconds"})
+                   .sustained &&
+                  vr_run_usage_text().find(
+                      "nine hundred ninety-nine "
+                      "treseptuagintillion") !=
+                      std::string::npos &&
+                  parse_vr_run_args(
+                      {"--vr-seconds=60"})
+                          .frames == 5400,
+              "vrrun: treseptuagintillion word after --, "
+              "usage");
         // READY wait: probe targets keep 500 ms, sustained
         // targets get 30 s to don the headset.
         check(frame_ready_max_event_polls(30) ==
