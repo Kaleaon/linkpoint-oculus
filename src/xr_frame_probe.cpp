@@ -2235,16 +2235,16 @@ VrRunOptions parse_vr_run_args(
     // not-a-count. Past the cap is the named
     // over-cap error, never an overflow
     // ("an hour" on either duration flag).
-    // M19.147-M19.238: a duration component
+    // M19.147-M19.239: a duration component
     // may spell its number as a word, "one"
     // through "nine hundred ninety-nine
+    // septenoctogintillion nine hundred ninety-nine
     // sexoctogintillion nine hundred ninety-nine
     // quinqueoctogintillion nine hundred ninety-nine
     // quattuoroctogintillion nine hundred ninety-nine
     // treoctogintillion nine hundred ninety-nine
     // duooctogintillion nine hundred ninety-nine
     // unoctogintillion nine hundred ninety-nine
-    // octogintillion nine hundred ninety-nine
     // novemseptuagintillion nine hundred ninety-nine
     // octoseptuagintillion nine hundred ninety-nine
     // septenseptuagintillion nine hundred ninety-nine
@@ -2559,8 +2559,9 @@ VrRunOptions parse_vr_run_args(
     // hundred ninety-nine thousand nine
     // hundred ninety-nine after spaces/tabs
     // or after "and"; the same multiplier or
-    // article before "sexoctogintillion", with an
+    // article before "septenoctogintillion", with an
     // optional remainder one through nine
+    // hundred ninety-nine sexoctogintillion nine
     // hundred ninety-nine quinqueoctogintillion nine
     // hundred ninety-nine quattuoroctogintillion nine
     // hundred ninety-nine treoctogintillion nine
@@ -2571,7 +2572,6 @@ VrRunOptions parse_vr_run_args(
     // hundred ninety-nine octoseptuagintillion nine
     // hundred ninety-nine septenseptuagintillion nine
     // hundred ninety-nine sexseptuagintillion nine
-    // hundred ninety-nine quinqueseptuagintillion nine
     // hundred ninety-nine quattuorseptuagintillion nine
     // hundred ninety-nine treseptuagintillion nine
     // hundred ninety-nine duoseptuagintillion nine
@@ -3534,20 +3534,20 @@ VrRunOptions parse_vr_run_args(
     // quinqueoctogintillion zero quectoseconds", "one
     // quinqueoctogintillion hundred quectoseconds",
     // "one quinqueoctogintillion a quattuoroctogintillion
-    // quectoseconds", "one quinqueoctogintillion and
-    // quectoseconds"), a bare or
-    // mis-multiplied sexoctogintillion
-    // ("sexoctogintillion quectoseconds", "ten
-    // hundred sexoctogintillion quectoseconds"), a
-    // sexoctogintillion with a zero, bare-hundred,
-    // article, or missing remainder ("one
-    // sexoctogintillion zero quectoseconds", "one
-    // sexoctogintillion hundred quectoseconds",
-    // "one sexoctogintillion a quinqueoctogintillion
     // quectoseconds", "one sexoctogintillion and
+    // quectoseconds"), a bare or
+    // mis-multiplied septenoctogintillion
+    // ("septenoctogintillion quectoseconds", "ten
+    // hundred septenoctogintillion quectoseconds"), a
+    // septenoctogintillion with a zero, bare-hundred,
+    // article, or missing remainder ("one
+    // septenoctogintillion zero quectoseconds", "one
+    // septenoctogintillion hundred quectoseconds",
+    // "one septenoctogintillion a sexoctogintillion
+    // quectoseconds", "one septenoctogintillion and
     // quectoseconds"), and words past nine
+    // hundred ninety-nine septenoctogintillion nine
     // hundred ninety-nine sexoctogintillion nine
-    // hundred ninety-nine quinqueoctogintillion nine
     // hundred ninety-nine quattuoroctogintillion nine
     // hundred ninety-nine treoctogintillion nine
     // hundred ninety-nine duooctogintillion nine
@@ -3635,7 +3635,7 @@ VrRunOptions parse_vr_run_args(
     // hundred ninety-nine million nine
     // hundred ninety-nine thousand nine
     // hundred ninety-nine or for zero ("one
-    // octoseptenoctogintillion quectoseconds", "zero
+    // octooctooctogintillion quectoseconds", "zero
     // minutes")
     // stay not-a-count. Past the cap is the
     // named over-cap error, never an
@@ -3722,19 +3722,19 @@ VrRunOptions parse_vr_run_args(
     // sexseptuagintillion quectoseconds", "one
     // septenseptuagintillion quectoseconds", "one
     // octoseptuagintillion quectoseconds", "one
-    // novemseptuagintillion quectoseconds", "one
     // octogintillion quectoseconds", "one
     // unoctogintillion quectoseconds", "one
     // duooctogintillion quectoseconds", "one
     // treoctogintillion quectoseconds", "one
     // quattuoroctogintillion quectoseconds", "one
     // quinqueoctogintillion quectoseconds", "one
-    // sexoctogintillion quectoseconds" — even
-    // the smallest sexoctogintillion form, a
-    // sexoctogintillion quectoseconds, is
-    // 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 seconds, past
+    // sexoctogintillion quectoseconds", "one
+    // septenoctogintillion quectoseconds" — even
+    // the smallest septenoctogintillion form, a
+    // septenoctogintillion quectoseconds, is
+    // 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 seconds, past
     // either cap, so every exact
-    // sexoctogintillion duration is named
+    // septenoctogintillion duration is named
     // over-cap, never a count). A
     // quintillion, sextillion, septillion,
     // octillion, nonillion, decillion,
@@ -3789,15 +3789,15 @@ VrRunOptions parse_vr_run_args(
     // quinqueseptuagintillion,
     // sexseptuagintillion,
     // septenseptuagintillion,
-    // octoseptuagintillion,
     // novemseptuagintillion,
     // octogintillion,
     // unoctogintillion,
     // duooctogintillion,
     // treoctogintillion,
     // quattuoroctogintillion,
-    // quinqueoctogintillion, or
-    // sexoctogintillion value overflows
+    // quinqueoctogintillion,
+    // sexoctogintillion, or
+    // septenoctogintillion value overflows
     // uint64_t, so it is carried as an exact
     // digit string; a remainder breaking
     // whole-millisecond exactness ("one
@@ -3951,8 +3951,6 @@ VrRunOptions parse_vr_run_args(
     // quectoseconds", "one octoseptuagintillion one
     // rontoseconds", "one novemseptuagintillion one
     // quectoseconds", "one novemseptuagintillion one
-    // rontoseconds", "one octogintillion one
-    // quectoseconds", "one octogintillion one
     // rontoseconds", "one unoctogintillion one
     // quectoseconds", "one unoctogintillion one
     // rontoseconds", "one duooctogintillion one
@@ -3965,6 +3963,8 @@ VrRunOptions parse_vr_run_args(
     // quectoseconds", "one quinqueoctogintillion one
     // rontoseconds", "one sexoctogintillion one
     // quectoseconds", "one sexoctogintillion one
+    // rontoseconds", "one septenoctogintillion one
+    // quectoseconds", "one septenoctogintillion one
     // rontoseconds") stays
     // not-a-count, never saturating into
     // over-cap.
@@ -4129,14 +4129,15 @@ VrRunOptions parse_vr_run_args(
                 // grouped, radix, ratio, percent, clock,
                 // and own-unit-suffix counts keep their
                 // exact prior behaviour.
-                // M19.146-M19.238: a word number
+                // M19.146-M19.239: a word number
                 // at a component's start, followed
                 // by spaces/tabs — the article
                 // "a"/"an" or "one".."nine hundred
-                // ninety-nine sexoctogintillion nine
+                // ninety-nine septenoctogintillion nine
                 // hundred ninety-nine
-                // quinqueoctogintillion nine hundred
-                // ninety-nine quattuoroctogintillion nine
+                // sexoctogintillion nine hundred
+                // ninety-nine quinqueoctogintillion nine
+                // hundred ninety-nine quattuoroctogintillion nine
                 // hundred ninety-nine treoctogintillion nine
                 // hundred ninety-nine duooctogintillion nine
                 // hundred ninety-nine unoctogintillion nine
@@ -4145,7 +4146,6 @@ VrRunOptions parse_vr_run_args(
                 // hundred ninety-nine octoseptuagintillion nine
                 // hundred ninety-nine septenseptuagintillion nine
                 // hundred ninety-nine sexseptuagintillion nine
-                // hundred ninety-nine quinqueseptuagintillion nine
                 // hundred ninety-nine quattuorseptuagintillion nine
                 // hundred ninety-nine treseptuagintillion nine
                 // hundred ninety-nine duoseptuagintillion nine
@@ -29569,7 +29569,15 @@ VrRunOptions parse_vr_run_args(
                         }
                         return {0, 0};
                     };
-                    {
+                    const auto under_septenoctogintillion_at =
+                        [&value, end, &match_word,
+                         &under_sexoctogintillion_at,
+                         &under_thousand_at,
+                         &word_number_digits](
+                            size_t at,
+                            bool hyphen_terminator =
+                                false)
+                        -> std::pair<size_t, uint64_t> {
                         // M19.238: a sexoctogintillion word
                         // number — a multiplier one
                         // through nine hundred
@@ -29775,7 +29783,10 @@ VrRunOptions parse_vr_run_args(
                                     (value[sexoctogintillion_end] ==
                                          ' ' ||
                                      value[sexoctogintillion_end] ==
-                                         '\t')) {
+                                         '\t' ||
+                                     (hyphen_terminator &&
+                                      value[sexoctogintillion_end] ==
+                                          '-'))) {
                                     size_t remainder_at =
                                         sexoctogintillion_end;
                                     while (
@@ -29847,7 +29858,8 @@ VrRunOptions parse_vr_run_args(
                                                   uint64_t>{
                                                   0, 0}
                                             : under_sexoctogintillion_at(
-                                                  number_at);
+                                                  number_at,
+                                                  hyphen_terminator);
                                     if (remainder.first >
                                         0) {
                                         const std::string
@@ -29887,7 +29899,331 @@ VrRunOptions parse_vr_run_args(
                                         1000000000000000000ULL};
                                 }
                             }
-                            return under_sexoctogintillion_at(at);
+                            return under_sexoctogintillion_at(
+                                at, hyphen_terminator);
+                        }
+                        return {0, 0};
+                    };
+                    {
+                        // M19.239: a septenoctogintillion word
+                        // number — a multiplier one
+                        // through nine hundred
+                        // ninety-nine or the article
+                        // ("a septenoctogintillion", "ninety
+                        // septenoctogintillion", "six hundred
+                        // septenoctogintillion") joined to
+                        // "septenoctogintillion" by one hyphen
+                        // or by spaces/tabs, then an
+                        // optional remainder one
+                        // through nine hundred
+                        // ninety-nine sexoctogintillion nine
+                        // hundred ninety-nine
+                        // quinqueoctogintillion nine hundred
+                        // ninety-nine quattuoroctogintillion
+                        // nine hundred ninety-nine
+                        // treoctogintillion nine hundred
+                        // ninety-nine duooctogintillion nine
+                        // hundred ninety-nine unoctogintillion nine
+                        // hundred ninety-nine octogintillion nine
+                        // hundred ninety-nine novemseptuagintillion nine
+                        // hundred ninety-nine octoseptuagintillion nine
+                        // hundred ninety-nine septenseptuagintillion nine
+                        // hundred ninety-nine sexseptuagintillion nine
+                        // hundred ninety-nine quinqueseptuagintillion nine
+                        // hundred ninety-nine quattuorseptuagintillion nine
+                        // hundred ninety-nine treseptuagintillion nine
+                        // hundred ninety-nine duoseptuagintillion nine
+                        // hundred ninety-nine unseptuagintillion nine
+                        // hundred ninety-nine septuagintillion nine
+                        // hundred ninety-nine novemsexagintillion nine
+                        // hundred ninety-nine octosexagintillion nine
+                        // hundred ninety-nine septensexagintillion nine
+                        // hundred ninety-nine sexsexagintillion nine
+                        // hundred ninety-nine quinquesexagintillion nine
+                        // hundred ninety-nine quattuorsexagintillion nine
+                        // hundred ninety-nine tresexagintillion nine
+                        // hundred ninety-nine duosexagintillion nine
+                        // hundred ninety-nine unsexagintillion nine
+                        // hundred ninety-nine sexagintillion nine
+                        // hundred ninety-nine novemquinquagintillion nine
+                        // hundred ninety-nine octoquinquagintillion nine
+                        // hundred ninety-nine septenquinquagintillion nine
+                        // hundred ninety-nine sexquinquagintillion nine
+                        // hundred ninety-nine quinquequinquagintillion nine
+                        // hundred ninety-nine quattuorquinquagintillion nine
+                        // hundred ninety-nine trequinquagintillion nine
+                        // hundred ninety-nine duoquinquagintillion nine
+                        // hundred ninety-nine unquinquagintillion nine
+                        // hundred ninety-nine quinquagintillion nine
+                        // hundred ninety-nine novemquadragintillion nine
+                        // hundred ninety-nine octoquadragintillion nine
+                        // hundred ninety-nine septenquadragintillion nine
+                        // hundred ninety-nine sexquadragintillion nine
+                        // hundred ninety-nine quinquequadragintillion nine
+                        // hundred ninety-nine quattuorquadragintillion nine
+                        // hundred ninety-nine trequadragintillion nine
+                        // hundred ninety-nine duoquadragintillion nine
+                        // hundred ninety-nine unquadragintillion nine
+                        // hundred ninety-nine quadragintillion nine
+                        // hundred ninety-nine novemtrigintillion nine
+                        // hundred ninety-nine octotrigintillion nine
+                        // hundred ninety-nine septentrigintillion nine
+                        // hundred ninety-nine sextrigintillion nine
+                        // hundred ninety-nine quinquetrigintillion nine
+                        // hundred ninety-nine quattuortrigintillion nine
+                        // hundred ninety-nine tretrigintillion nine
+                        // hundred ninety-nine duotrigintillion nine
+                        // hundred ninety-nine untrigintillion nine
+                        // hundred ninety-nine trigintillion nine
+                        // hundred ninety-nine novemvigintillion nine
+                        // hundred ninety-nine octovigintillion nine
+                        // hundred ninety-nine septenvigintillion nine
+                        // hundred ninety-nine sexvigintillion nine
+                        // hundred ninety-nine quattuorvigintillion nine
+                        // hundred ninety-nine trevigintillion nine
+                        // hundred ninety-nine duovigintillion nine
+                        // hundred ninety-nine unvigintillion nine
+                        // hundred ninety-nine vigintillion nine
+                        // hundred ninety-nine novemdecillion nine
+                        // hundred ninety-nine octodecillion nine
+                        // hundred ninety-nine septendecillion nine
+                        // hundred ninety-nine sexdecillion nine
+                        // hundred ninety-nine quindecillion nine
+                        // hundred ninety-nine quattuordecillion nine
+                        // hundred ninety-nine tredecillion nine
+                        // hundred ninety-nine duodecillion nine
+                        // hundred ninety-nine undecillion nine
+                        // hundred ninety-nine decillion nine
+                        // hundred ninety-nine nonillion nine
+                        // hundred ninety-nine octillion nine
+                        // hundred ninety-nine septillion nine
+                        // hundred ninety-nine sextillion
+                        // nine hundred ninety-nine
+                        // quintillion nine hundred ninety-nine
+                        // quadrillion nine hundred
+                        // ninety-nine trillion nine
+                        // hundred
+                        // ninety-nine billion nine
+                        // hundred ninety-nine
+                        // million nine hundred
+                        // ninety-nine thousand nine
+                        // hundred ninety-nine after
+                        // spaces/tabs, with or
+                        // without "and" ("one
+                        // septenoctogintillion five hundred
+                        // sexoctogintillion", "one
+                        // septenoctogintillion and five"). The
+                        // whole form must be
+                        // followed by spaces/tabs
+                        // (its unit). A bare
+                        // "septenoctogintillion", a zero or
+                        // mis-formed multiplier, and
+                        // a zero, bare-hundred,
+                        // article, or missing
+                        // remainder never match
+                        // here; the sexoctogintillion form
+                        // then fails on what follows
+                        // it. A hyphen may terminate
+                        // the multiplier only as
+                        // the join to "septenoctogintillion"
+                        // ("one-septenoctogintillion",
+                        // "twenty-one-septenoctogintillion");
+                        // any other hyphen then
+                        // fails at the unit. The
+                        // value (up to ~9.99e266)
+                        // overflows uint64_t, so the
+                        // exact digit string —
+                        // multiplier digits plus the
+                        // remainder zero-padded to
+                        // two hundred sixty-four digits — is
+                        // carried in
+                        // word_number_digits and the
+                        // returned value saturates
+                        // at 1e18, divisible by
+                        // every sub-millisecond
+                        // scale; exactness is judged
+                        // from the digit string at
+                        // the component, so an
+                        // inexact remainder stays
+                        // not-a-count.
+                        auto multiplier =
+                            under_thousand_at(at,
+                                              true);
+                        if (multiplier.first == 0) {
+                            static const char* const
+                                kArticles[] = {"an",
+                                               "a"};
+                            for (const char* article :
+                                 kArticles) {
+                                const std::string word =
+                                    article;
+                                if (match_word(at,
+                                               article) &&
+                                    at + word.size() <
+                                        end &&
+                                    (value[at +
+                                           word.size()] ==
+                                         ' ' ||
+                                     value[at +
+                                           word.size()] ==
+                                         '\t' ||
+                                     value[at +
+                                           word.size()] ==
+                                         '-')) {
+                                    multiplier = {
+                                        word.size(), 1};
+                                    break;
+                                }
+                            }
+                        }
+                        if (multiplier.first > 0) {
+                            size_t septenoctogintillion_at =
+                                at + multiplier.first;
+                            bool joined = false;
+                            if (septenoctogintillion_at < end &&
+                                value[septenoctogintillion_at] ==
+                                    '-') {
+                                ++septenoctogintillion_at;
+                                joined = true;
+                            } else if (
+                                septenoctogintillion_at < end &&
+                                (value[septenoctogintillion_at] ==
+                                     ' ' ||
+                                 value[septenoctogintillion_at] ==
+                                     '\t')) {
+                                while (
+                                    septenoctogintillion_at < end &&
+                                    (value[septenoctogintillion_at] ==
+                                         ' ' ||
+                                     value[septenoctogintillion_at] ==
+                                         '\t'))
+                                    ++septenoctogintillion_at;
+                                joined = true;
+                            }
+                            if (joined &&
+                                match_word(septenoctogintillion_at,
+                                           "septenoctogintillion")) {
+                                const size_t
+                                    septenoctogintillion_end =
+                                        septenoctogintillion_at + 20;
+                                if (septenoctogintillion_end <
+                                        end &&
+                                    (value[septenoctogintillion_end] ==
+                                         ' ' ||
+                                     value[septenoctogintillion_end] ==
+                                         '\t')) {
+                                    size_t remainder_at =
+                                        septenoctogintillion_end;
+                                    while (
+                                        remainder_at <
+                                            end &&
+                                        (value[remainder_at] ==
+                                             ' ' ||
+                                         value[remainder_at] ==
+                                             '\t'))
+                                        ++remainder_at;
+                                    size_t number_at =
+                                        remainder_at;
+                                    if (match_word(
+                                            remainder_at,
+                                            "and") &&
+                                        remainder_at + 3 <
+                                            end &&
+                                        (value[remainder_at +
+                                               3] == ' ' ||
+                                         value[remainder_at +
+                                               3] ==
+                                             '\t')) {
+                                        number_at =
+                                            remainder_at +
+                                            3;
+                                        while (
+                                            number_at <
+                                                end &&
+                                            (value[number_at] ==
+                                                 ' ' ||
+                                             value[number_at] ==
+                                                 '\t'))
+                                            ++number_at;
+                                    }
+                                    const bool
+                                        article_remainder =
+                                            (match_word(
+                                                 number_at,
+                                                 "an") &&
+                                             number_at + 2 <
+                                                 end &&
+                                             (value[number_at +
+                                                    2] ==
+                                                  ' ' ||
+                                              value[number_at +
+                                                    2] ==
+                                                  '\t' ||
+                                              value[number_at +
+                                                    2] ==
+                                                  '-')) ||
+                                            (match_word(
+                                                 number_at,
+                                                 "a") &&
+                                             number_at + 1 <
+                                                 end &&
+                                             (value[number_at +
+                                                    1] ==
+                                                  ' ' ||
+                                              value[number_at +
+                                                    1] ==
+                                                  '\t' ||
+                                              value[number_at +
+                                                    1] ==
+                                                  '-'));
+                                    const auto remainder =
+                                        article_remainder
+                                            ? std::pair<
+                                                  size_t,
+                                                  uint64_t>{
+                                                  0, 0}
+                                            : under_septenoctogintillion_at(
+                                                  number_at);
+                                    if (remainder.first >
+                                        0) {
+                                        const std::string
+                                            remainder_digits =
+                                                word_number_digits
+                                                        .empty()
+                                                    ? std::to_string(
+                                                          remainder
+                                                              .second)
+                                                    : word_number_digits;
+                                        word_number_digits =
+                                            std::to_string(
+                                                multiplier
+                                                    .second) +
+                                            std::string(
+                                                264 -
+                                                    remainder_digits
+                                                        .size(),
+                                                '0') +
+                                            remainder_digits;
+                                        return {
+                                            number_at -
+                                                    at +
+                                                remainder
+                                                    .first,
+                                            1000000000000000000ULL};
+                                    }
+                                    word_number_digits =
+                                        std::to_string(
+                                            multiplier
+                                                .second) +
+                                        std::string(264,
+                                                    '0');
+                                    return {
+                                        septenoctogintillion_end -
+                                            at,
+                                        1000000000000000000ULL};
+                                }
+                            }
+                            return under_septenoctogintillion_at(at);
                         }
                     }
                     for (size_t w = 0;
@@ -33684,10 +34020,11 @@ std::string vr_run_usage_text() {
            "are named not-a-count.\n"
            "A duration component may spell its "
            "number one to nine hundred "
-           "ninety-nine sexoctogintillion nine "
+           "ninety-nine septenoctogintillion nine "
            "hundred ninety-nine "
-           "quinqueoctogintillion nine hundred "
-           "ninety-nine quattuoroctogintillion nine "
+           "sexoctogintillion nine hundred "
+           "ninety-nine quinqueoctogintillion nine "
+           "hundred ninety-nine quattuoroctogintillion nine "
            "hundred ninety-nine treoctogintillion nine "
            "hundred ninety-nine duooctogintillion nine "
            "hundred ninety-nine unoctogintillion nine "
@@ -33792,7 +34129,7 @@ std::string vr_run_usage_text() {
            "\"--vr-minutes=two minutes\" is 2 "
            "minutes;\n"
            "a word with no unit, bare "
-           "sexoctogintillion, "
+           "septenoctogintillion, "
            "and a word form on "
            "\"--vr-frames\"\n"
            "are named not-a-count.\n";
