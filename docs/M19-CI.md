@@ -18893,6 +18893,117 @@ quectoseconds` exercised locally
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 
+### M19.304 Duoquinquaginticentillion word number durations
+
+A duration component may spell its number
+with a duoquinquaginticentillion word, "one duoquinquaginticentillion"
+through "nine hundred ninety-nine
+duoquinquaginticentillion nine hundred ninety-nine
+unquinquaginticentillion nine hundred ninety-nine
+quinquaginticentillion nine hundred ninety-nine
+novemquadraginticentillion nine hundred ninety-nine
+octoquadraginticentillion nine hundred ninety-nine
+septenquadraginticentillion nine hundred ninety-nine
+sexquadraginticentillion nine hundred ninety-nine
+quinquequadraginticentillion nine hundred ninety-nine
+quattuorquadraginticentillion nine hundred ninety-nine
+trequadraginticentillion nine hundred ninety-nine
+duoquadraginticentillion nine hundred ninety-nine
+unquadraginticentillion nine hundred ninety-nine
+quadraginticentillion nine hundred ninety-nine
+novemtriginticentillion nine hundred ninety-nine
+octotriginticentillion nine hundred ninety-nine
+septentriginticentillion nine hundred ninety-nine
+sextriginticentillion nine hundred ninety-nine
+quinquetriginticentillion nine hundred ninety-nine
+quattuortriginticentillion nine hundred ninety-nine
+tretriginticentillion nine hundred ninety-nine
+duotriginticentillion nine hundred ninety-nine
+untriginticentillion nine hundred ninety-nine
+triginticentillion nine hundred ninety-nine
+novemviginticentillion nine hundred ninety-nine
+octoviginticentillion nine hundred ninety-nine
+septenviginticentillion nine hundred ninety-nine
+sexviginticentillion nine hundred ninety-nine
+quinqueviginticentillion nine hundred ninety-nine
+quattuorviginticentillion nine hundred ninety-nine
+treviginticentillion nine hundred ninety-nine
+duoviginticentillion nine hundred ninety-nine
+unviginticentillion nine hundred ninety-nine
+viginticentillion nine hundred ninety-nine
+novemdecicentillion nine hundred ninety-nine
+octodecicentillion nine hundred ninety-nine
+septendecicentillion nine hundred ninety-nine
+sexdecicentillion nine hundred ninety-nine
+quinquadecicentillion nine hundred ninety-nine
+quattuordecicentillion nine hundred ninety-nine
+tredecicentillion nine hundred ninety-nine
+duodecicentillion nine hundred ninety-nine
+undecicentillion nine hundred ninety-nine
+decicentillion nine hundred ninety-nine
+novemcentillion nine hundred ninety-nine
+octocentillion nine hundred ninety-nine
+septencentillion nine hundred ninety-nine
+sexcentillion nine hundred ninety-nine
+quinquecentillion nine hundred ninety-nine
+quattuorcentillion nine hundred ninety-nine
+trecentillion nine hundred ninety-nine
+duocentillion nine hundred ninety-nine
+uncentillion nine hundred ninety-nine
+centillion nine hundred ninety-nine
+novemnonagintillion nine hundred ninety-nine
+octononagintillion nine hundred ninety-nine
+septennonagintillion nine hundred ninety-nine
+novemdecillion nine hundred ninety-nine
+octodecillion nine hundred ninety-nine
+septendecillion nine hundred ninety-nine
+sexdecillion nine hundred ninety-nine
+quindecillion nine hundred ninety-nine
+quattuordecillion nine hundred ninety-nine
+tredecillion nine hundred ninety-nine
+duodecillion nine hundred ninety-nine
+undecillion nine hundred ninety-nine
+decillion nine hundred ninety-nine
+nonillion nine hundred ninety-nine
+octillion nine hundred ninety-nine
+septillion nine hundred ninety-nine
+sextillion nine hundred ninety-nine
+quintillion nine hundred ninety-nine
+quadrillion nine hundred ninety-nine
+trillion nine hundred ninety-nine
+billion nine hundred ninety-nine
+million nine hundred ninety-nine
+thousand nine hundred ninety-nine",
+extending M19.303. Even a duoquinquaginticentillion
+quectoseconds is 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 seconds, past
+either cap, so every exact duoquinquaginticentillion
+duration is named over-cap (`one
+duoquinquaginticentillion quectoseconds`) instead of a
+not-a-count fallback; malformed forms
+(no unit, glued, doubled, bare or
+mis-multiplied duoquinquaginticentillion, zero/bare-
+hundred/article/missing remainder,
+doubled/spaced hyphen, hyphen before
+the remainder, `one trequinquaginticentillion
+quectoseconds`, `half a minute`) stay
+not-a-count, as does a duoquinquaginticentillion form
+on `--vr-frames`. A duoquinquaginticentillion value
+overflows uint64_t, so it is carried
+as an exact digit string; a remainder
+breaking whole-millisecond exactness
+(`one duoquinquaginticentillion one quectoseconds`,
+`one duoquinquaginticentillion one rontoseconds`)
+stays not-a-count, never saturating
+into over-cap. Usage text names it.
+Console `--vr-seconds=one duoquinquaginticentillion
+quectoseconds` exercised locally
+(named over-cap).
+
+8 new harness checks (stub 12168 / 0, SDK
+12170 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
 ## What CI does not prove
 
 - No OpenXR *runtime* on the runner: the real probe
