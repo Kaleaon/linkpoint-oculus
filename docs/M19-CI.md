@@ -27198,7 +27198,7 @@ not-a-count fallback; malformed forms
 mis-multiplied sexviginticenticentillion, zero/bare-
 hundred/article/missing remainder,
 doubled/spaced hyphen, hyphen before
-the remainder, `one sexunviginticenticentillion
+the remainder, `one septenviginticenticentillion
 quectoseconds`, `half a minute`) stay
 not-a-count, as does a sexviginticenticentillion form
 on `--vr-frames`. A sexviginticenticentillion value
@@ -27215,6 +27215,117 @@ quectoseconds` exercised locally
 
 8 new harness checks (stub 12760 / 0, SDK
 12762 / 0)
+UNVERIFIED-ON-HEADSET /
+UNVERIFIED-AGAINST-REAL-DLL stand.
+
+### M19.379 Septenviginticenticentillion word number durations
+
+A duration component may spell its number
+with a septenviginticenticentillion word, "one septenviginticenticentillion"
+through "nine hundred ninety-nine
+septenviginticenticentillion nine hundred ninety-nine
+sexviginticenticentillion nine hundred ninety-nine
+quinqueviginticenticentillion nine hundred ninety-nine
+quattuorviginticenticentillion nine hundred ninety-nine
+treviginticenticentillion nine hundred ninety-nine
+duoviginticenticentillion nine hundred ninety-nine
+unviginticenticentillion nine hundred ninety-nine
+viginticenticentillion nine hundred ninety-nine
+novemdecicenticentillion nine hundred ninety-nine
+octodecicenticentillion nine hundred ninety-nine
+septendecicenticentillion nine hundred ninety-nine
+sedecicenticentillion nine hundred ninety-nine
+quindecicenticentillion nine hundred ninety-nine
+quattuordecicenticentillion nine hundred ninety-nine
+tredecicenticentillion nine hundred ninety-nine
+duodecicenticentillion nine hundred ninety-nine
+undecicenticentillion nine hundred ninety-nine
+decicenticentillion nine hundred ninety-nine
+novemcenticentillion nine hundred ninety-nine
+octocenticentillion nine hundred ninety-nine
+septencenticentillion nine hundred ninety-nine
+sexcenticentillion nine hundred ninety-nine
+quinquecenticentillion nine hundred ninety-nine
+quattuorcenticentillion nine hundred ninety-nine
+trecenticentillion nine hundred ninety-nine
+duocenticentillion nine hundred ninety-nine
+uncenticentillion nine hundred ninety-nine
+centicentillion nine hundred ninety-nine
+novemnonaginticentillion nine hundred ninety-nine
+octononaginticentillion nine hundred ninety-nine
+septennonaginticentillion nine hundred ninety-nine
+sexnonaginticentillion nine hundred ninety-nine
+quinquenonaginticentillion nine hundred ninety-nine
+quattuornonaginticentillion nine hundred ninety-nine
+trenonaginticentillion nine hundred ninety-nine
+duononaginticentillion nine hundred ninety-nine
+unnonaginticentillion nine hundred ninety-nine
+nonaginticentillion nine hundred ninety-nine
+novemoctoginticentillion nine hundred ninety-nine
+octooctoginticentillion nine hundred ninety-nine
+septenoctoginticentillion nine hundred ninety-nine
+sexoctoginticentillion nine hundred ninety-nine
+quinqueoctoginticentillion nine hundred ninety-nine
+quattuoroctoginticentillion nine hundred ninety-nine
+treoctoginticentillion nine hundred ninety-nine
+duooctoginticentillion nine hundred ninety-nine
+unoctoginticentillion nine hundred ninety-nine
+octoginticentillion nine hundred ninety-nine
+novemseptuaginticentillion nine hundred ninety-nine
+octoseptuaginticentillion nine hundred ninety-nine
+septenseptuaginticentillion nine hundred ninety-nine
+sexseptuaginticentillion nine hundred ninety-nine
+quinqueseptuaginticentillion nine hundred ninety-nine
+quattuorseptuaginticentillion nine hundred ninety-nine
+treseptuaginticentillion nine hundred ninety-nine
+duoseptuaginticentillion nine hundred ninety-nine
+novemdecillion nine hundred ninety-nine
+octodecillion nine hundred ninety-nine
+septendecillion nine hundred ninety-nine
+sexdecillion nine hundred ninety-nine
+quindecillion nine hundred ninety-nine
+quattuordecillion nine hundred ninety-nine
+tredecillion nine hundred ninety-nine
+duodecillion nine hundred ninety-nine
+undecillion nine hundred ninety-nine
+decillion nine hundred ninety-nine
+nonillion nine hundred ninety-nine
+octillion nine hundred ninety-nine
+septillion nine hundred ninety-nine
+sextillion nine hundred ninety-nine
+quintillion nine hundred ninety-nine
+quadrillion nine hundred ninety-nine
+trillion nine hundred ninety-nine
+billion nine hundred ninety-nine
+million nine hundred ninety-nine
+thousand nine hundred ninety-nine",
+extending M19.378. Even a septenviginticenticentillion
+quectoseconds is 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 seconds, past
+either cap, so every exact septenviginticenticentillion
+duration is named over-cap (`one
+septenviginticenticentillion quectoseconds`) instead of a
+not-a-count fallback; malformed forms
+(no unit, glued, doubled, bare or
+mis-multiplied septenviginticenticentillion, zero/bare-
+hundred/article/missing remainder,
+doubled/spaced hyphen, hyphen before
+the remainder, `one octoviginticenticentillion
+quectoseconds`, `half a minute`) stay
+not-a-count, as does a septenviginticenticentillion form
+on `--vr-frames`. A septenviginticenticentillion value
+overflows uint64_t, so it is carried
+as an exact digit string; a remainder
+breaking whole-millisecond exactness
+(`one septenviginticenticentillion one quectoseconds`,
+`one septenviginticenticentillion one rontoseconds`)
+stays not-a-count, never saturating
+into over-cap. Usage text names it.
+Console `--vr-seconds=one septenviginticenticentillion
+quectoseconds` exercised locally
+(named over-cap).
+
+8 new harness checks (stub 12768 / 0, SDK
+12770 / 0)
 UNVERIFIED-ON-HEADSET /
 UNVERIFIED-AGAINST-REAL-DLL stand.
 

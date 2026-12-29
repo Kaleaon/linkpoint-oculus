@@ -66222,7 +66222,7 @@ for it. Full queue in docs/M19-CI.md.
   hundred ninety-nine million nine
   hundred ninety-nine thousand nine
   hundred ninety-nine or for zero (`one
-  sexunviginticenticentillion quectoseconds`, `zero
+  septenviginticenticentillion quectoseconds`, `zero
   minutes`) stay not-a-count. All
   compound rules stand (order, at most
   once, exact to a thousandth); only the
@@ -66247,6 +66247,312 @@ for it. Full queue in docs/M19-CI.md.
   harness checks; stub and SDK counts in
   docs/M19-CI.md. Console
   `--vr-seconds=one sexviginticenticentillion
+  quectoseconds` exercised locally
+  (named over-cap).
+  UNVERIFIED-ON-HEADSET /
+  UNVERIFIED-AGAINST-REAL-DLL stand — see
+  docs/M19-CI.md.
+
+- [x] M19.379 Septenviginticenticentillion word number durations
+  (Dec 24, 2026): a duration component may
+  spell its number with a septenviginticenticentillion word,
+  "one septenviginticenticentillion" through "nine hundred
+  ninety-nine septenviginticenticentillion nine hundred
+  ninety-nine sexviginticenticentillion nine hundred
+  ninety-nine quinqueviginticenticentillion nine hundred
+  ninety-nine quattuorviginticenticentillion nine hundred
+  ninety-nine treviginticenticentillion nine hundred
+  ninety-nine duoviginticenticentillion nine hundred
+  ninety-nine unviginticenticentillion nine hundred
+  ninety-nine viginticenticentillion nine hundred
+  ninety-nine novemdecicenticentillion nine hundred
+  ninety-nine octodecicenticentillion nine hundred
+  ninety-nine septendecicenticentillion nine hundred
+  ninety-nine sedecicenticentillion nine hundred
+  ninety-nine quindecicenticentillion nine hundred
+  ninety-nine quattuordecicenticentillion nine hundred
+  ninety-nine tredecicenticentillion nine hundred
+  ninety-nine duodecicenticentillion nine hundred
+  ninety-nine undecicenticentillion nine hundred
+  ninety-nine decicenticentillion nine hundred
+  ninety-nine novemcenticentillion nine hundred
+  ninety-nine octocenticentillion nine hundred
+  ninety-nine septencenticentillion nine hundred
+  ninety-nine sexcenticentillion nine hundred
+  ninety-nine quinquecenticentillion nine hundred
+  ninety-nine quattuorcenticentillion nine hundred
+  ninety-nine trecenticentillion nine hundred
+  ninety-nine duocenticentillion nine hundred
+  ninety-nine uncenticentillion nine hundred
+  ninety-nine centicentillion nine hundred
+  ninety-nine novemnonaginticentillion nine hundred
+  ninety-nine octononaginticentillion nine hundred
+  ninety-nine septennonaginticentillion nine hundred
+  ninety-nine sexnonaginticentillion nine hundred
+  ninety-nine quinquenonaginticentillion nine hundred
+  ninety-nine quattuornonaginticentillion nine hundred
+  ninety-nine trenonaginticentillion nine hundred
+  ninety-nine duononaginticentillion nine hundred
+  ninety-nine unnonaginticentillion nine hundred
+  ninety-nine nonaginticentillion nine hundred
+  ninety-nine novemoctoginticentillion nine hundred
+  ninety-nine octooctoginticentillion nine hundred
+  ninety-nine septenoctoginticentillion nine hundred
+  ninety-nine sexoctoginticentillion nine hundred
+  ninety-nine quinqueoctoginticentillion nine hundred
+  ninety-nine quattuoroctoginticentillion nine hundred
+  ninety-nine treoctoginticentillion nine hundred
+  ninety-nine duooctoginticentillion nine hundred
+  ninety-nine unoctoginticentillion nine hundred
+  ninety-nine octoginticentillion nine hundred
+  ninety-nine novemseptuaginticentillion nine hundred
+  ninety-nine octoseptuaginticentillion nine hundred
+  ninety-nine septenseptuaginticentillion nine hundred
+  ninety-nine sexseptuaginticentillion nine hundred
+  ninety-nine quinqueseptuaginticentillion nine hundred
+  ninety-nine quattuorseptuaginticentillion nine hundred
+  ninety-nine treseptuaginticentillion nine hundred
+  ninety-nine duoseptuaginticentillion nine hundred
+  ninety-nine novemdecillion nine hundred
+  ninety-nine octodecillion nine hundred
+  ninety-nine septendecillion nine hundred
+  ninety-nine sexdecillion nine hundred
+  ninety-nine quindecillion nine hundred
+  ninety-nine quattuordecillion nine hundred
+  ninety-nine tredecillion nine hundred
+  ninety-nine duodecillion nine hundred
+  ninety-nine undecillion nine hundred
+  ninety-nine decillion nine hundred
+  ninety-nine nonillion nine hundred
+  ninety-nine octillion nine hundred
+  ninety-nine septillion nine hundred
+  ninety-nine sextillion nine hundred
+  ninety-nine quintillion nine hundred
+  ninety-nine quadrillion nine hundred
+  ninety-nine trillion nine hundred
+  ninety-nine billion nine hundred
+  ninety-nine million nine hundred
+  ninety-nine thousand nine hundred
+  ninety-nine" (a multiplier "one" through
+  "nine hundred ninety-nine" or the article
+  joined to "septenviginticenticentillion" by one hyphen or
+  spaces/tabs, then an optional remainder
+  "one" through "nine hundred ninety-nine
+  sexviginticenticentillion nine hundred ninety-nine
+  quinqueviginticenticentillion nine hundred ninety-nine
+  quattuorviginticenticentillion nine hundred ninety-nine
+  treviginticenticentillion nine hundred ninety-nine
+  duoviginticenticentillion nine hundred ninety-nine
+  unviginticenticentillion nine hundred ninety-nine
+  viginticenticentillion nine hundred ninety-nine
+  novemdecicenticentillion nine hundred ninety-nine
+  octodecicenticentillion nine hundred ninety-nine
+  septendecicenticentillion nine hundred ninety-nine
+  sedecicenticentillion nine hundred ninety-nine
+  quindecicenticentillion nine hundred ninety-nine
+  quattuordecicenticentillion nine hundred ninety-nine
+  tredecicenticentillion nine hundred ninety-nine
+  duodecicenticentillion nine hundred ninety-nine
+  undecicenticentillion nine hundred ninety-nine
+  decicenticentillion nine hundred ninety-nine
+  novemcenticentillion nine hundred ninety-nine
+  octocenticentillion nine hundred ninety-nine
+  septencenticentillion nine hundred ninety-nine
+  sexcenticentillion nine hundred ninety-nine
+  quinquecenticentillion nine hundred ninety-nine
+  quattuorcenticentillion nine hundred ninety-nine
+  trecenticentillion nine hundred ninety-nine
+  duocenticentillion nine hundred ninety-nine
+  uncenticentillion nine hundred ninety-nine
+  centicentillion nine hundred ninety-nine
+  novemnonaginticentillion nine hundred ninety-nine
+  octononaginticentillion nine hundred ninety-nine
+  septennonaginticentillion nine hundred ninety-nine
+  sexnonaginticentillion nine hundred ninety-nine
+  quinquenonaginticentillion nine hundred ninety-nine
+  quattuornonaginticentillion nine hundred ninety-nine
+  trenonaginticentillion nine hundred ninety-nine
+  duononaginticentillion nine hundred ninety-nine
+  unnonaginticentillion nine hundred ninety-nine
+  nonaginticentillion nine hundred ninety-nine
+  novemoctoginticentillion nine hundred ninety-nine
+  octooctoginticentillion nine hundred ninety-nine
+  septenoctoginticentillion nine hundred ninety-nine
+  sexoctoginticentillion nine hundred ninety-nine
+  quinqueoctoginticentillion nine hundred ninety-nine
+  quattuoroctoginticentillion nine hundred ninety-nine
+  treoctoginticentillion nine hundred ninety-nine
+  duooctoginticentillion nine hundred ninety-nine
+  unoctoginticentillion nine hundred ninety-nine
+  octoginticentillion nine hundred ninety-nine
+  novemseptuaginticentillion nine hundred ninety-nine
+  octoseptuaginticentillion nine hundred ninety-nine
+  septenseptuaginticentillion nine hundred ninety-nine
+  sexseptuaginticentillion nine hundred ninety-nine
+  quinqueseptuaginticentillion nine hundred ninety-nine
+  quattuorseptuaginticentillion nine hundred ninety-nine
+  treseptuaginticentillion nine hundred ninety-nine
+  duoseptuaginticentillion nine hundred ninety-nine
+  novemdecillion nine hundred ninety-nine
+  octodecillion nine hundred ninety-nine
+  septendecillion nine hundred ninety-nine
+  sexdecillion nine hundred ninety-nine
+  quindecillion nine hundred ninety-nine
+  quattuordecillion nine hundred ninety-nine
+  tredecillion nine hundred ninety-nine
+  duodecillion nine hundred ninety-nine
+  undecillion nine hundred ninety-nine
+  decillion nine hundred ninety-nine
+  nonillion nine hundred ninety-nine
+  octillion nine hundred ninety-nine
+  septillion nine hundred ninety-nine
+  sextillion nine hundred ninety-nine
+  quintillion nine hundred ninety-nine
+  quadrillion nine hundred ninety-nine
+  trillion nine hundred ninety-nine
+  billion nine hundred ninety-nine
+  million nine hundred ninety-nine
+  thousand nine hundred ninety-nine" after
+  spaces/tabs, with or without "and";
+  case-insensitive), extending M19.378.
+  Even the smallest exact septenviginticenticentillion
+  duration, `a septenviginticenticentillion quectoseconds`,
+  is 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 seconds — past either cap — so
+  every exact septenviginticenticentillion form is the named
+  over-cap error instead of a not-a-count
+  fallback (`one septenviginticenticentillion
+  quectoseconds`, `ninety septenviginticenticentillion
+  quectoseconds`, compounds likewise;
+  likewise the
+  space/colon/slash/single-dash/underscore/abbreviation
+  forms, with padding/unit); `half a
+  minute` stays not-a-count. The word
+  stands where a component's digits
+  would, spaces/tabs between it and its
+  unit. A word with no unit (`one
+  septenviginticenticentillion`), one glued to its unit or
+  itself (`oneseptenviginticenticentillion quectoseconds`),
+  a doubled word, one after a number, a
+  fraction with it (`one septenviginticenticentillion.5
+  quectoseconds`), one before digits, a
+  leading plus before it, a bare or
+  mis-multiplied septenviginticenticentillion (`septenviginticenticentillion
+  quectoseconds`, `ten hundred septenviginticenticentillion
+  quectoseconds`), a septenviginticenticentillion with a
+  zero, bare-hundred, article, or missing
+  remainder (`one septenviginticenticentillion zero
+  quectoseconds`, `one septenviginticenticentillion hundred
+  quectoseconds`, `one septenviginticenticentillion a
+  sexviginticenticentillion quectoseconds`, `one
+  septenviginticenticentillion and quectoseconds`), a
+  doubled or spaced hyphen
+  (`one--septenviginticenticentillion quectoseconds`,
+  `one- septenviginticenticentillion quectoseconds`), a
+  hyphen before the remainder (`one
+  septenviginticenticentillion-five hundred sexviginticenticentillion
+  quectoseconds`), and words past nine
+  hundred ninety-nine septenviginticenticentillion nine
+  hundred ninety-nine sexviginticenticentillion nine
+  hundred ninety-nine quinqueviginticenticentillion nine
+  hundred ninety-nine quattuorviginticenticentillion nine
+  hundred ninety-nine treviginticenticentillion nine
+  hundred ninety-nine duoviginticenticentillion nine
+  hundred ninety-nine unviginticenticentillion nine
+  hundred ninety-nine viginticenticentillion nine
+  hundred ninety-nine novemdecicenticentillion nine
+  hundred ninety-nine octodecicenticentillion nine
+  hundred ninety-nine septendecicenticentillion nine
+  hundred ninety-nine sedecicenticentillion nine
+  hundred ninety-nine quindecicenticentillion nine
+  hundred ninety-nine quattuordecicenticentillion nine
+  hundred ninety-nine tredecicenticentillion nine
+  hundred ninety-nine duodecicenticentillion nine
+  hundred ninety-nine undecicenticentillion nine
+  hundred ninety-nine decicenticentillion nine
+  hundred ninety-nine novemcenticentillion nine
+  hundred ninety-nine octocenticentillion nine
+  hundred ninety-nine septencenticentillion nine
+  hundred ninety-nine sexcenticentillion nine
+  hundred ninety-nine quinquecenticentillion nine
+  hundred ninety-nine quattuorcenticentillion nine
+  hundred ninety-nine trecenticentillion nine
+  hundred ninety-nine duocenticentillion nine
+  hundred ninety-nine uncenticentillion nine
+  hundred ninety-nine centicentillion nine
+  hundred ninety-nine novemnonaginticentillion nine
+  hundred ninety-nine octononaginticentillion nine
+  hundred ninety-nine septennonaginticentillion nine
+  hundred ninety-nine sexnonaginticentillion nine
+  hundred ninety-nine quinquenonaginticentillion nine
+  hundred ninety-nine quattuornonaginticentillion nine
+  hundred ninety-nine trenonaginticentillion nine
+  hundred ninety-nine duononaginticentillion nine
+  hundred ninety-nine unnonaginticentillion nine
+  hundred ninety-nine nonaginticentillion nine
+  hundred ninety-nine novemoctoginticentillion nine
+  hundred ninety-nine octooctoginticentillion nine
+  hundred ninety-nine septenoctoginticentillion nine
+  hundred ninety-nine sexoctoginticentillion nine
+  hundred ninety-nine quinqueoctoginticentillion nine
+  hundred ninety-nine quattuoroctoginticentillion nine
+  hundred ninety-nine treoctoginticentillion nine
+  hundred ninety-nine duooctoginticentillion nine
+  hundred ninety-nine unoctoginticentillion nine
+  hundred ninety-nine octoginticentillion nine
+  hundred ninety-nine novemseptuaginticentillion nine
+  hundred ninety-nine octoseptuaginticentillion nine
+  hundred ninety-nine septenseptuaginticentillion nine
+  hundred ninety-nine sexseptuaginticentillion nine
+  hundred ninety-nine quinqueseptuaginticentillion nine
+  hundred ninety-nine quattuorseptuaginticentillion nine
+  hundred ninety-nine treseptuaginticentillion nine
+  hundred ninety-nine duoseptuaginticentillion nine
+  hundred ninety-nine novemdecillion nine
+  hundred ninety-nine octodecillion nine
+  hundred ninety-nine septendecillion nine
+  hundred ninety-nine sexdecillion nine
+  hundred ninety-nine quindecillion nine
+  hundred ninety-nine quattuordecillion nine
+  hundred ninety-nine tredecillion nine
+  hundred ninety-nine duodecillion nine
+  hundred ninety-nine undecillion nine
+  hundred ninety-nine decillion nine
+  hundred ninety-nine nonillion nine
+  hundred ninety-nine octillion nine
+  hundred ninety-nine septillion nine
+  hundred ninety-nine sextillion nine
+  hundred ninety-nine quintillion nine
+  hundred ninety-nine quadrillion nine
+  hundred ninety-nine trillion nine
+  hundred ninety-nine billion nine
+  hundred ninety-nine million nine
+  hundred ninety-nine thousand nine
+  hundred ninety-nine or for zero (`one
+  octoviginticenticentillion quectoseconds`, `zero
+  minutes`) stay not-a-count. All
+  compound rules stand (order, at most
+  once, exact to a thousandth); only the
+  duration flags convert — a septenviginticenticentillion
+  form on `--vr-frames` stays
+  not-a-count, never guessed as time.
+  Past the cap is the named over-cap
+  error, never an overflow (`one
+  septenviginticenticentillion quectoseconds`, `one
+  septenviginticenticentillion rontoseconds`). Plain digits
+  and the
+  article/one-to-nine-hundred-ninety-nine-septenviginticenticentillion/joined/spaced/conjoined/punctuated
+  compounds unchanged; after `--`
+  ignored. A septenviginticenticentillion value overflows
+  uint64_t, so it is carried as an exact
+  digit string; a remainder breaking
+  whole-millisecond exactness (`one
+  septenviginticenticentillion one quectoseconds`, `one
+  septenviginticenticentillion one rontoseconds`) stays
+  not-a-count, never saturating into
+  over-cap. Usage text names it. 8 new
+  harness checks; stub and SDK counts in
+  docs/M19-CI.md. Console
+  `--vr-seconds=one septenviginticenticentillion
   quectoseconds` exercised locally
   (named over-cap).
   UNVERIFIED-ON-HEADSET /
